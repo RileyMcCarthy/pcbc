@@ -141,7 +141,8 @@ def svg_texts(svg: str) -> list[tuple[str, tuple[float, float, float, float]]]:
 def _text_of(o, parts_by_ref) -> list[str]:
     """The strings an occupant draws: a Reference, a Value, a label's net, a power symbol's net, a pin number."""
     if o.kind == "ref":
-        return [o.owner]
+        p = parts_by_ref.get(o.owner)
+        return [getattr(p, "shown", o.owner) if p is not None else o.owner]
     if o.kind == "value":
         p = parts_by_ref.get(o.owner)
         return [getattr(p, "display", "")] if p is not None else []
@@ -253,12 +254,14 @@ def score(sheet, parts, report: dict, *, paper: str, region_boxes=(), occupants=
     from .sch_emit import _graphic_box, _seg_box
 
     through: list[tuple[str, object]] = []
+    through_segs: list[tuple[str, object, tuple]] = []
     for x0, y0, x1, y1, net in sheet.segs:
         for o in occ:
             text_hit = o.kind in TEXT_KINDS | {"pin"} and o.net != net and max(_area(_seg_box(x0, y0, x1, y1), bx) for bx in _boxes(o)) > COLLIDE_MM2
             sym_hit = o.kind == "hat" and seg_through_box(x0, y0, x1, y1, _graphic_box(o) if getattr(o, "text_box", None) is None else o.box)
             if text_hit or sym_hit:
                 through.append((net, o))
+                through_segs.append((net, o, (x0, y0, x1, y1, net)))
     from .sch_emit import over_pin_line, pin_lines
 
     over_pin = [(net, (x0, y0, x1, y1), ln[4]) for x0, y0, x1, y1, net in sheet.segs for ln in pin_lines(parts) if over_pin_line(x0, y0, x1, y1, ln)]
@@ -293,8 +296,11 @@ def score(sheet, parts, report: dict, *, paper: str, region_boxes=(), occupants=
             continue
         own = _gap(o.box, bodies[o.owner])
         near = min(((_gap(o.box, b), r) for r, b in bodies.items() if r != o.owner), default=(99.0, ""))
-        if o.kind == "ref" and near[0] + 0.5 < own:
-            ambiguous[o.owner] = f"{o.owner}'s Reference is {near[0]:.2f} mm from {near[1]} and {own:.2f} mm from {o.owner}"
+        if near[0] + 0.5 < own:
+            # A Value as much as a Reference (refute:sch-locks 2026-10-16: node-auto's C_MCU_HF printed its 100nF 0.69 mm
+            # over C_BME and 11.2 mm from its own body).
+            field = "Reference" if o.kind == "ref" else "Value"
+            ambiguous[o.owner] = f"{o.owner}'s {field} is {near[0]:.2f} mm from {near[1]} and {own:.2f} mm from {o.owner}"
             continue
         # A name a wire separates from its body reads as the next part's (refute:sheet 2026-10-09: DS2's R4).
         seg = cut_off(sheet.segs, o.box, bodies[o.owner])
@@ -353,10 +359,67 @@ def score(sheet, parts, report: dict, *, paper: str, region_boxes=(), occupants=
         for pn in p.pins:
             if pn.net:
                 on_net.setdefault(pn.net, []).append(p.ref)
-    involved += [(*on_net.get(net, []), o.owner.split(".", 1)[0]) for net, o in through]
-    involved += [(*on_net.get(net, []), pin.split(".", 1)[0]) for net, _a, pin in over_pin]
+    # A wire's finding involves the parts that wire joins, not every part on its net: on a sheet that draws a rail with
+    # power symbols, the net's other pieces are other regions' parts, and flipping them is no repair (refute2:sch
+    # 2026-10-17: c3_usb's R_EN locked to U1.3V3 put a 3V3 wire through a name in the mcu region, the loop flipped every
+    # 3V3 part, and pwr's C_VBUS and C_3V3 came out wrong way up with VBUS through U2's GND symbol).
+    involved += [(*_joined_by(sheet.segs, seg, parts, on_net.get(net, [])), o.owner.split(".", 1)[0]) for net, o, seg in through_segs]
+    involved += [(*_joined_by(sheet.segs, (*a, net), parts, on_net.get(net, [])), pin.split(".", 1)[0]) for net, a, pin in over_pin]
+    # A power symbol with no clean spot is boxed in by the parts hung off its own part near it: they are involved too, so
+    # the loop gives the symbol room (refute2:sch 2026-10-17: the owner's DS2, U1's 3V3 and VDDA symbols on DVDD and
+    # AVDD between R5, hung down from GPIO2/DRDY 12.7 mm out, and the AIN labels below).
+    hats = [o for _net, o, _seg in through_segs if o.kind == "hat"] + [x for a, b, _ov in collisions for x in (a, b) if x.kind == "hat"]
+    for o in hats:
+        ref = o.owner.split(".", 1)[0]
+        cx, cy = (o.box[0] + o.box[2]) / 2.0, (o.box[1] + o.box[3]) / 2.0
+        near = [p.ref for p in parts if getattr(p, "attach_ref", None) == ref and p.ref in bodies
+                and math.hypot((bodies[p.ref][0] + bodies[p.ref][2]) / 2.0 - cx, (bodies[p.ref][1] + bodies[p.ref][3]) / 2.0 - cy) <= HAT_ROOM]
+        if near:
+            involved.append((PUSH, *near, ref))
     vec["_involved"] = involved
     return vec
+
+
+HAT_ROOM = 15.24  # mm from a boxed-in power symbol within which the hangers of its part are involved
+PUSH = "#push"  # an `_involved` group whose parts the layout loop pushes out rather than flips: they give a symbol room
+
+
+def _on_seg(px: float, py: float, x0: float, y0: float, x1: float, y1: float, eps: float = 1e-3) -> bool:
+    """(px, py) lies on the segment, ends included."""
+    if abs((x1 - x0) * (py - y0) - (y1 - y0) * (px - x0)) > eps * max(1.0, math.hypot(x1 - x0, y1 - y0)):
+        return False
+    return min(x0, x1) - eps <= px <= max(x0, x1) + eps and min(y0, y1) - eps <= py <= max(y0, y1) + eps
+
+
+def _joined_by(segs, seg, parts, fallback: list[str]) -> list[str]:
+    """The parts whose pin ends lie on the drawn wire piece `seg` belongs to (its segments of one net that touch, end on
+    end or end on segment). `fallback` (every part on the net) when no pin end is found on it."""
+    from .sch_place import pin_world
+
+    net = seg[4]
+    mine = [s for s in segs if s[4] == net]
+    comp = [seg]
+    seen = {tuple(seg)}
+    i = 0
+    while i < len(comp):
+        a = comp[i]
+        i += 1
+        for b in mine:
+            if tuple(b) in seen:
+                continue
+            if any(_on_seg(px, py, *b[:4]) for px, py in ((a[0], a[1]), (a[2], a[3]))) or any(_on_seg(px, py, *a[:4]) for px, py in ((b[0], b[1]), (b[2], b[3]))):
+                seen.add(tuple(b))
+                comp.append(b)
+    out: list[str] = []
+    for p in parts:
+        for pn in p.pins:
+            if pn.net != net:
+                continue
+            px, py = pin_world(p, pn)
+            if any(_on_seg(px, py, *c[:4]) for c in comp):
+                out.append(p.ref)
+                break
+    return out or list(fallback)
 
 
 def _off_fact(ref: str, b, paper: str, pw: float, ph: float, tb) -> str:

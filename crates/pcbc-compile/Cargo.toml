@@ -1,0 +1,18 @@
+[package]
+name = "pcbc-compile"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pcbc-model.workspace = true
+pcbc-physics.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+pcbc-lang.workspace = true
+pcbc-check.workspace = true
+pcbc-kicad = { workspace = true, features = ["testkit"] }
+
+[lints]
+workspace = true

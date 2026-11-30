@@ -1,0 +1,69 @@
+(kicad_sch
+	(version 20250114)
+	(generator "pcbc-kat")
+	(generator_version "10.0")
+	(uuid "23b47c14-6303-59af-bc18-a95abf8c6d32")
+	(paper "A4")
+	(lib_symbols
+		(symbol "kat:Part"
+			(pin_names (offset 0) (hide yes))
+			(exclude_from_sim no)
+			(in_bom yes)
+			(on_board yes)
+			(property "Reference" "U" (at 2.54 0 0) (effects (font (size 1.27 1.27))))
+			(property "Value" "kat" (at -2.54 0 90) (effects (font (size 1.27 1.27))))
+			(property "Footprint" "" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))
+			(property "Datasheet" "" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))
+			(property "Description" "" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))
+			(symbol "Part_0_1"
+				(rectangle (start -1.016 -2.54) (end 1.016 2.54) (stroke (width 0.254) (type default)) (fill (type none)))
+			)
+			(symbol "Part_1_1"
+				(pin passive line (at 0 3.81 270) (length 1.27) (name "~" (effects (font (size 1.27 1.27)))) (number "1" (effects (font (size 1.27 1.27)))))
+				(pin passive line (at 0 -3.81 90) (length 1.27) (name "~" (effects (font (size 1.27 1.27)))) (number "2" (effects (font (size 1.27 1.27)))))
+			)
+			(embedded_fonts no)
+		)
+	)
+	(symbol
+		(lib_id "kat:Part")
+		(at 50.8 50.8 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "971d61ef-d688-5126-8091-3a9311295e19")
+		(property "Reference" "R1" (at 53.34 50.8 0) (effects (font (size 1.27 1.27))))
+		(property "Value" "kat" (at 48.26 50.8 90) (effects (font (size 1.27 1.27))))
+		(property "Footprint" "kat:Part" (at 50.8 50.8 0) (effects (font (size 1.27 1.27)) (hide yes)))
+		(pin "1" (uuid "e8e0de2f-a490-5f01-b79e-9f15fef4f16a"))
+		(pin "2" (uuid "7b83e835-49c8-515f-97b8-9bcc28b0694d"))
+		(instances
+			(project "parity_board_only"
+				(path "/23b47c14-6303-59af-bc18-a95abf8c6d32"
+					(reference "R1")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "SIG"
+		(shape passive)
+		(at 50.8 46.99 0)
+		(effects (font (size 1.27 1.27)) (justify left))
+		(uuid "8158b856-45e1-5b27-9402-e2fd2316d753")
+	)
+	(global_label "GND"
+		(shape passive)
+		(at 50.8 54.61 0)
+		(effects (font (size 1.27 1.27)) (justify left))
+		(uuid "1faa09a9-543c-5cf4-9539-2b4f919cbdbd")
+	)
+	(sheet_instances
+		(path "/"
+			(page "1")
+		)
+	)
+	(embedded_fonts no)
+)

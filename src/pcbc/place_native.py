@@ -48,11 +48,23 @@ class Placement:
     feet: tuple = ()  # `foot_native.posed_feet(design, poses)`: what the router and the placer read the parts from
     marks: list = field(default_factory=list)  # the orientation marks the silk pass generated (`orient`): `gr_*` on F.SilkS
     orient_errors: list = field(default_factory=list)  # facts: a required mark with no legal spot, a core mark naming another pin
+    grid_errors: list = field(default_factory=list)  # facts: a part's origin off the 0.05 mm grid or turned off 90 deg steps
 
     @property
     def orient_error(self) -> str | None:
         """The build's refusal for `orient_errors` (docs/direction.md §4c), or None."""
         return ("orientation: " + "; ".join(self.orient_errors)) if self.orient_errors else None
+
+    @property
+    def grid_error(self) -> str | None:
+        """The build's refusal for `grid_errors` (docs/direction.md §5d), or None."""
+        return ("placement grid: " + "; ".join(self.grid_errors)) if self.grid_errors else None
+
+    @property
+    def refusal(self) -> str | None:
+        """Every refusal of a placement that is otherwise made (the grid's, then the orientation's), or None."""
+        got = [e for e in (self.grid_error, self.orient_error) if e]
+        return "; ".join(got) if got else None
     _emit: tuple | None = field(default=None, repr=False)
     _text: str | None = field(default=None, repr=False)
 
@@ -141,10 +153,34 @@ def _keepout_pour(name: str, layers: tuple[str, ...], box, keep: dict) -> Copper
     )
 
 
+def isolation_slots(job: CompiledJob, cs, outline) -> list[tuple[str, tuple[float, float], tuple[float, float]]]:
+    """(rule area name, one corner, the other) of every isolation slot `place_objects` cuts on Edge.Cuts:
+    recomputed from the outline with its webs (docs/board-outline.md B.3 step 5). `route_scene` reads the
+    same list, so a plane's fill model keeps off the slot the board really has."""
+    from .apply import SLOT_WEB_MM, SLOT_WIDTH_MM
+
+    x0, y0, x1, y1 = outline
+    areas = {a.name: a for a in cs.rule_areas}
+    out = []
+    for spec in job.constraints.isolation_specs:
+        sname = f"ISO_{spec.req.a}_{spec.req.b}"
+        area = areas.get(sname)
+        if area is None or not spec.req.slot:
+            continue
+        ax0, ay0, ax1, ay1 = area.box
+        if spec.axis == "x":
+            cx = (ax0 + ax1) / 2
+            a, b = (cx - SLOT_WIDTH_MM / 2, y0 + SLOT_WEB_MM), (cx + SLOT_WIDTH_MM / 2, y1 - SLOT_WEB_MM)
+        else:
+            cy = (ay0 + ay1) / 2
+            a, b = (x0 + SLOT_WEB_MM, cy - SLOT_WIDTH_MM / 2), (x1 - SLOT_WEB_MM, cy + SLOT_WIDTH_MM / 2)
+        out.append((sname, a, b))
+    return out
+
+
 def place_objects(job: CompiledJob, name: str, outline=None) -> tuple[list[Graphic], list[Copper]]:
     """The outline, the slots, the keepouts and the rule areas of this compiled job, as layout objects. `outline`
     (x0, y0, x1, y1) is the rectangle they are drawn to; the job's own by default (docs/board-outline.md B.3 step 5)."""
-    from .apply import SLOT_WEB_MM, SLOT_WIDTH_MM
 
     x0, y0, x1, y1 = outline if outline is not None else job.outline
     uid = stable_uuid(name, "edge")
@@ -175,20 +211,7 @@ def place_objects(job: CompiledJob, name: str, outline=None) -> tuple[list[Graph
             cs = respan_rule_areas(cs, (x0, y0, x1, y1))
         for area in cs.rule_areas:
             copper.append(_keepout_pour(area.name, _zone_layers(area.layers, job.layers), area.box, dict(allowed)))
-        areas = {a.name: a for a in cs.rule_areas}
-        for spec in job.constraints.isolation_specs:
-            sname = f"ISO_{spec.req.a}_{spec.req.b}"
-            area = areas.get(sname)
-            if area is None or not spec.req.slot:
-                continue
-            ax0, ay0, ax1, ay1 = area.box
-            # The slot is recomputed from the outline with its webs (docs/board-outline.md B.3 step 5).
-            if spec.axis == "x":
-                cx = (ax0 + ax1) / 2
-                a, b = (cx - SLOT_WIDTH_MM / 2, y0 + SLOT_WEB_MM), (cx + SLOT_WIDTH_MM / 2, y1 - SLOT_WEB_MM)
-            else:
-                cy = (ay0 + ay1) / 2
-                a, b = (x0 + SLOT_WEB_MM, cy - SLOT_WIDTH_MM / 2), (x1 - SLOT_WEB_MM, cy + SLOT_WIDTH_MM / 2)
+        for sname, a, b in isolation_slots(job, cs, (x0, y0, x1, y1)):
             suid = stable_uuid("slot", sname)
             graphics.append(
                 Graphic(
@@ -279,7 +302,7 @@ def silk_parts(posed, written: dict, order: list[str], design: Design | None = N
     as the board text writes it (`:g`); each pad's mask opening at its board angle (library + footprint).
     With `design`, each of its parts also as the orientation rules read it (`orient.part_of`: its symbol
     pins, kind and prefix from `board.py`, its body from its `.kicad_mod`)."""
-    from .orient import part_of, pins_of
+    from .orient import part_kw, part_of
     from .silk import pad_box, silk_part
 
     by = {pf.ref: pf for pf in posed}
@@ -292,7 +315,7 @@ def silk_parts(posed, written: dict, order: list[str], design: Design | None = N
         op = None
         inst = insts.get(ref)
         if inst is not None:
-            op = part_of(ref, at, pf.lib.pads, body=pf.lib.body, pins=pins_of(inst), kind=inst.part.kind, prefix=inst.part.prefix)
+            op = part_of(ref, at, pf.lib.pads, body=pf.lib.body, **part_kw(inst))
             op["layer"] = pf.layer
         out.append(silk_part(ref, at, pf.lib.silk_crtyd, pf.lib.silk_shapes, pads, orient=op))
     return out
@@ -413,6 +436,11 @@ def place(design: Design, *, name: str, base: Path | None = None) -> Placement:
     # A polarised part with no mark the fab can read is not a fab-ready board (docs/direction.md §4c): the build's place
     # stage refuses it (`orient_error`); `place` itself stays a placement (its outline and pose facts are `error`).
     out.orient_errors = list(silk.get("orient_errors", []))
+    # docs/direction.md §5d (owner, 2026-10-17): every part on the 0.05 mm grid in 90 deg steps. The generator puts its own
+    # choices there; an origin a Place() line writes off it is that line's fact.
+    from .pcb_place import pose_grid_failures
+
+    out.grid_errors = pose_grid_failures(poses, specs)
     if missing:
         out.error = "missing refs: " + ", ".join(missing)
     else:

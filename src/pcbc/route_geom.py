@@ -52,6 +52,15 @@ at 0.1994995 — so pcbc is 0.0006 mm stricter than KiCad, not 0.0001. And `EPS_
 KiCad's display resolution: 1e-4 mm is exactly the 4-decimal resolution its reports print, so a gap
 of exactly `EPS_MM` is the smallest number `actual 0.0001 mm` can say."""
 
+FLOAT_MM = 1e-9
+"""1 pm: how far below `need + EPS_MM` a distance between two shapes on the 1 nm grid may compute and still be
+`need + EPS_MM`. Two nm-grid coordinates' difference carries the binary error of each (13.1801 - 12.9 is
+0.28009999999999913 in double precision), so a stub `pad_exits` puts at exactly `need + EPS_MM` from the pad beside
+its own was refused or accepted by the last bit of that sum: blinky's LED hop out of KiCad's LED_0603 (pad top
+12.975, leg 13.2551) passed and out of EasyEDA's KT-0603R (pad top 12.9, leg 13.1801) every stub was refused at
+"0.2 of 0.2". A thousandth of the grid, a hundred times the error on a 100 mm coordinate: it can neither pass a
+shape a nanometre short nor depend on which way the last bit fell."""
+
 MICRO_MM = 0.2
 """`copper_bar.MICRO_MM`, re-exported so there is one of it: a segment shorter than this is a
 grid artefact, not a route. It is also the number of pcbc's own `pcbc_geometry_segments` rule
@@ -407,6 +416,37 @@ def aabb(s: Shape) -> Box:
     return (min(xs) - s.r, min(ys) - s.r, max(xs) + s.r, max(ys) + s.r)
 
 
+def pts_box(s: Shape) -> Box:
+    """The box of the shape's points alone (no offset radius), computed once per shape and kept on it.
+    A shape is immutable, so the box is a function of it; it is kept outside the dataclass fields, so
+    equality, hashing and the repr are untouched."""
+    got = s.__dict__.get("_pts_box")
+    if got is None:
+        xs = [p[0] for p in s.pts]
+        ys = [p[1] for p in s.pts]
+        got = (min(xs), min(ys), max(xs), max(ys))
+        object.__setattr__(s, "_pts_box", got)
+    return got
+
+
+FAR_MARGIN_MM = 1e-9
+"""What a box bound must clear by before it may answer for the exact distance (`far_apart`). The bound
+is mathematically below the true hull distance; the exact path's rounding is ~1e-15 mm on a 100 mm
+board, so a nanometre of margin leaves every verdict the exact path would give unchanged."""
+
+
+def far_apart(a: Box, b: Box, want: float) -> bool:
+    """Are two point boxes at least `want` + `FAR_MARGIN_MM` apart? Then the hulls inside them are too
+    (the hull distance is never below the box distance), so `hull_dist2(...) >= want ** 2` is True
+    without computing it. False means "not decided here", never "too near"."""
+    dx = max(a[0] - b[2], b[0] - a[2], 0.0)
+    dy = max(a[1] - b[3], b[1] - a[3], 0.0)
+    lim = want + FAR_MARGIN_MM
+    if lim <= 0.0:
+        return False
+    return dx * dx + dy * dy >= lim * lim
+
+
 def box_grow(box: Box, d: float) -> Box:
     """The box grown by `d` on every side."""
     x0, y0, x1, y1 = box
@@ -520,7 +560,9 @@ def clears(a: Shape, b: Shape, need: float) -> bool:
         # `stackup.clearance_min` (A.3), so `need` is never negative today; `clears` answers
         # correctly if one ever is, rather than inverting silently in R3's port.
         return True
-    return hull_dist2(a.pts, b.pts) >= want * want
+    if far_apart(pts_box(a), pts_box(b), want):
+        return True  # decided by the boxes; the exact test below would say the same (`far_apart`)
+    return hull_dist2(a.pts, b.pts) >= (want - FLOAT_MM) * (want - FLOAT_MM)
 
 
 def gap(a: Shape, b: Shape) -> float:
@@ -782,6 +824,28 @@ def turn_ok(pts: tuple[Pt, ...]) -> bool:
     return True
 
 
+SUBGRID_JOG_MM = 0.05 * math.sqrt(2.0) + 1e-6
+"""The one leg under `MICRO_MM` the min-leg rule allows: a 45 degree jog no longer than one 0.05 mm placement-grid step
+across (r3-grid). Every origin is on the grid and every track enters a pad straight through its centre, so a pad that a
+Place(to=) part puts on a 2.54 mm header pin's line stands up to half a step off it (1.27 is no multiple of 0.05), and a
+straight run between them has to jog by that much; nothing longer carries the offset. Without it the DS2 Addon's A1,
+REFP and UART_TX hops were refused ("left a leg under 0.2 mm") and buck's C_BOOT.2 -> U1.SW went round C_BOOT. KiCad
+still counts the jog as a `track_segment_length` warning; it is not an error."""
+
+
+def short_legs_beyond_jog(pts) -> int:
+    """How many legs of `pts` are under `MICRO_MM`, forgiving one sub-grid jog (`SUBGRID_JOG_MM`): a diagonal leg that is
+    neither the first nor the last."""
+    legs = list(zip(pts, pts[1:]))
+    short = [k for k, (a, b) in enumerate(legs) if 0.0 < math.dist(a, b) < MICRO_MM]
+    for k in short:
+        a, b = legs[k]
+        dx, dy = abs(b[0] - a[0]), abs(b[1] - a[1])
+        if 0 < k < len(legs) - 1 and math.dist(a, b) <= SUBGRID_JOG_MM and abs(dx - dy) <= 1e-6:
+            return len(short) - 1
+    return len(short)
+
+
 def legs_ok(pts: tuple[Pt, ...]) -> bool:
     """Is every leg at least `MICRO_MM` long — the third judge, beside `is_octilinear` and `turn_ok`?
 
@@ -792,9 +856,9 @@ def legs_ok(pts: tuple[Pt, ...]) -> bool:
     from 36 isolated nets drew 11 `track_segment_length` violations at 0.0262 to 0.1832 mm, and
     `seg_lengths` counts those same 11. The path is still exact copper — collapsing the short leg
     would move an endpoint, which A.5 forbids — so this is a refusal a pattern reports as a move,
-    never a repair it applies.
+    never a repair it applies. One leg is forgiven: a sub-grid jog (`SUBGRID_JOG_MM`, r3-grid).
     """
-    return all(L >= MICRO_MM for L in seg_lengths(pts))
+    return short_legs_beyond_jog(pts) == 0
 
 
 def _finite(*vals: float) -> None:

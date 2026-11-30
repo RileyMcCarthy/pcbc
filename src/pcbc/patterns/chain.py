@@ -442,12 +442,13 @@ def stub_clash(ctx: PatternCtx, spec: ChainSpec, pieces: tuple[Piece, ...], late
     lands *on* its own two stations — so this is an explicit test with a `Clash` synthesised for the
     refusal line (S6 decision 2).
 
-    **It fires on none of the five boards** (measured 2026-09-20, every link of every spec on blinky,
+    **It fired on none of the five boards** (measured 2026-09-20, every link of every spec on blinky,
     buck, c3_usb, node and ds2: zero hits), which is worth writing down rather than leaving as an
     absence. A chain whose stations are in principal-axis order rarely runs past a later one, and the
     one declared chain in the repo has three stops. So the rule is carried by a fixture in
     `tests/test_pattern_chain.py` that puts a pad in a link's path, and the first board to fire it in
-    anger should be recorded here.
+    anger should be recorded here. **It is node** (r3-grid, 2026-10-18, every origin on the 0.05 mm grid): two candidates
+    of `GATE`'s `R_G.2 -> Q1.1` run past `Q1.1` and are refused, and the chain closes on another.
 
     Only the members *after* the link's far station are tested. An earlier station is not a stub: the
     run already passes through it by construction, and the copper the link is being judged beside is
@@ -582,7 +583,7 @@ def _link(
     tried = 0
     why = ""
     for _name, pts in link_shapes(a, b, exits_a, exits_b):
-        raw = _dedupe(head + pts)
+        raw = _dedupe(head + _straight(pts))  # the link's own vertices only: a station of the run stays a vertex
         full = mitre(raw)
         if full is None or not shape_ok(full):
             continue
@@ -606,6 +607,24 @@ def _link(
         if worst is None or (clash.need - clash.have) > worst[0]:
             worst = (clash.need - clash.have, clash)
     return (None, tried, worst[1] if worst else None, why or ("no candidate" if not tried else "copper"))
+
+
+def _straight(pts: tuple[Pt, ...]) -> tuple[Pt, ...]:
+    """One link's `pts` (its two pad anchors kept) without a vertex its two neighbours run straight through (same direction in and out): the same copper.
+
+    Round 4 (2026-10-19), c3_usb's `EN` on the 0.05 mm grid: `C_EN.1 -> U1.8` turns onto `U1.8`'s axis 0.13 mm
+    past the pad's exit point, which stays in the run as a vertex; `mitre` then cuts the corner 0.2 mm along the axis,
+    past that vertex, and the run doubles back to it, so every elbow was refused and the chain stopped at its last
+    link. Without the vertex the mitre's 45 lands on the axis 0.24 mm outside the pad and the run enters it straight."""
+    from ..route_geom import octant
+
+    out: list[Pt] = []
+    for q in pts:
+        if len(out) >= 2 and octant(out[-2], out[-1]) == octant(out[-1], q):
+            out[-1] = q
+        else:
+            out.append(q)
+    return tuple(out)
 
 
 def _span(a: Terminal, b: Terminal) -> float:

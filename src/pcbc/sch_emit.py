@@ -92,6 +92,17 @@ class Part:
     prop_val: tuple[float, float] = (0.0, 0.0)
     text_ref: tuple[float, float, str | None, int] | None = None
     text_val: tuple[float, float, str | None, int] | None = None
+    # One unit of a part of several (sch_units): `ref` is its key ("U1:B"), `refdes` the part's reference ("U1") its
+    # Reference field holds, `unit` the unit's number. A one-unit part has refdes "" and unit 1.
+    refdes: str = ""
+    unit: int = 1
+
+    @property
+    def shown(self) -> str:
+        """The reference as KiCad draws it: ``U1B`` for unit B of U1."""
+        if not self.refdes:
+            return self.ref
+        return self.refdes + self.ref.split(":", 1)[1]
 
 
 def _kind(ref: str) -> str:
@@ -716,14 +727,14 @@ def _instance(part: Part) -> SheetSymbol:
     vang = (vvis - rot) % 180
     at = (_q4(part.x), _q4(part.y))
     fields = (
-        SheetField("Reference", part.ref, (_q4(rwx), _q4(rwy)), float(rang if part.text_ref else ang), hide=bool(getattr(part, "hide_ref", False)), justify=(rjust,) if rjust else ()),
+        SheetField("Reference", part.refdes or part.ref, (_q4(rwx), _q4(rwy)), float(rang if part.text_ref else ang), hide=bool(getattr(part, "hide_ref", False)), justify=(rjust,) if rjust else ()),
         SheetField("Value", part.display, (_q4(vwx), _q4(vwy)), float(vang if part.text_val else ang), hide=bool(getattr(part, "hide_val", False)), justify=(vjust,) if vjust else ()),
         # KiCad writes these three on every symbol it saves (`kicad-cli sch upgrade`): empty, at the symbol's origin.
         SheetField("Footprint", "", at, 0.0),
         SheetField("Datasheet", "", at, 0.0),
         SheetField("Description", "", at, 0.0),
     )
-    return SheetSymbol(part.lib_id, at, float(rot), part.mirror if part.mirror in ("x", "y") else None, uuid=_uid(f"sym:{part.ref}"), fields=fields, pins=pins)
+    return SheetSymbol(part.lib_id, at, float(rot), part.mirror if part.mirror in ("x", "y") else None, unit=part.unit, uuid=_uid(f"sym:{part.ref}"), fields=fields, pins=pins)
 
 
 def _degree(nets: list[dict]) -> dict[str, int]:
@@ -803,11 +814,14 @@ def _parts_from_design(design: Design, kinds: dict[str, str] | None = None) -> l
             hw = max(abs(bbox[0]), abs(bbox[2]))
             hh = max(abs(bbox[1]), abs(bbox[3]))
         else:
+            sp = symbol_path(inst.part)
+            if sp and sp.exists() and len(inst.part.units) > 1:
+                parts.extend(_unit_parts(inst, sp, pnets))
+                continue
             kind = "box"
             lib_sexp = None
             lib_id = re.sub(r"[^A-Za-z0-9_.-]", "_", inst.part.name)[:40]
             pins = []
-            sp = symbol_path(inst.part)
             layout = None
             if sp and sp.exists():
                 raw_text = sp.read_text()
@@ -868,6 +882,45 @@ def _parts_from_design(design: Design, kinds: dict[str, str] | None = None) -> l
             )
         )
     return parts
+
+
+def _unit_parts(inst, sp: Path, pnets: dict[str, str]) -> list[Part]:
+    """One sheet symbol per unit of a part whose symbol has several (sch_units): each takes the unit's own drawing and
+    pins (a shared pin, unit 0, on every unit, wired on each), keyed ``REF:UNIT``, all with the part's one Reference."""
+    from .symbol import unit_letter, unit_pins, unit_text
+
+    raw_text = sp.read_text()
+    lib_id, raw = extract_main_symbol(raw_text)
+    lib_sexp = "\t\t" + raw.replace("\n", "\n\t\t") + "\n"
+    out = []
+    for u, nums in sorted(unit_pins(raw_text).items()):
+        layout = parse_symbol_layout(unit_text(raw_text, u))
+        pins = [
+            PinDef(gp["number"], gp["name"], gp["x"], gp["y"], gp["rot"], pnets.get(gp["number"], ""), float(gp.get("length", 2.54)))
+            for gp in layout["pins"]
+            if gp["number"] in nums
+        ]
+        bbox = layout["bbox"]
+        out.append(
+            Part(
+                ref=f"{inst.ref}:{unit_letter(u)}",
+                lib_id=lib_id,
+                display=inst.value or inst.part.value or inst.part.mpn,
+                kind="box",
+                pins=pins,
+                hw=max(abs(bbox[0]), abs(bbox[2])),
+                hh=max(abs(bbox[1]), abs(bbox[3])),
+                bbox=bbox,
+                body_bbox=layout.get("body_bbox", bbox),
+                core_bbox=layout.get("core_bbox", bbox),
+                lib_sexp=lib_sexp,
+                prop_ref=layout["prop_ref"],
+                prop_val=layout["prop_val"],
+                refdes=inst.ref,
+                unit=u,
+            )
+        )
+    return out
 
 
 def _degree_parts(parts: list[Part]) -> dict[str, int]:
@@ -1132,6 +1185,8 @@ class _Sheet:
         # The pin of every power symbol and PWR_FLAG drawn, by tag: a symbol pin like a part's, so it is one of the ways
         # that meet where it touches a wire (`junction_points`).
         self.hat_pins: list[tuple[float, float, str]] = []
+        # A power symbol drawn with no spot that touches nothing: what its spots meet, by its `_describe` (`_place_hat`).
+        self.hat_blocked: dict[str, str] = {}
 
     def _index(self) -> None:
         if not self._stale:
@@ -1530,7 +1585,7 @@ def _reserve(sheet: _Sheet, parts: list[Part], sites: dict[str, list[_Site]], ki
 _HatCand = tuple[tuple[int, float], _Site, list[tuple[float, float]], int]
 
 
-def _hat_candidates(sheet: _Sheet, members: list[_Site], net: str, gnd: bool, text: str | None = None, branches: bool = False) -> list[_HatCand]:
+def _hat_candidates(sheet: _Sheet, members: list[_Site], net: str, gnd: bool, text: str | None = None, branches: bool = False, far: bool = False) -> list[_HatCand]:
     """Every legal spot for one group's power symbol, best first: on the pin end
     when the pin already points the symbol's way, else on a stub — straight, or
     with a jog either way. A spot that touches nothing drawn beats every spot
@@ -1574,7 +1629,9 @@ def _hat_candidates(sheet: _Sheet, members: list[_Site], net: str, gnd: bool, te
             for pts in side_pts:
                 cands.append((pts, 180))
         else:
-            for length in (2.54, 5.08, 7.62, 10.16, 12.7, 15.24):
+            # A PWR_FLAG with no clean spot nearer goes on along a wire of its net (`far`): the owner's DS2 leaves VDDA's
+            # flag room only past the VDDA symbol turned down on U1.AVDD's wire (`sch_place._symbol_room`).
+            for length in (2.54, 5.08, 7.62, 10.16, 12.7, 15.24) + ((17.78, 20.32, 22.86, 25.4) if far else ()):
                 ex, ey = s.x + ox * length, s.y + oy * length
                 cands.append(([(s.x, s.y), (ex, ey)], 0))
                 # A jog the symbol's way, or the other way (a supply that
@@ -1641,6 +1698,9 @@ def _hat_candidates(sheet: _Sheet, members: list[_Site], net: str, gnd: bool, te
     if text == "PWR_FLAG" and not branches and (not found or found[0][0][0] > 0):
         # No clean spot from the pins: try off the ends of the power symbols already drawn on them.
         return _hat_candidates(sheet, members, net, gnd, text, branches=True)
+    if text == "PWR_FLAG" and branches and not far and (not found or found[0][0][0] > 0):
+        # Nor there: further along the pins' own wires.
+        return _hat_candidates(sheet, members, net, gnd, text, branches=True, far=True)
     return found
 
 
@@ -1666,12 +1726,54 @@ def _place_hat(
     sheet: _Sheet, members: list[_Site], net: str, gnd: bool, tag: str = "", lib: str | None = None, value: str | None = None
 ) -> list[str]:
     cands = _hat_candidates(sheet, members, net, gnd, value)
+    if lib is None and members:
+        key = f"{net} symbol at {members[0].part.ref}"
+        if not cands or cands[0][0][0] > 0:
+            sheet.hat_blocked[key] = _hat_blocked_fact(sheet, cands, members, net, gnd)
+        else:
+            sheet.hat_blocked.pop(key, None)
     if cands:
         # A spot whose stub runs through another power symbol's or flag's drawing is taken only when there is no other:
         # on DS2 with no core the VDDA PWR_FLAG's stub ran up through J2's VDDA arrow (a hard wire through text).
         return _commit_hat(sheet, cands[0], net, gnd, tag, lib, value)
     s = members[0]
     return _commit_hat(sheet, ((1, 0.0), s, [(s.x, s.y)], 0), net, gnd, tag, lib, value)
+
+
+def _hat_blocked_fact(sheet: _Sheet, cands: list, members: list, net: str, gnd: bool) -> str:
+    """What every spot of a power symbol meets, when none touches nothing: the fact behind a hard finding that runs a
+    wire through the symbol (the owner's DS2: `SchNet("AIN3", wire_mm=220)` wires AIN3 into U1.6, and U1.5's VSS symbol,
+    one pin above, has no spot off it)."""
+    from .sch_score import seg_through_box  # the exact test the score judges a wire through a symbol by
+
+    hits: dict[str, int] = {}
+    for _k, _s, pts, rot in cands:
+        hx, hy = pts[-1]
+        box = _hat_box(net, hx, hy, gnd, rot)
+        seen: set[str] = set()
+        for o in sheet.occupants:
+            if o.kind == "reserve" or o.net == net:
+                continue
+            ox0, oy0, ox1, oy1 = o.box
+            if ox1 <= box[0] or ox0 >= box[2] or oy1 <= box[1] or oy0 >= box[3]:
+                continue
+            seen.add(_describe(o))
+        for sx0, sy0, sx1, sy1, snet in sheet.segs:
+            if snet != net and seg_through_box(sx0, sy0, sx1, sy1, box):
+                seen.add(f"wire {snet}")
+        for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+            if _near(ax, ay, bx, by):
+                continue
+            for sx0, sy0, sx1, sy1, snet in sheet.segs:
+                if snet != net and _seg_through_box(ax, ay, bx, by, _seg_box(sx0, sy0, sx1, sy1, 0.05)):
+                    seen.add(f"wire {snet}")
+        for name in seen:
+            hits[name] = hits.get(name, 0) + 1
+    pins = ", ".join(f"{m.part.ref}.{m.pin.number} ({m.pin.name})" for m in members)
+    if not cands:
+        return f"the {net} symbol on {pins} has no spot its stub reaches"
+    met = ", ".join(f"{name} ({n})" for name, n in sorted(hits.items(), key=lambda t: (-t[1], t[0])))
+    return f"each of the {len(cands)} spots for the {net} symbol on {pins} touches something; the spots meet {met}"
 
 
 def _trim_own(sheet: _Sheet, pts: list, net: str) -> list:
@@ -2151,7 +2253,7 @@ def _occupy_text(sheet: _Sheet, part: Part, r, v) -> None:
     part.text_ref = _file_spot(part, r)
     part.text_val = _file_spot(part, v)
     if not getattr(part, "hide_ref", False):
-        sheet.occupy(_text_box(part.ref, *r), "ref", part.ref)
+        sheet.occupy(_text_box(part.shown, *r), "ref", part.ref)
     if not getattr(part, "hide_val", False):
         sheet.occupy(_text_box(part.display, *v), "value", part.ref)
 
@@ -2190,6 +2292,15 @@ def _place_box_text(sheet: _Sheet, part: Part, locks: dict | None = None) -> Non
     _occupy_text(sheet, part, r, v)
 
 
+def _between(v: float, text: float, body: float) -> bool:
+    """`v` lies past the text's edge and up to the body's box, its edge included: the box of a two-pin part runs to its
+    pin ends, so a rail through a pin end is on the box's edge and still between the name and the body
+    (refute:sch-locks 2026-10-16: node-auto's C_3V3_HF named across the 3V3 rail)."""
+    if text < body:
+        return text + _EPS < v < body + _EPS
+    return body - _EPS < v < text - _EPS
+
+
 def cut_off(segs, box: Box, body: Box):
     """The first wire (x0, y0, x1, y1, net) that runs between a text box and a body: across the shortest line from
     the text to the body, which then reads as a different part's name (refute:sheet 2026-10-09: DS2's R4 under the
@@ -2204,16 +2315,14 @@ def cut_off(segs, box: Box, body: Box):
     for seg in segs:
         x0, y0, x1, y1 = seg[:4]
         if abs(y0 - y1) < _EPS:  # horizontal wire
-            lo, hi = min(py, qy), max(py, qy)
-            if not (lo + _EPS < y0 < hi - _EPS):
+            if not _between(y0, qy, py):
                 continue
             t = (y0 - qy) / (py - qy)
             x = qx + t * (px - qx)
             if min(x0, x1) - _EPS <= x <= max(x0, x1) + _EPS:
                 return seg
         elif abs(x0 - x1) < _EPS:  # vertical wire
-            lo, hi = min(px, qx), max(px, qx)
-            if not (lo + _EPS < x0 < hi - _EPS):
+            if not _between(x0, qx, px):
                 continue
             t = (x0 - qx) / (px - qx)
             y = qy + t * (py - qy)
@@ -2586,6 +2695,15 @@ def _describe(o: _Occupant) -> str:
     return f"{o.owner} {o.kind}"
 
 
+def _attach_locked(a: "_Site", b: "_Site") -> bool:
+    """The two pins a schematic.core.py `to=` line hangs one part off the other by (`sch_place._apply_attach`)."""
+    for x, y in ((a, b), (b, a)):
+        lock = getattr(x.part, "attach_lock", None)
+        if lock and getattr(x.part, "attach_ref", None) == y.part.ref and lock == (x.pin.number, y.pin.number):
+            return True
+    return False
+
+
 def _annotate(
     parts: list[Part],
     kinds: dict[str, str] | None = None,
@@ -2647,7 +2765,7 @@ def _annotate(
                 # after the symbols, and moved if that spot is taken.
                 rx, ry = _prop_world(p, p.prop_ref)
                 vx, vy = _prop_world(p, p.prop_val)
-                sheet.occupy(_prop_box(p.ref, rx, ry, None), "reserve", p.ref)
+                sheet.occupy(_prop_box(p.shown, rx, ry, None), "reserve", p.ref)
                 sheet.occupy(_prop_box(p.display, vx, vy, None), "reserve", p.ref)
         else:
             sheet.occupy(body_aabb(p), "symbol", p.ref)
@@ -2754,13 +2872,23 @@ def _annotate(
                 if a.part is b.part:
                     continue
                 d = math.hypot(a.x - b.x, a.y - b.y)
-                if d <= limit:
+                # The limit itself is in reach: two pins 15.24 mm apart are 15.240000000000009 apart in floats
+                # (refute:sch-locks round, 2026-10-16: node-auto's 3V3 caps pushed one grid step apart lost their rail).
+                if d <= limit + _EPS or (power and _attach_locked(a, b)):
                     edges.append((d, i, j))
         for _d, i, j in sorted(edges):
             if uf.find(i) == uf.find(j):
                 continue
             best_route = None
+            # A part a schematic.core.py line hangs off a supply pin is wired to it in a straight line at any distance:
+            # the line put it there, and the symbol the pin would otherwise carry has no room between its neighbours'
+            # wires (the owner's DS2: U1.DVDD between ADC_DRDY on pin 14 and VDDA on pin 12, C5 22.86 mm out).
+            held = power and _attach_locked(sts[i], sts[j])
             for k, pts in enumerate(_routes(sts[i], sts[j])):
+                if held and len(pts) == 2:
+                    if _free(i, j, pts) and sheet.path_ok(pts, net):
+                        best_route = (_route_cost(sheet, pts, net), pts)
+                    break
                 if power and len(pts) > 2:
                     # A supply is symbols, not rails - except a short L that
                     # ties two of one part's pins (VDDIO to VDD two pins up).
@@ -2938,6 +3066,7 @@ def _annotate(
         if o.kind != "reserve"
     ]
     report["_sheet"] = sheet
+    report["hat_blocked"] = dict(sheet.hat_blocked)
     report["_locked_tags"] = locked_tags
     report["lock_errors"] = lock_errors
     report["_lock_failed"] = [(tag, sheet.records.get(tag)) for tag in lock_failed]
@@ -3083,6 +3212,7 @@ def _align_region_boxes(boxes: list[dict]) -> None:
 
 
 _PASSES = 12
+_PUSH = "#push"  # sch_score.PUSH
 _DEBUG = bool(__import__('os').environ.get('PCBC_SCH_DEBUG'))
 # Paper sizes (landscape) and the extent each holds: every symbol's far edge plus a 20 mm margin under these.
 _PAPER = (("A4", 280.0, 190.0), ("A3", 400.0, 277.0), ("A2", 574.0, 400.0))
@@ -3170,6 +3300,9 @@ def _run(design: Design, kinds: dict, limits: dict, wire_default: float) -> dict
             best = cur
         elif not cur.get("repacked"):
             break
+        stop = design.__dict__.get("_sch_stop_without")
+        if stop is not None and best["vec"]["hard"] <= len(stop) and not stop <= _findings(best["vec"]):
+            break  # `relation_causes` asks only whether one of these findings goes, with no more findings than they are
         # What this pass drew for each region, as the frame the next pass packs (docs/schematic-layout.md §2.5).
         grown = dict(hints)
         for b in cur["boxes"]:
@@ -3187,10 +3320,23 @@ def _run(design: Design, kinds: dict, limits: dict, wire_default: float) -> dict
                 pushes[r] = max(pushes.get(r, 0.0), mm)
         # A hard finding (§2.6) pushes the hangers it involves one grid step further out: the repair the loop tries.
         flips: list[str] = []
+        nested = {r for p in cur["parts"] for r in (getattr(p, "nest_under", None) or ())} | {p.ref for p in cur["parts"] if getattr(p, "nest_under", None)}
         # So does a part standing between two pins of one net that are in line (they are joined by labels instead).
         for refs in list(cur["vec"].get("_involved", ())) + [[r] for r in cur["lint"].get("blocked", ())] + list(cur["lint"].get("lock_involved", ())):
+            if refs and refs[0] == _PUSH:
+                # Hangers boxing in a power symbol (`sch_score.HAT_ROOM`): another pose would stand them in the same
+                # spot, so they step out along their attach.
+                for r in refs[1:]:
+                    if _movable(cur, r):
+                        pushes[r] = max(pushes.get(r, 0.0), 2.54)
+                continue
             movable = [r for r in refs if _movable(cur, r)]
             for r in movable:
+                if r in nested:
+                    # A hanger of a nest (`sch_place._apply_attach`) steps out along its attach: its other pose would stand
+                    # it across the pins of the hangers it nests with.
+                    pushes[r] = max(pushes.get(r, 0.0), 2.54)
+                    continue
                 if not extra.get(r + FLIP):
                     flips.append(r)  # first its other pose, then further out
                 else:
@@ -3301,6 +3447,13 @@ def _unreached(spec, cur: dict) -> bool:
     return abs(dx * d[1] - dy * d[0]) > 1e-3
 
 
+def _fully_posed(design: Design, parts: list) -> bool:
+    """Every part carries a `SchPlace(at=)`. The sheet is those poses: the search that lays the board out with the
+    locks removed is for a core that still leaves a part unposed."""
+    posed = {s.ref for s in design.sch_places if s.at is not None}
+    return bool(parts) and posed == {p.ref for p in parts}
+
+
 def _settle(design: Design, kinds: dict, limits: dict, wire_default: float, parts: list) -> dict:
     """The kept pass, with schematic.core.py's locks of drawn values (a region origin, a pose, a label, a power symbol, a
     text, the paper) applied only where they change the sheet.
@@ -3314,12 +3467,22 @@ def _settle(design: Design, kinds: dict, limits: dict, wire_default: float, part
     then poses, then names and symbols, then texts), are applied, and the rest are compared again with that sheet.
 
     Of the poses that differ, the ones that explain the others are applied first (`_causal_poses`): a pose that differs
-    only because a part placed before it moved is met once that part's pose holds."""
+    only because a part placed before it moved is met once that part's pose holds. A core that poses every part
+    (`_fully_posed`) is drawn at those poses in one pass."""
     import copy
 
     from .sch_gen import lock_bodies, object_lines, _pt
+    from .sch_score import score as _score
 
     locks = lock_bodies(design, parts)
+    if _fully_posed(design, parts):
+        # One draw at the written poses. Comparing them with a search that removes all of them places the whole
+        # board once per posed part (`_causal_poses`), which on a fully posed sheet does not change the poses.
+        cur = _draw_pass(design, kinds, {}, limits, wire_default, honor_at=True)
+        cur["vec"] = _score(cur["sheet"], cur["parts"], cur["lint"], paper=cur["paper"], region_boxes=cur["boxes"])
+        cur["applied"] = {key: spec for _stage, key, _body, spec in locks}
+        cur["relaxed_hard"] = cur["vec"]["hard"]
+        return cur
     applied: set[tuple] = set()
     history: list[dict] = []
     forced: set[str] = set()
@@ -3397,6 +3560,100 @@ def _settle(design: Design, kinds: dict, limits: dict, wire_default: float, part
         return best
 
 
+def _relation_lines(design: Design, parts: list, kinds: dict) -> list:
+    """The schematic.core.py SchPlace lines that lock a relation and change the layout: an attach (`to=`, `along=`,
+    `below=`) the auto-layout would not write for its part (`sch_auto.met_attaches`), and a region anchor that fixes a
+    rotation or mirror. A pose (`at=`) is a lock of a drawn value, named by `_settle`'s applied locks instead."""
+    from .sch_auto import met_attaches
+
+    by = {p.ref: p for p in parts}
+    _view, met = met_attaches(design, parts, kinds, by)
+    out = []
+    for s in design.sch_places:
+        if getattr(s, "source", "core") != "core" or not getattr(s, "line", 0):
+            continue
+        kind = s.anchor_kind()
+        if kind in ("to", "along", "below") and s.ref not in met:
+            out.append(s)
+        elif kind == "anchor" and (s.rotate_set or s.mirror):
+            out.append(s)
+    return out
+
+
+def _findings(vec: dict) -> frozenset:
+    """A pass's hard findings, as the facts `sch_score` states them."""
+    return frozenset(f for k, ms in (vec.get("detail") or {}).items() for f in ms)
+
+
+def relation_causes(design: Design, findings, involved: list | None = None, nets: set | None = None) -> dict | None:
+    """Which locks of schematic.core.py a sheet's hard `findings` (pcbc's own facts, `sch_score`) come from, by laying
+    the sheet out without them: the SchPlace lines of `_relation_lines`, and the `SchNet` wire limit of a net whose wire
+    a finding names (`nets`). A line is named when, left out alone, one of the findings is gone from the sheet and the
+    sheet has no more hard findings than `findings` (a pass laid out from scratch can have many more, and a different
+    sheet loses findings by being different); when no line does that alone, every line is named together if leaving them all out does. None otherwise. Returns
+    `{"lines": [(line, text, hard_without, gone)], "of": len(findings)}` (refute2:sch 2026-10-17: a hard finding raised by
+    an attach lock named no line of schematic.core.py; the 2026-10-09 contract names the locks a finding comes from).
+
+    Each try lays the whole sheet out again (node: about 10 s a pass), so a try stops at its first pass without one of
+    the findings and with no more hard findings (its numbers are that pass's), and only the SchPlace lines that place a part the findings involve, or
+    hang a part off one, are tried alone (else those of the findings' regions, else every line)."""
+    import copy
+
+    from .sch_gen import _place_form
+
+    findings = frozenset(findings or ())
+    kinds = {n.name: n.kind for n in design.nets.values()}
+    parts = _parts_from_design(design, kinds)
+    places = _relation_lines(design, parts, kinds)
+    limits_of = [n for n in design.sch_nets if n.net in (nets or set()) and getattr(n, "line", 0)]
+    if (not places and not limits_of) or not findings:
+        return None
+    wire_default = design.sch_sheet.wire_mm if design.sch_sheet is not None else 25.4
+
+    def form(x) -> str:
+        return f'SchNet("{x.net}", wire_mm={x.wire_mm:g})' if hasattr(x, "wire_mm") else _place_form(x)
+
+    def without(drop: list) -> tuple[int, int]:
+        """The hard count of the sheet without `drop`, and how many of `findings` it no longer has."""
+        ids = {id(x) for x in drop}
+        run = copy.copy(design)
+        run.sch_places = [x for x in design.sch_places if id(x) not in ids]
+        run.sch_nets = [x for x in design.sch_nets if id(x) not in ids]
+        run.__dict__["_sch_stop_without"] = findings
+        limits = {n.net: float(n.wire_mm) for n in run.sch_nets}
+        try:
+            best = _settle(run, kinds, limits, wire_default, _parts_from_design(run, kinds))
+        except ValueError:
+            return -1, 0
+        return int(best["vec"]["hard"]), len(findings - _findings(best["vec"]))
+
+    refs = {r for group in (involved or ()) for r in group}
+
+    def target(x) -> str:
+        return (x.to or x.along or "").split(".", 1)[0] or (x.below or "")
+
+    tried = [x for x in places if x.ref in refs or target(x) in refs]
+    if not tried:
+        region_of = {m: r.name for r in design.sch_regions for m in r.members}
+        near = {region_of.get(r) for r in refs if r in region_of}
+        tried = [x for x in places if region_of.get(x.ref) in near] or places
+    def takes(n: int, gone: int) -> bool:
+        return gone > 0 and 0 <= n <= len(findings)
+
+    alone = []
+    for x in tried + limits_of:
+        n, gone = without([x])
+        if takes(n, gone):
+            alone.append((x.line, form(x), n, gone))
+    if alone:
+        return {"lines": sorted(alone), "of": len(findings)}
+    every = places + limits_of
+    n, gone = without(every)
+    if not takes(n, gone):
+        return None
+    return {"lines": sorted((x.line, form(x), n, gone) for x in every), "of": len(findings), "together": True}
+
+
 def _lock_error_fact(err: str, tag: str, history: list[dict], applied: dict) -> str:
     """A lock refusal with the facts of how its sheet came to be: which locks of schematic.core.py this sheet applies
     (the ones that differ from the sheet laid out without them), and, for a label placed on its group's wire, whether
@@ -3464,6 +3721,7 @@ def _emit(design: Design, *, title: str, report: dict | None) -> str:
     # §2.6) and the best by that order is kept; a tie keeps the later pass, and
     # the loop stops at the first pass that is worse.
     best = _settle(design, kinds, limits, wire_default, parts)
+    _refuse_locked_frames(best)
     if best["lint"].get("lock_errors"):
         raise ValueError(best["lint"]["lock_errors"][0])
     if report is not None:
@@ -3497,6 +3755,47 @@ def _emit(design: Design, *, title: str, report: dict | None) -> str:
         # The sheet as primitives (docs/schematic-layout.md PR 6): what gen writes and the sch stage emits from.
         report["_prims"], report["_header"] = body, header
     return sheet_text(header, body)
+
+
+def _refuse_locked_frames(best: dict) -> None:
+    """Two regions whose origins schematic.core.py locks (`SchRegion(at=)`) and whose frames overlap on the kept sheet:
+    refused naming both lines, the origins and the overlap. The packer moves a region it places past every frame; two
+    locked origins it cannot move, and drawn one over the other their wires meet (refute:sch-locks 2026-10-16: node's pwr
+    and mcu both at (217.17, 62.23) drew VBUS into GND and failed as a netlist mismatch naming no line). A region drawn
+    without an outline is measured by its members' bodies."""
+    from itertools import combinations
+
+    from .sch_core import SCH_CORE_FILE
+
+    boxes = {b["name"]: (b["x0"], b["y0"], b["x1"], b["y1"]) for b in best["boxes"]}
+    by = {p.ref: p for p in best["parts"]}
+    locked = [r for r in best["layout"].regions if r.declared is not None and r.declared.at is not None]
+
+    def frame(reg):
+        if reg.name in boxes:
+            return boxes[reg.name]
+        bs = [world_aabb(by[m]) for m in reg.members if m in by]
+        return min(b[0] for b in bs), min(b[1] for b in bs), max(b[2] for b in bs), max(b[3] for b in bs)
+
+    for a, b in combinations(locked, 2):
+        fa, fb = frame(a), frame(b)
+        dx = min(fa[2], fb[2]) - max(fa[0], fb[0])
+        dy = min(fa[3], fb[3]) - max(fa[1], fb[1])
+        if dx > 1e-6 and dy > 1e-6:
+            first, second = sorted((a, b), key=lambda r: r.declared.line)
+
+            def at(r):
+                return f"({_fmt(r.declared.at[0])}, {_fmt(r.declared.at[1])})"
+
+            def box(r):
+                f = frame(r)
+                return f"{r.name} ({_fmt(f[0])}, {_fmt(f[1])})-({_fmt(f[2])}, {_fmt(f[3])})"
+
+            raise ValueError(
+                f"{SCH_CORE_FILE}:{first.declared.line} and {SCH_CORE_FILE}:{second.declared.line}: SchRegion({first.name!r}) is "
+                f"locked at {at(first)} and SchRegion({second.name!r}) at {at(second)}, and their frames overlap by "
+                f"{dx:.2f} x {dy:.2f} mm: {box(first)}, {box(second)}"
+            )
 
 
 def _number_power(prims: list) -> list:

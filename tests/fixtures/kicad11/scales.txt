@@ -1,0 +1,6 @@
+(scale 2 2): saved byte-equal to its input
+(scale 1.0 1.0): saved byte-equal to flipped.kicad_pcb
+(scale 0 0): saved byte-equal to flipped.kicad_pcb
+(scale -1 1): saved byte-equal to flipped.kicad_pcb
+(scale inf 1): refused: rc 3: Failed to load board: need a number for 'scale X' in 'b.kicad_pcb', line 98, offset 11.
+F1 pad 1 non_component: saved byte-equal to its input

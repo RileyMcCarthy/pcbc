@@ -57,7 +57,8 @@ def test_no_board_file_is_opened_run_or_decompiled_before_emit(name: str, tmp_pa
     """P1 on every board: the first `.kicad_pcb` the build touches is the one emit writes."""
     board = _copy(name, tmp_path)
     result, events = _traced_build(board, upto="route")
-    assert result.get("error") is None or str(result["error"]).startswith("unrouted:"), result.get("error")
+    # c3_usb and node route every link since round 3 (2026-10-18) and stop at the pair gate
+    assert result.get("error") is None or str(result["error"]).startswith(("unrouted:", "a differential pair is not coupled: ")), result.get("error")
     before, _emit = _before_emit(events)
     opened = [e for e in before if e[1] in ("open-r", "open-w") and e[3] != "core_probe"]
     assert opened == [], ("a board file opened before emit", opened[:5])
@@ -134,11 +135,19 @@ def test_the_old_router_module_and_its_switches_are_gone():
     assert importlib.util.find_spec("pcbc.route") is None and importlib.util.find_spec("pcbc.blocking") is None
     toml = (ROOT / "pyproject.toml").read_text()
     assert "krt" not in toml.lower(), "the pytest marker is gone; --strict-markers makes a leftover mark an error"
-    for env in ("KRT_HOME", "PCBC_REQUIRE_KRT", "PCBC_KRT_TIMEOUT", "PCBC_PATTERNS"):
-        for f in (ROOT / "src" / "pcbc").rglob("*.py"):
-            tree = ast.parse(f.read_text())
-            docs = _docstrings(tree)
-            assert not [n for n in ast.walk(tree) if isinstance(n, ast.Constant) and n.value == env and id(n) not in docs], (env, f.name)
+    named: dict[str, set[str]] = {}
+    for f in (ROOT / "src" / "pcbc").rglob("*.py"):
+        tree = ast.parse(f.read_text())
+        docs = _docstrings(tree)
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs:
+                named.setdefault(n.value, set()).add(f.name)
+    for env in ("KRT_HOME", "PCBC_REQUIRE_KRT", "PCBC_KRT_TIMEOUT"):
+        assert env not in named, (env, named.get(env))
+    # The old router's PCBC_PATTERNS knob went with it. tool-draw (audit D12) brought the name back as one of the route
+    # stage's two build switches, read only by `route_native.build_switches` (PATTERNS_ENV), set by `pcbc build
+    # --patterns` and `pcbc tool open --patterns`, and recorded in the route stage's stamp: those three places only.
+    assert named.get("PCBC_PATTERNS", set()) <= {"route_native.py", "cli.py", "tool.py"}, named.get("PCBC_PATTERNS")
 
 
 def test_the_route_stage_writes_no_board_but_the_emitted_one():
@@ -153,19 +162,23 @@ def test_the_route_stage_writes_no_board_but_the_emitted_one():
 
 @pytest.mark.kicad
 def test_an_unfinished_board_is_byte_identical_from_two_absolute_paths(tmp_path: Path):
-    """P3 on a board N0 does not finish: c3_usb built from two directories gives the same
-    `layout.gen.py`, the same emitted board and the same problem files, byte for byte (an unrouted
-    net is as deterministic as a routed one: the router's order, ties and budget are all counts)."""
+    """P3 on a board N0 does not finish: the declared buck (VIN open; c3_usb until round 3, 2026-10-18, when it began
+    to route every link) built from two directories gives the same `layout.gen.py`, the same emitted board and the
+    same problem files, byte for byte (an unrouted net is as deterministic as a routed one: the router's order, ties
+    and budget are all counts)."""
+    from conftest import declared_examples
+
     import hashlib
 
     dirs = [tmp_path / "a", tmp_path / "some" / "deeper dir" / "b"]
     trees = []
     for d in dirs:
         d.mkdir(parents=True)
-        board = _copy("c3_usb", d)
+        shutil.copytree(declared_examples() / "buck", d / "buck", ignore=shutil.ignore_patterns("layout"))
+        board = d / "buck" / "buck.py"
         result = build_job(board, upto="route", force=True)
         assert str(result["error"]).startswith("unrouted:"), result["error"]
-        routed = board.parent / "layout" / "c3_usb" / "routed"
+        routed = board.parent / "layout" / "buck" / "routed"
         trees.append({p.relative_to(routed).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in routed.rglob("*") if p.is_file()})
     assert trees[0] == trees[1], sorted(k for k in trees[0] if trees[0].get(k) != trees[1].get(k))
     assert any(k.startswith("unrouted/") for k in trees[0]) and "layout.gen.py" in trees[0]

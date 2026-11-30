@@ -44,7 +44,7 @@ def _buck(tmp_path: Path, core: str) -> Path:
     src = EXAMPLES / "buck"
     board = tmp_path / "buck.py"
     copy_board_file(board, src / "buck.py")
-    shutil.copytree(src / "components", tmp_path / "components")
+    shutil.copytree(src / "components", tmp_path / "components", dirs_exist_ok=True)
     put_core(tmp_path / "layout.core.py", core)
     return board
 
@@ -58,7 +58,7 @@ def _thermal(tmp_path: Path, watts: float | None, core: str = "") -> Path:
         text = text.replace('Thermal("U1.49", watts=1.0)', f'Thermal("U1.49", watts={watts})')
     board = tmp_path / "thermal.py"
     write_split(board, text)
-    shutil.copytree(EXAMPLES / "c3_usb" / "components" / "Espressif", tmp_path / "components" / "Espressif")
+    shutil.copytree(EXAMPLES / "c3_usb" / "components" / "Espressif", tmp_path / "components" / "Espressif", dirs_exist_ok=True)
     if core:
         put_core(tmp_path / "layout.core.py", core)
     return board
@@ -79,7 +79,13 @@ def test_a_spur_with_nothing_left_to_join_is_named_a_spur(tmp_path: Path):
     err = result["error"] or ""
     route = _route(result)
     assert "layout.core.py:2: track_dangling" in err and "a spur: this core track's free end at (13.5,7) has nothing left to join" in err, err
-    assert err.endswith("and KiCad calls an open end dangling") and "delete" not in err and "pcbc bug" not in err, err
+    # The finding ends on the spur's own fact, and the error's only other line is the board's DRC counts (388889b: a
+    # route-stage stop carries them, docs/direction.md §5 as amended 2026-10-17): facts, no edit (§7b).
+    from pcbc.build import drc_line
+
+    head, *rest = err.split("\n")
+    assert head.endswith("and KiCad calls an open end dangling") and "delete" not in err and "pcbc bug" not in err, err
+    assert rest == [drc_line(result["drc"])] and rest[0].startswith("KiCad DRC on the emitted board ") and "errors none; 0 unconnected item(s)" in rest[0], rest
     assert any(n.startswith("BOOT: layout.core.py:2's free end at (13.5,7) has nothing to join") for n in route["notes"]), route["notes"]
     states = [(e["line"], e["kind"], tuple(e["at"]), e["state"]) for e in route["route_stats"]["core_ends"]]
     assert states == [("layout.core.py:2", "track", (13.5, 7.0), "nothing")], states
@@ -89,8 +95,11 @@ def test_a_spur_with_nothing_left_to_join_is_named_a_spur(tmp_path: Path):
 @pytest.mark.parametrize(
     "core",
     [
-        # a pad escape with its fanout via, on 5V (no pour): the via's B.Cu is free
-        'Seg("5V", (28.132, 16.246), (28.132, 19.5), width=0.8, layer="F.Cu")\nVia("5V", (28.132, 19.5), size=0.8, drill=0.4)\n',
+        # a pad escape with its fanout via, on 5V (no pour): the via's B.Cu is free. From C_OUT2.1's centre, which the
+        # 0.05 mm placement grid moved from (28.132, 16.246) to (28.15, 16.25) on 2026-10-17 (direction.md §5d) and to
+        # (28.2, 16.3) with U1 and every origin on it (r3-grid, 2026-10-18): a lock off the centre enters the pad off its
+        # axis, which the build refuses.
+        'Seg("5V", (28.2, 16.3), (28.2, 19.55), width=0.8, layer="F.Cu")\nVia("5V", (28.2, 19.55), size=0.8, drill=0.4)\n',
         # a track between two locked vias, on 5V: both vias free on B.Cu
         'Via("5V", (24.0, 20.0), size=0.8, drill=0.4)\nSeg("5V", (24.0, 20.0), (28.0, 20.0), width=0.8, layer="F.Cu")\nVia("5V", (28.0, 20.0), size=0.8, drill=0.4)\n',
         # a lone via: free on both layers, joined on two
@@ -139,23 +148,85 @@ def test_a_lock_no_pad_reaches_is_the_locks_finding_not_an_unfinished_net(tmp_pa
 
 @pytest.mark.kicad
 def test_a_lock_on_an_unfinished_net_is_not_blamed(tmp_path: Path):
-    """c3_usb with a stub locked on `VBUS` from `C_VBUS.1`. `VBUS` is unfinished at baseline, so its
-    generated copper — the router's link to the stub's free end with it — is dropped (`drop_unfinished`),
-    and KiCad finds the stub's end open. That is the unfinished net, not the line and not pcbc: the refusal
-    carries VBUS's moves and says the link went with the net (it used to add "this is a pcbc bug"; the
-    third refutation round, locks major 2)."""
-    src = EXAMPLES / "c3_usb"
-    board = tmp_path / "c3_usb.py"
-    copy_board_file(board, src / "c3_usb.py")
-    shutil.copytree(src / "components", tmp_path / "components")
-    put_core(tmp_path / "layout.core.py", 'Seg("VBUS", (30.618, 10.25), (30.618, 7.5), width=0.4, layer="F.Cu")\n')
-    result = build_job(board, upto="fab", force=True)
+    """An unfinished net with a stub of its own locked from one of its pads. Until 2026-10-16 its generated copper —
+    the router's link to the stub's free end with it — was dropped with the net and KiCad found the stub's end open
+    (the third refutation round, locks major 2: the refusal then said the link went with the net, never "pcbc
+    bug"). Now an unfinished net keeps the links that routed: the stub's end is joined, KiCad finds nothing dangling
+    on the line, and the build fails on the net's open links alone. The vehicle was c3_usb's VBUS until round 3
+    (2026-10-18), when c3_usb began to route every link; it is the declared buck's VIN now, the stub its own first
+    routed F.Cu segments off a VIN pad (copied from `layout.gen.py`, the §7 loop: U1.3's two, 2026-10-18)."""
+    import re
+
+    from conftest import declared_examples
+
+    src = declared_examples() / "buck"
+    base = tmp_path / "base"
+    shutil.copytree(src, base, ignore=shutil.ignore_patterns("layout"))
+    first = build_job(base / "buck.py", upto="route", force=True)
+    assert first.get("unrouted") == ["VIN"], first.get("error")
+    vin = _vin_pads(base / "buck.py")
+    pads = {(round(p.at()[0], 3), round(p.at()[1], 3)) for p in vin}
+    gen = (base / "layout" / "buck" / "routed" / "layout.gen.py").read_text().splitlines()
+    segs = []
+    for ln in gen:
+        m = re.match(r'Seg\("VIN", \(([-\d.]+), ([-\d.]+)\), \(([-\d.]+), ([-\d.]+)\).*layer="F\.Cu"', ln)
+        if m:
+            segs.append(((round(float(m[1]), 3), round(float(m[2]), 3)), (round(float(m[3]), 3), round(float(m[4]), 3)), ln))
+    # The stub: two routed F.Cu segments in a row off a VIN pad, so its free end is clear of the pad (one segment's end
+    # was within its own width of U1.3's copper, which joins it).
+    stub = None
+    for a0, b0, ln0 in segs:
+        if (a0 in pads) == (b0 in pads):
+            continue
+        far = b0 if a0 in pads else a0
+        # Its free end clear of every VIN pad's copper too, not only of its centre: where r3-grid and parts-r3 meet the
+        # first such pair off C_IN1.1 ended at (17.716, 10.0), 0.266 mm from U1.3's centre and inside its pad, which joins it (round 4).
+        nxt = next(
+            (ln1 for a1, b1, ln1 in segs if ln1 != ln0 and far in (a1, b1) and not ({a1, b1} & pads) and not _in_vin(vin, b1 if a1 == far else a1)),
+            None,
+        )
+        if nxt:
+            stub = ln0 + "\n" + nxt
+            break
+    assert stub, "two routed VIN segments in a row leaving a VIN pad"
+    work = tmp_path / "work"
+    shutil.copytree(src, work, ignore=shutil.ignore_patterns("layout"))
+    put_core(work / "layout.core.py", stub + "\n")
+    result = build_job(work / "buck.py", upto="fab", force=True)
     err = result["error"] or ""
-    assert result.get("unrouted") == ["VBUS"], result.get("unrouted")
-    assert "layout.core.py:1: track_dangling" in err and "was joined by a link that was dropped with the unfinished net VBUS" in err, err
+    assert result.get("unrouted") == ["VIN"], result.get("unrouted")
+    assert "layout.core.py:1: track_dangling" not in err and "layout.core.py:2: track_dangling" not in err, err
     assert "pcbc bug" not in err, err
-    states = {(e["line"], e["state"]) for e in _route(result)["route_stats"]["core_ends"]}
-    assert states == {("layout.core.py:1", "dropped")}, states
+    # The free end's state, from the route stage itself on this board and core (the build's record of it is the last
+    # adoption pass's, which on this board carries no core end).
+    from pcbc.layout_emit import stamp
+    from pcbc.layout_job import load_core
+    from pcbc.place_native import place
+    from pcbc.route_native import _route_stage_once
+
+    design = load_board(work / "buck.py")
+    pl = place(design, name="buck", base=work / "layout" / "probe")
+    raw, _gr = load_core(design, work / "buck.py", pl, name="buck")
+    out = _route_stage_once(design, pl.job, pl, name="buck", core_cu=stamp(design, raw))  # the plain order: one routing
+    states = {(e["line"], e["state"]) for e in out.stats["core_ends"]}
+    assert states == {("layout.core.py:2", "joined")}, states
+
+
+def _in_vin(pads, pt, grow: float = 0.3) -> bool:
+    """Is `pt` within `grow` (a stub's half width and more) of a VIN pad's copper?"""
+    from pcbc.route_geom import hull_dist2
+
+    return any(hull_dist2((pt,), p.copper.pts) <= (p.copper.r + grow) ** 2 for p in pads if p.copper is not None)
+
+
+def _vin_pads(board: Path):
+    from pcbc.place_native import place
+    from pcbc.route_scene import build_scene
+
+    design = load_board(board)
+    pl = place(design, name=board.stem, base=board.parent / "layout" / "probe")
+    scene = build_scene(design, pl.job, pl.job.constraints, pl.feet)
+    return [it for it in scene.items if it.kind == "pad" and it.net == "VIN"]
 
 
 # --- the router's connectivity against KiCad's -----------------------------------------------------------
@@ -229,15 +300,24 @@ def test_every_pad_of_a_thermal_land_takes_a_barrel(tmp_path: Path):
 def test_a_bare_thermal_pad_is_refused_with_its_blocker(tmp_path: Path):
     """A 3V3 track locked on B.Cu under the land's ninth pad takes every site in it. The pad carries no
     barrel, and the build stops with the gate's sentence, the pattern's note naming the locked line that
-    emptied it, and the moves (it is a lock, so moving it is the author's edit)."""
-    board = _thermal(tmp_path, 0.35, 'Seg("3V3", (10.0, 15.225), (11.65, 15.225), width=0.3, layer="B.Cu")\n')
+    emptied it, and the moves (it is a lock, so moving it is the author's edit). The ninth pad of EasyEDA's land
+    (C2838502) is centred at (10.57, 14.98) on this board (KiCad's was at (10.825, 15.225)): the track runs through
+    its centre row as it ran through KiCad's, from 0.825 mm before the pad's centre to 0.825 mm past it.
+
+    Since r3-grid met parts-r3 (round 4, 2026-10-19, verify/r4-router/t-thermal-m0.log) the sixth pad, (8.6, 14.98),
+    is bare too, and its blocker is the router's: the lock's west end is joined to U1's 3V3 pad by a B.Cu link that
+    arrives on the 45 at (7.868, 14.98) and runs the last 1.877 mm along the lock's own row through that pad, where on
+    dev its 45 met the lock's end directly (U1 and the lock moved onto the grid). A stitch takes what is left and is
+    never an input to a route (`docs/stitch-plan.md` R-S2), so the gate names both pads and the land is short by two."""
+    board = _thermal(tmp_path, 0.35, 'Seg("3V3", (9.745, 14.98), (11.395, 14.98), width=0.3, layer="B.Cu")\n')
     result = build_job(board, upto="fab", force=True)
     err = result["error"] or ""
     assert err.startswith("a thermal land is not served: thermal U1.49: 9 of 9 barrel(s)"), err
-    assert "8 of its 9 pads with one" in err and "1 of its 9 pads carry no barrel ((10.825,15.225))" in err, err
+    assert "7 of its 9 pads with one" in err and "2 of its 9 pads carry no barrel ((8.6,14.98), (10.57,14.98))" in err, err
     assert "worst blocker layout.core.py:1 [3V3]" in err and "Moves:" not in err, err
+    assert "bare pad at (8.6,14.98) (pad 6 of the land's 9) has no barrel: all 4 of its 4 site(s) tried, worst blocker 3V3 [3V3]" in err, err
     (row,) = _route(result)["thermal"]["arrays"]
-    assert row["verdict"] == "bare" and row["bare"] == [[10.825, 15.225]], row
+    assert row["verdict"] == "bare" and row["bare"] == [[8.6, 14.98], [10.57, 14.98]], row
 
 
 @pytest.mark.kicad

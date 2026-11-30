@@ -87,5 +87,9 @@ def test_node_layout_bar():
     assert sorted(m.split(":")[0] for m in fast) == ["USB_DN", "USB_DP"], fast
     # docs/board-outline.md PR 4: node declares no Outline(), and its J1 group is docked below U2 (B.2). The one move the
     # declared board had (R_CC1.2 [GND] in Path line 111's VBUS corridor; pinned on the declared vehicle in
-    # `tests/test_route_checks.py`) is gone: old 1 move, new 0.
-    assert [m for m in result["layout_report"] if m not in fast] == [], result["layout_report"]
+    # `tests/test_route_checks.py`) was gone: old 1 move, new 0. **It is back since the parts round** (2026-10-17, measured,
+    # a regression of the lands and not of the rule): with U3 on UMW's USBLC6 land at 90 degrees, J1's group docks 0.72 mm
+    # higher and R_CC1.2 [GND] stands in VBUS's corridor again.
+    assert [m for m in result["layout_report"] if m not in fast] == [
+        "VBUS path (Path line 66): R_CC1.2 (GND) lies in the corridor between J1.VBUS and U2.VIN (layout.core.py:14 attaches R_CC1 to J1.CC1)"
+    ], result["layout_report"]

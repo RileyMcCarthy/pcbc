@@ -1,0 +1,1379 @@
+{
+    "$schema": "https://schemas.kicad.org/drc.v1.json",
+    "coordinate_units": "mm",
+    "date": "2026-11-20T09:13:36",
+    "ignored_checks": [
+        {
+            "description": "Track endpoint not centered on via",
+            "key": "track_not_centered_on_via"
+        },
+        {
+            "description": "Tuning profile track geometries",
+            "key": "tuning_profile_track_geometries"
+        },
+        {
+            "description": "Footprint doesn't match symbol's footprint filters",
+            "key": "footprint_filters_mismatch"
+        },
+        {
+            "description": "Net chain stub length out of range",
+            "key": "net_chain_stub_length"
+        },
+        {
+            "description": "Net chain routed without continuous copper on the required reference layer",
+            "key": "net_chain_return_path"
+        },
+        {
+            "description": "Net chain nets do not have consistent tuning profile assignment",
+            "key": "net_chain_tuning_profiles"
+        },
+        {
+            "description": "Footprint not found in libraries",
+            "key": "lib_footprint_issues"
+        },
+        {
+            "description": "Footprint doesn't match copy in library",
+            "key": "lib_footprint_mismatch"
+        },
+        {
+            "description": "Missing tuning profile",
+            "key": "missing_tuning_profile"
+        }
+    ],
+    "included_severities": [
+        "error",
+        "warning",
+        "exclusion"
+    ],
+    "kicad_version": "10.99.0",
+    "schematic_parity": [
+        {
+            "description": "pcbc:C_0603_1608Metric doesn't match footprint given by symbol ()",
+            "items": [
+                {
+                    "description": "Footprint C_3V3",
+                    "pos": {
+                        "x": 14.2,
+                        "y": 37.15
+                    },
+                    "uuid": "05b52791-05fc-5001-aa02-e2bd5fb0eaa4"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_symbol_mismatch"
+        },
+        {
+            "description": "pcbc:C_0402_1005Metric doesn't match footprint given by symbol ()",
+            "items": [
+                {
+                    "description": "Footprint C_3V3_HF",
+                    "pos": {
+                        "x": 11.95,
+                        "y": 34.45
+                    },
+                    "uuid": "962b9454-beb2-5ee7-90b0-147b52e9a674"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_symbol_mismatch"
+        },
+        {
+            "description": "pcbc:C_0402_1005Metric doesn't match footprint given by symbol ()",
+            "items": [
+                {
+                    "description": "Footprint C_EN",
+                    "pos": {
+                        "x": 12.1,
+                        "y": 29.9
+                    },
+                    "uuid": "91458655-6fd7-5684-8b69-c5b8fa86f9b7"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_symbol_mismatch"
+        },
+        {
+            "description": "Pad net (EN) doesn't match net given by schematic (/EN)",
+            "items": [
+                {
+                    "description": "Pad 1 [EN] of C_EN on F.Cu",
+                    "pos": {
+                        "x": 12.1,
+                        "y": 29.42
+                    },
+                    "uuid": "36a4cc38-f01e-5867-86e4-9b816804b38c"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "pcbc:C_0603_1608Metric doesn't match footprint given by symbol ()",
+            "items": [
+                {
+                    "description": "Footprint C_MCU",
+                    "pos": {
+                        "x": 11.1,
+                        "y": 18.95
+                    },
+                    "uuid": "eef8b6a6-7e78-51fe-bf0d-6c7fb4f2a05e"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_symbol_mismatch"
+        },
+        {
+            "description": "pcbc:C_0402_1005Metric doesn't match footprint given by symbol ()",
+            "items": [
+                {
+                    "description": "Footprint C_MCU_HF",
+                    "pos": {
+                        "x": 11.9,
+                        "y": 17.1
+                    },
+                    "uuid": "eff9ea69-ef02-5f95-bd99-0d9d2e28cabf"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_symbol_mismatch"
+        },
+        {
+            "description": "pcbc:C_0603_1608Metric doesn't match footprint given by symbol ()",
+            "items": [
+                {
+                    "description": "Footprint C_VBUS",
+                    "pos": {
+                        "x": 17.2,
+                        "y": 37.15
+                    },
+                    "uuid": "3bfe796b-5e39-5460-968f-1885a10e7369"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_symbol_mismatch"
+        },
+        {
+            "description": "pcbc:C_0402_1005Metric doesn't match footprint given by symbol ()",
+            "items": [
+                {
+                    "description": "Footprint C_VBUS_HF",
+                    "pos": {
+                        "x": 15.8,
+                        "y": 36.6
+                    },
+                    "uuid": "35d2d96b-c5fc-5ce6-8f2a-10565add09c1"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_symbol_mismatch"
+        },
+        {
+            "description": "pcbc:LED-SMD_L1.6-W0.8-R-RD doesn't match footprint given by symbol ()",
+            "items": [
+                {
+                    "description": "Footprint D1",
+                    "pos": {
+                        "x": 21.2,
+                        "y": 26.3
+                    },
+                    "uuid": "60d77fdf-f54f-5bd7-a8c2-8f41f9b7cabb"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_symbol_mismatch"
+        },
+        {
+            "description": "Pad net (LED_A) doesn't match net given by schematic (/LED_A)",
+            "items": [
+                {
+                    "description": "Pad 1 [LED_A] of D1 on F.Cu",
+                    "pos": {
+                        "x": 20.45,
+                        "y": 26.3
+                    },
+                    "uuid": "09eed998-8543-5d84-9b41-aa11cc729ab9"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "pcbc:USB-C_SMD-TYPE-C-31-M-12_1 doesn't match footprint given by symbol ()",
+            "items": [
+                {
+                    "description": "Footprint J1",
+                    "pos": {
+                        "x": 26.7,
+                        "y": 37.0
+                    },
+                    "uuid": "23bf5e7c-5f19-546b-8309-b0340045a57e"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_symbol_mismatch"
+        },
+        {
+            "description": "Pad net (CC1) doesn't match net given by schematic (/CC1)",
+            "items": [
+                {
+                    "description": "Pad A5 [CC1] of J1 on F.Cu",
+                    "pos": {
+                        "x": 25.45,
+                        "y": 34.53
+                    },
+                    "uuid": "d4baa7ee-702f-5300-9105-c96d7e9b0467"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad net (USB_DP) doesn't match net given by schematic (/USB_DP)",
+            "items": [
+                {
+                    "description": "Pad A6 [USB_DP] of J1 on F.Cu",
+                    "pos": {
+                        "x": 26.45,
+                        "y": 34.53
+                    },
+                    "uuid": "ade17f8e-da6d-510c-a8a1-3b0f91858924"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad net (USB_DN) doesn't match net given by schematic (/USB_DN)",
+            "items": [
+                {
+                    "description": "Pad A7 [USB_DN] of J1 on F.Cu",
+                    "pos": {
+                        "x": 26.95,
+                        "y": 34.53
+                    },
+                    "uuid": "18f0e4a0-94a7-5890-a92a-4ea0b25b2c38"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad missing net given by schematic (unconnected-(48c79ec6-dfcc-5667-90d0-af6365cea803-PadA8))",
+            "items": [
+                {
+                    "description": "Pad A8 [<no net>] of J1 on F.Cu",
+                    "pos": {
+                        "x": 27.95,
+                        "y": 34.53
+                    },
+                    "uuid": "c3ed0a63-4356-5de7-93bf-de66fc9ab099"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad net (CC2) doesn't match net given by schematic (/CC2)",
+            "items": [
+                {
+                    "description": "Pad B5 [CC2] of J1 on F.Cu",
+                    "pos": {
+                        "x": 28.45,
+                        "y": 34.53
+                    },
+                    "uuid": "88862b9f-5e40-5b14-9e27-8f1a3e2468bc"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad net (USB_DP) doesn't match net given by schematic (/USB_DP)",
+            "items": [
+                {
+                    "description": "Pad B6 [USB_DP] of J1 on F.Cu",
+                    "pos": {
+                        "x": 27.45,
+                        "y": 34.53
+                    },
+                    "uuid": "4a7fe028-09e3-5289-93d5-ed1ad228c13e"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad net (USB_DN) doesn't match net given by schematic (/USB_DN)",
+            "items": [
+                {
+                    "description": "Pad B7 [USB_DN] of J1 on F.Cu",
+                    "pos": {
+                        "x": 25.95,
+                        "y": 34.53
+                    },
+                    "uuid": "fcc22478-cb32-5b70-b9e5-ef8ff7efd337"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad missing net given by schematic (unconnected-(48c79ec6-dfcc-5667-90d0-af6365cea803-PadB8))",
+            "items": [
+                {
+                    "description": "Pad B8 [<no net>] of J1 on F.Cu",
+                    "pos": {
+                        "x": 24.95,
+                        "y": 34.53
+                    },
+                    "uuid": "6ce9980e-e281-5962-b2a0-3fc1714672f8"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "pcbc:R_0402_1005Metric doesn't match footprint given by symbol ()",
+            "items": [
+                {
+                    "description": "Footprint R_BOOT",
+                    "pos": {
+                        "x": 24.3,
+                        "y": 26.5
+                    },
+                    "uuid": "b07dabdd-d693-5cfe-bd5e-e80fc5602386"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_symbol_mismatch"
+        },
+        {
+            "description": "Pad net (BOOT) doesn't match net given by schematic (/BOOT)",
+            "items": [
+                {
+                    "description": "Pad 2 [BOOT] of R_BOOT on F.Cu",
+                    "pos": {
+                        "x": 24.81,
+                        "y": 26.5
+                    },
+                    "uuid": "01ff4cca-0430-5993-9b38-f5d6be84b963"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "pcbc:R_0402_1005Metric doesn't match footprint given by symbol ()",
+            "items": [
+                {
+                    "description": "Footprint R_CC1",
+                    "pos": {
+                        "x": 24.45,
+                        "y": 31.95
+                    },
+                    "uuid": "91982730-a65c-5043-901b-5ccc40e31874"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_symbol_mismatch"
+        },
+        {
+            "description": "Pad net (CC1) doesn't match net given by schematic (/CC1)",
+            "items": [
+                {
+                    "description": "Pad 1 [CC1] of R_CC1 on F.Cu",
+                    "pos": {
+                        "x": 24.96,
+                        "y": 31.95
+                    },
+                    "uuid": "9771a359-9167-5298-8ddd-da1863f2742d"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "pcbc:R_0402_1005Metric doesn't match footprint given by symbol ()",
+            "items": [
+                {
+                    "description": "Footprint R_CC2",
+                    "pos": {
+                        "x": 29.45,
+                        "y": 31.45
+                    },
+                    "uuid": "cf81c499-b1fd-5734-8862-5cdcad696791"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_symbol_mismatch"
+        },
+        {
+            "description": "Pad net (CC2) doesn't match net given by schematic (/CC2)",
+            "items": [
+                {
+                    "description": "Pad 1 [CC2] of R_CC2 on F.Cu",
+                    "pos": {
+                        "x": 29.45,
+                        "y": 31.96
+                    },
+                    "uuid": "2aa735e3-0137-5ed8-97c3-aba5f1fde3f9"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "pcbc:R_0402_1005Metric doesn't match footprint given by symbol ()",
+            "items": [
+                {
+                    "description": "Footprint R_EN",
+                    "pos": {
+                        "x": 11.65,
+                        "y": 28.15
+                    },
+                    "uuid": "096a5781-089c-5edf-b3b6-2e0923e1eb90"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_symbol_mismatch"
+        },
+        {
+            "description": "Pad net (EN) doesn't match net given by schematic (/EN)",
+            "items": [
+                {
+                    "description": "Pad 2 [EN] of R_EN on F.Cu",
+                    "pos": {
+                        "x": 12.16,
+                        "y": 28.15
+                    },
+                    "uuid": "764c9b1f-2236-5e53-bd2a-964737a4d0af"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "pcbc:R_0402_1005Metric doesn't match footprint given by symbol ()",
+            "items": [
+                {
+                    "description": "Footprint R_LED",
+                    "pos": {
+                        "x": 18.9,
+                        "y": 26.3
+                    },
+                    "uuid": "64605d22-3ac1-5878-825c-806be47d2c5c"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_symbol_mismatch"
+        },
+        {
+            "description": "Pad net (LED) doesn't match net given by schematic (/LED)",
+            "items": [
+                {
+                    "description": "Pad 1 [LED] of R_LED on F.Cu",
+                    "pos": {
+                        "x": 18.39,
+                        "y": 26.3
+                    },
+                    "uuid": "a876611e-57df-5e2a-a7cc-de34ff8d1f6e"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad net (LED_A) doesn't match net given by schematic (/LED_A)",
+            "items": [
+                {
+                    "description": "Pad 2 [LED_A] of R_LED on F.Cu",
+                    "pos": {
+                        "x": 19.41,
+                        "y": 26.3
+                    },
+                    "uuid": "e38929e7-ef43-5f8e-8675-ca94dc79591f"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "pcbc:SW_SPST_B3U-1000P doesn't match footprint given by symbol ()",
+            "items": [
+                {
+                    "description": "Footprint SW_BOOT",
+                    "pos": {
+                        "x": 22.5,
+                        "y": 29.4
+                    },
+                    "uuid": "543323d9-9a14-5569-a9e6-d89c6de39a29"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_symbol_mismatch"
+        },
+        {
+            "description": "Pad net (BOOT) doesn't match net given by schematic (/BOOT)",
+            "items": [
+                {
+                    "description": "Pad 1 [BOOT] of SW_BOOT on F.Cu",
+                    "pos": {
+                        "x": 24.2,
+                        "y": 29.4
+                    },
+                    "uuid": "e3802238-796c-57bf-82fa-d34ef6e64af0"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "pcbc:SW_SPST_B3U-1000P doesn't match footprint given by symbol ()",
+            "items": [
+                {
+                    "description": "Footprint SW_RST",
+                    "pos": {
+                        "x": 15.2,
+                        "y": 29.4
+                    },
+                    "uuid": "7d6972b6-1c87-5e43-a213-fc90818c5baa"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_symbol_mismatch"
+        },
+        {
+            "description": "Pad net (EN) doesn't match net given by schematic (/EN)",
+            "items": [
+                {
+                    "description": "Pad 1 [EN] of SW_RST on F.Cu",
+                    "pos": {
+                        "x": 13.5,
+                        "y": 29.4
+                    },
+                    "uuid": "727a1241-ae56-518a-994d-724603e105c5"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "pcbc:WIFIM-SMD_ESP32-C3-MINI-1 doesn't match footprint given by symbol ()",
+            "items": [
+                {
+                    "description": "Footprint U1",
+                    "pos": {
+                        "x": 20.0,
+                        "y": 20.0
+                    },
+                    "uuid": "6b0ff75a-98f8-536c-84a6-74d36304052f"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_symbol_mismatch"
+        },
+        {
+            "description": "Pad missing net given by schematic (unconnected-(f4203e60-fd2d-5be5-b6cb-bad3de8cea39-Pad4))",
+            "items": [
+                {
+                    "description": "Pad 4 [<no net>] of U1 on F.Cu",
+                    "pos": {
+                        "x": 14.1,
+                        "y": 18.4
+                    },
+                    "uuid": "879d7291-ef38-5f8f-9aaf-91d9f8b75583"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad missing net given by schematic (unconnected-(f4203e60-fd2d-5be5-b6cb-bad3de8cea39-Pad5))",
+            "items": [
+                {
+                    "description": "Pad 5 [<no net>] of U1 on F.Cu",
+                    "pos": {
+                        "x": 14.1,
+                        "y": 19.2
+                    },
+                    "uuid": "7fba74d3-73fb-5fe2-a3fa-1967d157b4c8"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad missing net given by schematic (unconnected-(f4203e60-fd2d-5be5-b6cb-bad3de8cea39-Pad6))",
+            "items": [
+                {
+                    "description": "Pad 6 [<no net>] of U1 on F.Cu",
+                    "pos": {
+                        "x": 14.1,
+                        "y": 20.0
+                    },
+                    "uuid": "2eaf9efc-b5c7-5259-8314-cd386295f97f"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad missing net given by schematic (unconnected-(f4203e60-fd2d-5be5-b6cb-bad3de8cea39-Pad7))",
+            "items": [
+                {
+                    "description": "Pad 7 [<no net>] of U1 on F.Cu",
+                    "pos": {
+                        "x": 14.1,
+                        "y": 20.8
+                    },
+                    "uuid": "29ee60e4-f10c-544b-8b96-9bd94805f037"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad net (EN) doesn't match net given by schematic (/EN)",
+            "items": [
+                {
+                    "description": "Pad 8 [EN] of U1 on F.Cu",
+                    "pos": {
+                        "x": 14.1,
+                        "y": 21.6
+                    },
+                    "uuid": "1ab0eac4-4ca0-5ea5-b7d5-2c2e4643b75d"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad missing net given by schematic (unconnected-(f4203e60-fd2d-5be5-b6cb-bad3de8cea39-Pad9))",
+            "items": [
+                {
+                    "description": "Pad 9 [<no net>] of U1 on F.Cu",
+                    "pos": {
+                        "x": 14.1,
+                        "y": 22.4
+                    },
+                    "uuid": "8031d45b-b17a-5a2d-9467-4c005febba6d"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad missing net given by schematic (unconnected-(f4203e60-fd2d-5be5-b6cb-bad3de8cea39-Pad10))",
+            "items": [
+                {
+                    "description": "Pad 10 [<no net>] of U1 on F.Cu",
+                    "pos": {
+                        "x": 14.1,
+                        "y": 23.2
+                    },
+                    "uuid": "d6f429ac-63fc-5d86-91be-cdc6a3f900d8"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad missing net given by schematic (unconnected-(f4203e60-fd2d-5be5-b6cb-bad3de8cea39-Pad12))",
+            "items": [
+                {
+                    "description": "Pad 12 [<no net>] of U1 on F.Cu",
+                    "pos": {
+                        "x": 15.2,
+                        "y": 24.9
+                    },
+                    "uuid": "781193e6-bafa-5009-9efd-1276e9ba1647"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad missing net given by schematic (unconnected-(f4203e60-fd2d-5be5-b6cb-bad3de8cea39-Pad13))",
+            "items": [
+                {
+                    "description": "Pad 13 [<no net>] of U1 on F.Cu",
+                    "pos": {
+                        "x": 16.0,
+                        "y": 24.9
+                    },
+                    "uuid": "ec4a00ae-1ff1-5b11-a3ee-dcc9098e5e32"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad missing net given by schematic (unconnected-(f4203e60-fd2d-5be5-b6cb-bad3de8cea39-Pad15))",
+            "items": [
+                {
+                    "description": "Pad 15 [<no net>] of U1 on F.Cu",
+                    "pos": {
+                        "x": 17.6,
+                        "y": 24.9
+                    },
+                    "uuid": "e8047048-1392-567f-bf0e-87a8a95afe29"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad net (LED) doesn't match net given by schematic (/LED)",
+            "items": [
+                {
+                    "description": "Pad 16 [LED] of U1 on F.Cu",
+                    "pos": {
+                        "x": 18.4,
+                        "y": 24.9
+                    },
+                    "uuid": "1254e621-265a-50ce-a01c-2ccffa73b4a1"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad missing net given by schematic (unconnected-(f4203e60-fd2d-5be5-b6cb-bad3de8cea39-Pad17))",
+            "items": [
+                {
+                    "description": "Pad 17 [<no net>] of U1 on F.Cu",
+                    "pos": {
+                        "x": 19.2,
+                        "y": 24.9
+                    },
+                    "uuid": "0b15a286-daab-5045-969a-c6e0bb22f1e4"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad missing net given by schematic (unconnected-(f4203e60-fd2d-5be5-b6cb-bad3de8cea39-Pad18))",
+            "items": [
+                {
+                    "description": "Pad 18 [<no net>] of U1 on F.Cu",
+                    "pos": {
+                        "x": 20.0,
+                        "y": 24.9
+                    },
+                    "uuid": "fdb0d346-1bf3-516c-ba8e-1489728a3799"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad missing net given by schematic (unconnected-(f4203e60-fd2d-5be5-b6cb-bad3de8cea39-Pad19))",
+            "items": [
+                {
+                    "description": "Pad 19 [<no net>] of U1 on F.Cu",
+                    "pos": {
+                        "x": 20.8,
+                        "y": 24.9
+                    },
+                    "uuid": "f59c7954-d0c5-5d51-8961-b27c259fc073"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad missing net given by schematic (unconnected-(f4203e60-fd2d-5be5-b6cb-bad3de8cea39-Pad20))",
+            "items": [
+                {
+                    "description": "Pad 20 [<no net>] of U1 on F.Cu",
+                    "pos": {
+                        "x": 21.6,
+                        "y": 24.9
+                    },
+                    "uuid": "0d5d7f14-da13-5c82-938c-fd535f696988"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad missing net given by schematic (unconnected-(f4203e60-fd2d-5be5-b6cb-bad3de8cea39-Pad21))",
+            "items": [
+                {
+                    "description": "Pad 21 [<no net>] of U1 on F.Cu",
+                    "pos": {
+                        "x": 22.4,
+                        "y": 24.9
+                    },
+                    "uuid": "c1e1a358-f9b3-5aa6-ad6f-e7199034c2b0"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad missing net given by schematic (unconnected-(f4203e60-fd2d-5be5-b6cb-bad3de8cea39-Pad22))",
+            "items": [
+                {
+                    "description": "Pad 22 [<no net>] of U1 on F.Cu",
+                    "pos": {
+                        "x": 23.2,
+                        "y": 24.9
+                    },
+                    "uuid": "63cf14f0-f773-5a8f-b853-df73ad7e2e00"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad net (BOOT) doesn't match net given by schematic (/BOOT)",
+            "items": [
+                {
+                    "description": "Pad 23 [BOOT] of U1 on F.Cu",
+                    "pos": {
+                        "x": 24.0,
+                        "y": 24.9
+                    },
+                    "uuid": "31c4d05d-6f5f-5003-a41a-051fd9355695"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad missing net given by schematic (unconnected-(f4203e60-fd2d-5be5-b6cb-bad3de8cea39-Pad24))",
+            "items": [
+                {
+                    "description": "Pad 24 [<no net>] of U1 on F.Cu",
+                    "pos": {
+                        "x": 24.8,
+                        "y": 24.9
+                    },
+                    "uuid": "b103f0a5-702d-5fa0-b7f2-a843de3addd3"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad missing net given by schematic (unconnected-(f4203e60-fd2d-5be5-b6cb-bad3de8cea39-Pad25))",
+            "items": [
+                {
+                    "description": "Pad 25 [<no net>] of U1 on F.Cu",
+                    "pos": {
+                        "x": 25.9,
+                        "y": 24.0
+                    },
+                    "uuid": "761b8e90-1719-5acc-a28b-875cd3b7ef25"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad net (USB_DN) doesn't match net given by schematic (/USB_DN)",
+            "items": [
+                {
+                    "description": "Pad 26 [USB_DN] of U1 on F.Cu",
+                    "pos": {
+                        "x": 25.9,
+                        "y": 23.2
+                    },
+                    "uuid": "f7183e4a-0c75-511f-9ff9-7b2bfd581f95"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad net (USB_DP) doesn't match net given by schematic (/USB_DP)",
+            "items": [
+                {
+                    "description": "Pad 27 [USB_DP] of U1 on F.Cu",
+                    "pos": {
+                        "x": 25.9,
+                        "y": 22.4
+                    },
+                    "uuid": "9e1a9204-3cc8-5ee8-87aa-9a4c687d74fb"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad missing net given by schematic (unconnected-(f4203e60-fd2d-5be5-b6cb-bad3de8cea39-Pad28))",
+            "items": [
+                {
+                    "description": "Pad 28 [<no net>] of U1 on F.Cu",
+                    "pos": {
+                        "x": 25.9,
+                        "y": 21.6
+                    },
+                    "uuid": "3fc8c020-9334-528d-b5f6-cfc873893f20"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad missing net given by schematic (unconnected-(f4203e60-fd2d-5be5-b6cb-bad3de8cea39-Pad29))",
+            "items": [
+                {
+                    "description": "Pad 29 [<no net>] of U1 on F.Cu",
+                    "pos": {
+                        "x": 25.9,
+                        "y": 20.8
+                    },
+                    "uuid": "44352854-8504-5638-befb-57b7f31874db"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad missing net given by schematic (unconnected-(f4203e60-fd2d-5be5-b6cb-bad3de8cea39-Pad30))",
+            "items": [
+                {
+                    "description": "Pad 30 [<no net>] of U1 on F.Cu",
+                    "pos": {
+                        "x": 25.9,
+                        "y": 20.0
+                    },
+                    "uuid": "91935ff5-9115-5358-9c23-9e80aadeb871"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad missing net given by schematic (unconnected-(f4203e60-fd2d-5be5-b6cb-bad3de8cea39-Pad31))",
+            "items": [
+                {
+                    "description": "Pad 31 [<no net>] of U1 on F.Cu",
+                    "pos": {
+                        "x": 25.9,
+                        "y": 19.2
+                    },
+                    "uuid": "63fa3378-8359-5cb8-abcb-ebda0e2fe3d2"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad missing net given by schematic (unconnected-(f4203e60-fd2d-5be5-b6cb-bad3de8cea39-Pad32))",
+            "items": [
+                {
+                    "description": "Pad 32 [<no net>] of U1 on F.Cu",
+                    "pos": {
+                        "x": 25.9,
+                        "y": 18.4
+                    },
+                    "uuid": "316b3ef5-8c14-5b1c-a1aa-d9e5084c8a5f"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad missing net given by schematic (unconnected-(f4203e60-fd2d-5be5-b6cb-bad3de8cea39-Pad33))",
+            "items": [
+                {
+                    "description": "Pad 33 [<no net>] of U1 on F.Cu",
+                    "pos": {
+                        "x": 25.9,
+                        "y": 17.6
+                    },
+                    "uuid": "4be8e49e-ebab-5e5b-b3e0-0e5a2dc20f09"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad missing net given by schematic (unconnected-(f4203e60-fd2d-5be5-b6cb-bad3de8cea39-Pad34))",
+            "items": [
+                {
+                    "description": "Pad 34 [<no net>] of U1 on F.Cu",
+                    "pos": {
+                        "x": 25.9,
+                        "y": 16.8
+                    },
+                    "uuid": "94191ed7-02de-5924-b87b-74850227ced4"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad missing net given by schematic (unconnected-(f4203e60-fd2d-5be5-b6cb-bad3de8cea39-Pad35))",
+            "items": [
+                {
+                    "description": "Pad 35 [<no net>] of U1 on F.Cu",
+                    "pos": {
+                        "x": 25.9,
+                        "y": 16.0
+                    },
+                    "uuid": "8098653c-05f5-57f9-b57a-fbce0b234705"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "pcbc:SOT-25-5_L2.9-W1.6-P0.95-LS2.8-BL doesn't match footprint given by symbol ()",
+            "items": [
+                {
+                    "description": "Footprint U2",
+                    "pos": {
+                        "x": 14.5,
+                        "y": 34.0
+                    },
+                    "uuid": "119a0a57-9805-5099-8cb5-bd615add988a"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_symbol_mismatch"
+        },
+        {
+            "description": "Pad missing net given by schematic (unconnected-(19fab64d-8432-5644-b28c-1a514be96482-Pad4))",
+            "items": [
+                {
+                    "description": "Pad 4 [<no net>] of U2 on F.Cu",
+                    "pos": {
+                        "x": 13.2,
+                        "y": 33.05
+                    },
+                    "uuid": "2034c240-8117-5a3a-91c0-972c0eab5072"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "pcbc:SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL doesn't match footprint given by symbol ()",
+            "items": [
+                {
+                    "description": "Footprint U3",
+                    "pos": {
+                        "x": 27.2,
+                        "y": 30.4
+                    },
+                    "uuid": "9d283277-b96c-5885-ad42-ab2b5d43ecf0"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_symbol_mismatch"
+        },
+        {
+            "description": "Pad net (USB_DP) doesn't match net given by schematic (/USB_DP)",
+            "items": [
+                {
+                    "description": "Pad 1 [USB_DP] of U3 on F.Cu",
+                    "pos": {
+                        "x": 28.15,
+                        "y": 29.25
+                    },
+                    "uuid": "f23e7351-9e2d-592d-a2d7-841bf409acc9"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad net (USB_DN) doesn't match net given by schematic (/USB_DN)",
+            "items": [
+                {
+                    "description": "Pad 3 [USB_DN] of U3 on F.Cu",
+                    "pos": {
+                        "x": 26.25,
+                        "y": 29.25
+                    },
+                    "uuid": "446b9e60-dd9b-554e-b674-97471a194fb0"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad net (USB_DN) doesn't match net given by schematic (/USB_DN)",
+            "items": [
+                {
+                    "description": "Pad 4 [USB_DN] of U3 on F.Cu",
+                    "pos": {
+                        "x": 26.25,
+                        "y": 31.55
+                    },
+                    "uuid": "12d2b0c3-c502-5a53-bb30-90fb8dc30f54"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad net (USB_DP) doesn't match net given by schematic (/USB_DP)",
+            "items": [
+                {
+                    "description": "Pad 6 [USB_DP] of U3 on F.Cu",
+                    "pos": {
+                        "x": 28.15,
+                        "y": 31.55
+                    },
+                    "uuid": "61153d6b-23f1-57d1-8e80-c0bd254f4c0a"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Extra footprint",
+            "items": [
+                {
+                    "description": "Footprint FID2",
+                    "pos": {
+                        "x": 20.0,
+                        "y": 38.1
+                    },
+                    "uuid": "063c7780-fb85-52f4-856e-9431a1ce2055"
+                }
+            ],
+            "severity": "error",
+            "type": "extra_footprint"
+        },
+        {
+            "description": "Extra footprint",
+            "items": [
+                {
+                    "description": "Footprint FID1",
+                    "pos": {
+                        "x": 12.0,
+                        "y": 38.1
+                    },
+                    "uuid": "f8648b4f-d307-5824-95c7-be1ba7c8aa82"
+                }
+            ],
+            "severity": "error",
+            "type": "extra_footprint"
+        }
+    ],
+    "source": "c3_usb.kicad_pcb",
+    "unconnected_items": [],
+    "violations": [
+        {
+            "description": "Silkscreen clipped by board edge (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1550 mm)",
+            "items": [
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 8.0,
+                        "y": 9.0
+                    },
+                    "uuid": "48148941-d786-590b-94a3-f02fa8f80f90"
+                },
+                {
+                    "description": "Segment of J1 on F.Silkscreen",
+                    "pos": {
+                        "x": 31.17,
+                        "y": 41.82
+                    },
+                    "uuid": "baa57728-e7d1-5f15-9b7a-99e330db7612"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_edge_clearance"
+        },
+        {
+            "description": "Silkscreen clipped by board edge (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1550 mm)",
+            "items": [
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 8.0,
+                        "y": 9.0
+                    },
+                    "uuid": "48148941-d786-590b-94a3-f02fa8f80f90"
+                },
+                {
+                    "description": "Segment of J1 on F.Silkscreen",
+                    "pos": {
+                        "x": 22.23,
+                        "y": 41.82
+                    },
+                    "uuid": "c3823064-89c8-50f6-a8e8-2ae9ea8a46b5"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_edge_clearance"
+        },
+        {
+            "description": "Silkscreen clipped by board edge (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1550 mm)",
+            "items": [
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 8.0,
+                        "y": 9.0
+                    },
+                    "uuid": "48148941-d786-590b-94a3-f02fa8f80f90"
+                },
+                {
+                    "description": "Segment of U1 on F.Silkscreen",
+                    "pos": {
+                        "x": 13.4,
+                        "y": 25.6
+                    },
+                    "uuid": "4b3a578b-641c-5eaf-a915-31ab74a56c43"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_edge_clearance"
+        },
+        {
+            "description": "Silkscreen clipped by board edge (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1550 mm)",
+            "items": [
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 8.0,
+                        "y": 9.0
+                    },
+                    "uuid": "48148941-d786-590b-94a3-f02fa8f80f90"
+                },
+                {
+                    "description": "Segment of U1 on F.Silkscreen",
+                    "pos": {
+                        "x": 26.6,
+                        "y": 25.6
+                    },
+                    "uuid": "20197106-fd71-5328-a87a-95cde309df1f"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_edge_clearance"
+        },
+        {
+            "description": "Footprint component type doesn't match footprint pads (expected 'Through hole'; actual 'SMD')",
+            "items": [
+                {
+                    "description": "Footprint J1",
+                    "pos": {
+                        "x": 26.7,
+                        "y": 37.0
+                    },
+                    "uuid": "23bf5e7c-5f19-546b-8309-b0340045a57e"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_type_mismatch"
+        },
+        {
+            "description": "Silkscreen clearance (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1300 mm)",
+            "items": [
+                {
+                    "description": "Segment of U1 on F.Silkscreen",
+                    "pos": {
+                        "x": 13.4,
+                        "y": 25.6
+                    },
+                    "uuid": "4b3a578b-641c-5eaf-a915-31ab74a56c43"
+                },
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 8.0,
+                        "y": 9.0
+                    },
+                    "uuid": "48148941-d786-590b-94a3-f02fa8f80f90"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_overlap"
+        },
+        {
+            "description": "Silkscreen clearance (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1300 mm)",
+            "items": [
+                {
+                    "description": "Segment of J1 on F.Silkscreen",
+                    "pos": {
+                        "x": 22.23,
+                        "y": 41.82
+                    },
+                    "uuid": "c3823064-89c8-50f6-a8e8-2ae9ea8a46b5"
+                },
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 8.0,
+                        "y": 9.0
+                    },
+                    "uuid": "48148941-d786-590b-94a3-f02fa8f80f90"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_overlap"
+        },
+        {
+            "description": "Silkscreen clearance (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1300 mm)",
+            "items": [
+                {
+                    "description": "Segment of J1 on F.Silkscreen",
+                    "pos": {
+                        "x": 31.17,
+                        "y": 41.82
+                    },
+                    "uuid": "baa57728-e7d1-5f15-9b7a-99e330db7612"
+                },
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 8.0,
+                        "y": 9.0
+                    },
+                    "uuid": "48148941-d786-590b-94a3-f02fa8f80f90"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_overlap"
+        },
+        {
+            "description": "Silkscreen clearance (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1300 mm)",
+            "items": [
+                {
+                    "description": "Segment of U1 on F.Silkscreen",
+                    "pos": {
+                        "x": 26.6,
+                        "y": 25.6
+                    },
+                    "uuid": "20197106-fd71-5328-a87a-95cde309df1f"
+                },
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 8.0,
+                        "y": 9.0
+                    },
+                    "uuid": "48148941-d786-590b-94a3-f02fa8f80f90"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_overlap"
+        },
+        {
+            "description": "Assertion failure (rule 'pcbc canary: KiCad checks 0 of 16 physics requirements here (0 are GAP; Under not drawn: U1); 16, and part proving, ratings and circuit needs, are judged only by Verify physics [physics 4772e9232306]')",
+            "items": [
+                {
+                    "description": "Footprint C_3V3",
+                    "pos": {
+                        "x": 14.2,
+                        "y": 37.15
+                    },
+                    "uuid": "05b52791-05fc-5001-aa02-e2bd5fb0eaa4"
+                }
+            ],
+            "severity": "warning",
+            "type": "assertion_failure"
+        }
+    ]
+}

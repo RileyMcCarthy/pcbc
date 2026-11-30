@@ -1,0 +1,13 @@
+{
+  "files": {
+    "c3_usb.kicad_dru": "1ab335205468685ca4e7ad5e049da2555936e2e9d463c861d347ae7c844573af",
+    "c3_usb.kicad_pcb": "710d02391b16944d4d38bf7223213b32a5918785adc1c87588752ed07da4989d",
+    "c3_usb.kicad_pro": "ee9fc8b281ed20a1d7ee597942d210039d4fb3b395c8c5aa69044ad443d9b138",
+    "c3_usb.kicad_sch": "f8f8cc19b88f6279166caaa76b74a543e45729f7410d6668326d2f5863e536f8"
+  },
+  "tool": {
+    "path": "/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli",
+    "tool": "kicad-cli",
+    "version": "10.99.0-6353-g0ef63a79e8"
+  }
+}

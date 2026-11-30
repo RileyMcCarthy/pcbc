@@ -1,0 +1,4416 @@
+{
+ "arbiter": {
+  "files": [],
+  "fills": [],
+  "groups": [],
+  "kicad": {
+   "canary": false,
+   "drc": {},
+   "erc": {},
+   "sch_pcb": {},
+   "unconnected": 0
+  },
+  "not_checked": [
+   "sheet parity: fast mode starts KiCad for the circuit alone",
+   "ERC: fast mode starts KiCad for the circuit alone",
+   "KiCad's DRC: fast mode starts KiCad for the circuit alone",
+   "the refill: fast mode starts KiCad for the circuit alone"
+  ],
+  "outputs": {},
+  "ran": false,
+  "stem": "",
+  "tool": {}
+ },
+ "baseline": null,
+ "board": {
+  "file": ".pcbc/live/buck.kicad_pcb",
+  "sha": "acf44f9b68e7e8de2c174d753040858824329726a047f7d79fa3a85132932576"
+ },
+ "circuit": {
+  "cached": true,
+  "kicad": "10.99.0-6353-g0ef63a79e8",
+  "nets": 7,
+  "parts": 12,
+  "record": "equal",
+  "sheets": [
+   {
+    "file": "buck.kicad_sch",
+    "sha": "fecd9a40a736ef57b88e00fd2b59b794a5f93da56c9cf64a5c2d470cf99b8121"
+   }
+  ]
+ },
+ "closure": "54a93ad6f1e4d9ff24e69c1554d7140900bfd4f8ffe6349f7b33ee6bf7399667",
+ "facts": [
+  {
+   "at": null,
+   "code": "hygiene.fiducial",
+   "items": [
+    "FID1"
+   ],
+   "limit_source": null,
+   "message": "FID1: its centre is 3.500 mm from the board edge, so its mask opening's edge 2.500 mm, under 3.35 mm (read from the opening's edge: \u00a725.20 question 13) (docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Assembly: 'three to four 1 mm fiducials with a 2 mm mask opening, at least 3.35 mm from the board edge (jlcpcb.com/help/article/how-to-add-edge-rails-fiducials-for-pcb-assembly-order, as quoted by the Rust-tree profile, read 2026-11-01)')",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      111.3,
+      103.5
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint FID1",
+     "layer": "F.Cu",
+     "line": 488,
+     "uuid": "35370d20-b47e-45fc-949f-cd46095f3433"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "hygiene.fiducial",
+   "items": [
+    "FID2"
+   ],
+   "limit_source": null,
+   "message": "FID2: its centre is 3.500 mm from the board edge, so its mask opening's edge 2.500 mm, under 3.35 mm (read from the opening's edge: \u00a725.20 question 13) (docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Assembly: 'three to four 1 mm fiducials with a 2 mm mask opening, at least 3.35 mm from the board edge (jlcpcb.com/help/article/how-to-add-edge-rails-fiducials-for-pcb-assembly-order, as quoted by the Rust-tree profile, read 2026-11-01)')",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      120.8,
+      103.5
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint FID2",
+     "layer": "F.Cu",
+     "line": 584,
+     "uuid": "3d9b9017-2efe-4f55-80b5-0b361c289f67"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "hygiene.fiducial",
+   "items": [
+    "FID3"
+   ],
+   "limit_source": null,
+   "message": "FID3: its centre is 4.000 mm from the board edge, so its mask opening's edge 3.000 mm, under 3.35 mm (read from the opening's edge: \u00a725.20 question 13) (docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Assembly: 'three to four 1 mm fiducials with a 2 mm mask opening, at least 3.35 mm from the board edge (jlcpcb.com/help/article/how-to-add-edge-rails-fiducials-for-pcb-assembly-order, as quoted by the Rust-tree profile, read 2026-11-01)')",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      126.0,
+      117.0
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint FID3",
+     "layer": "F.Cu",
+     "line": 865,
+     "uuid": "51abeca0-25c7-440d-8b65-d29e5fd31b02"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "hygiene.grid",
+   "items": [
+    "L1"
+   ],
+   "limit_source": null,
+   "message": "L1 stands at (118.017, 111.8) turned 180\u00b0: off the 0.05 mm grid",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      118.017,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint L1",
+     "layer": "F.Cu",
+     "line": 680,
+     "uuid": "41829ee2-136c-462b-b7ff-1f77be902137"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "hygiene.grid",
+   "items": [
+    "R_FB_BOT"
+   ],
+   "limit_source": null,
+   "message": "R_FB_BOT stands at (109.16, 109.55) turned 0\u00b0: off the 0.05 mm grid",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      109.16,
+      109.55
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_BOT",
+     "layer": "F.Cu",
+     "line": 1705,
+     "uuid": "bf4e87fc-c901-4006-99df-2d0db266e317"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "hygiene.grid",
+   "items": [
+    "R_FB_TOP"
+   ],
+   "limit_source": null,
+   "message": "R_FB_TOP stands at (108.649999, 108.11) turned 270\u00b0: off the 0.05 mm grid",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      108.649999,
+      108.11
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_TOP",
+     "layer": "F.Cu",
+     "line": 2603,
+     "uuid": "ff0120bf-e7d2-4058-b6e2-0610beca8347"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "judge.width",
+   "items": [
+    "4b45e822-76ff-4cf4-8b32-7f3ae30630c4 leg 1"
+   ],
+   "limit_source": null,
+   "message": "4b45e822-76ff-4cf4-8b32-7f3ae30630c4 leg 1 (U1.2->L1.1, F.Cu) is 0.5 mm wide over 3.937 mm; hop U1.2->L1.1 needs 0.781437 mm there, and no other copper of SW comes within that of it at (112.581, 111.800)",
+   "numbers": {
+    "length": {
+     "unit": "mm",
+     "value": 3.937
+    },
+    "measured": {
+     "unit": "mm",
+     "value": 0.5
+    },
+    "required": {
+     "unit": "mm",
+     "value": 0.781437
+    }
+   },
+   "places": [
+    {
+     "at_mm": [
+      112.9185,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Segment 4b45e822-76ff-4cf4-8b32-7f3ae30630c4",
+     "layer": "F.Cu",
+     "line": 3262,
+     "uuid": "4b45e822-76ff-4cf4-8b32-7f3ae30630c4"
+    }
+   ],
+   "related": [],
+   "req": "Path(SW:U1.SW>L1.1)",
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 0,
+    "file": "buck.kicad_pcb",
+    "line": 2910
+   },
+   "code": "judge.junction",
+   "items": [
+    "8f93f3f0-4144-4749-9cf1-965b748b1f9d leg 1",
+    "C_OUT2.1"
+   ],
+   "limit_source": null,
+   "message": "8f93f3f0-4144-4749-9cf1-965b748b1f9d leg 1 (C_OUT1.1->J_OUT.1) meets C_OUT2.1 (copper of no link) outside C_OUT1.1, J_OUT.1: one current per link, and a Kelvin sense path carries none (direction \u00a75b)",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      127.35,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Segment 8f93f3f0-4144-4749-9cf1-965b748b1f9d",
+     "layer": "F.Cu",
+     "line": 2910,
+     "uuid": "8f93f3f0-4144-4749-9cf1-965b748b1f9d"
+    },
+    {
+     "at_mm": [
+      125.6,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT2 pad 1",
+     "layer": "F.Cu",
+     "line": 1982,
+     "uuid": "c468441b-3170-4087-bdb7-5ee8dcfd9afa"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 0,
+    "file": "buck.kicad_pcb",
+    "line": 2918
+   },
+   "code": "judge.junction",
+   "items": [
+    "9efc9aaf-4336-4c35-8f35-c0de2591d81d leg 1",
+    "C_OUT2.1"
+   ],
+   "limit_source": null,
+   "message": "9efc9aaf-4336-4c35-8f35-c0de2591d81d leg 1 (C_OUT1.1->J_OUT.1) meets C_OUT2.1 (copper of no link) outside C_OUT1.1, J_OUT.1: one current per link, and a Kelvin sense path carries none (direction \u00a75b)",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      124.55,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Segment 9efc9aaf-4336-4c35-8f35-c0de2591d81d",
+     "layer": "F.Cu",
+     "line": 2918,
+     "uuid": "9efc9aaf-4336-4c35-8f35-c0de2591d81d"
+    },
+    {
+     "at_mm": [
+      125.6,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT2 pad 1",
+     "layer": "F.Cu",
+     "line": 1982,
+     "uuid": "c468441b-3170-4087-bdb7-5ee8dcfd9afa"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 0,
+    "file": "buck.kicad_pcb",
+    "line": 3158
+   },
+   "code": "judge.junction",
+   "items": [
+    "2177950c-d418-4496-a7af-f39008963690 leg 5",
+    "3ebf4486-c486-4fa7-bee2-a580fd00f05f leg 1"
+   ],
+   "limit_source": null,
+   "message": "2177950c-d418-4496-a7af-f39008963690 leg 5 (J_IN.1->C_IN2.1) meets 3ebf4486-c486-4fa7-bee2-a580fd00f05f leg 1 (copper of no link) outside J_IN.1, C_IN2.1: one current per link, and a Kelvin sense path carries none (direction \u00a75b)",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      106.725,
+      105.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Segment ee1eb82a-f4a6-4fb0-8f31-b40cb0899493",
+     "layer": "F.Cu",
+     "line": 3230,
+     "uuid": "ee1eb82a-f4a6-4fb0-8f31-b40cb0899493"
+    },
+    {
+     "at_mm": [
+      107.5,
+      106.445
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Segment 3ebf4486-c486-4fa7-bee2-a580fd00f05f",
+     "layer": "F.Cu",
+     "line": 3174,
+     "uuid": "3ebf4486-c486-4fa7-bee2-a580fd00f05f"
+    }
+   ],
+   "related": [
+    {
+     "col": 0,
+     "file": "buck.kicad_pcb",
+     "line": 3174
+    }
+   ],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 0,
+    "file": "buck.kicad_pcb",
+    "line": 3174
+   },
+   "code": "judge.junction",
+   "items": [
+    "3ebf4486-c486-4fa7-bee2-a580fd00f05f leg 1",
+    "4a6bbeac-05bc-467e-8b5b-628fd393f288 leg 1"
+   ],
+   "limit_source": null,
+   "message": "3ebf4486-c486-4fa7-bee2-a580fd00f05f leg 1 (copper of no link) meets 4a6bbeac-05bc-467e-8b5b-628fd393f288 leg 1 (J_IN.1->C_IN2.1) outside J_IN.1, C_IN2.1: one current per link, and a Kelvin sense path carries none (direction \u00a75b)",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      107.5,
+      106.445
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Segment 3ebf4486-c486-4fa7-bee2-a580fd00f05f",
+     "layer": "F.Cu",
+     "line": 3174,
+     "uuid": "3ebf4486-c486-4fa7-bee2-a580fd00f05f"
+    },
+    {
+     "at_mm": [
+      108.9,
+      105.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Segment 4a6bbeac-05bc-467e-8b5b-628fd393f288",
+     "layer": "F.Cu",
+     "line": 3182,
+     "uuid": "4a6bbeac-05bc-467e-8b5b-628fd393f288"
+    }
+   ],
+   "related": [
+    {
+     "col": 0,
+     "file": "buck.kicad_pcb",
+     "line": 3182
+    }
+   ],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 0,
+    "file": "buck.kicad_pcb",
+    "line": 3254
+   },
+   "code": "judge.angle",
+   "items": [
+    "08af27fc-cff4-46cb-bcaf-61e0a6f877d1 leg 3"
+   ],
+   "limit_source": null,
+   "message": "08af27fc-cff4-46cb-bcaf-61e0a6f877d1 leg 3: (110.05, 113.7) to (109.73, 114.1) runs 6.3402 degrees off 0/45/90 (dx -0.32 mm, dy 0.4 mm on integer nm); every leg is exactly horizontal, vertical or 45 degrees (direction \u00a70.7), or a declared Angles() direction",
+   "numbers": {
+    "off": {
+     "unit": "deg",
+     "value": 6.340192
+    }
+   },
+   "places": [
+    {
+     "at_mm": [
+      109.89,
+      113.9
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Segment 9e2e8fc3-5006-4ea8-816a-66b822f7f3cb",
+     "layer": "F.Cu",
+     "line": 3270,
+     "uuid": "9e2e8fc3-5006-4ea8-816a-66b822f7f3cb"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 0,
+    "file": "buck.kicad_pcb",
+    "line": 3254
+   },
+   "code": "judge.entry",
+   "items": [
+    "08af27fc-cff4-46cb-bcaf-61e0a6f877d1 leg 3",
+    "C_BOOT.2"
+   ],
+   "limit_source": null,
+   "message": "08af27fc-cff4-46cb-bcaf-61e0a6f877d1 leg 3 runs inside the pad C_BOOT.2 off its axes through its centre (109.73, 114.1): a track enters a pad of its net straight, along a pad axis through its centre; any jog is outside the pad (direction \u00a75d)",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      109.89,
+      113.9
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Segment 9e2e8fc3-5006-4ea8-816a-66b822f7f3cb",
+     "layer": "F.Cu",
+     "line": 3270,
+     "uuid": "9e2e8fc3-5006-4ea8-816a-66b822f7f3cb"
+    },
+    {
+     "at_mm": [
+      109.73,
+      114.1
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_BOOT pad 2",
+     "layer": "F.Cu",
+     "line": 2140,
+     "uuid": "60bf75cc-c5ba-4385-b878-5c81ae6b863c"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 0,
+    "file": "buck.kicad_pcb",
+    "line": 3286
+   },
+   "code": "judge.entry",
+   "items": [
+    "1efcf80c-e3c9-4f03-813e-bd751c0aa1a4~0 leg 1",
+    "R_FB_BOT.1"
+   ],
+   "limit_source": null,
+   "message": "1efcf80c-e3c9-4f03-813e-bd751c0aa1a4~0 leg 1 runs inside the pad R_FB_BOT.1 off its axes through its centre (108.65, 109.55): a track enters a pad of its net straight, along a pad axis through its centre; any jog is outside the pad (direction \u00a75d)",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      108.649999,
+      109.734999
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Segment 1efcf80c-e3c9-4f03-813e-bd751c0aa1a4",
+     "layer": "F.Cu",
+     "line": 3286,
+     "uuid": "1efcf80c-e3c9-4f03-813e-bd751c0aa1a4"
+    },
+    {
+     "at_mm": [
+      108.65,
+      109.55
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_BOT pad 1",
+     "layer": "F.Cu",
+     "line": 1832,
+     "uuid": "6b5d1a60-8a8d-415d-a0d0-1013d669266f"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 0,
+    "file": "buck.kicad_pcb",
+    "line": 3286
+   },
+   "code": "judge.entry",
+   "items": [
+    "1efcf80c-e3c9-4f03-813e-bd751c0aa1a4~0 leg 1",
+    "U1.4"
+   ],
+   "limit_source": null,
+   "message": "1efcf80c-e3c9-4f03-813e-bd751c0aa1a4~0 leg 1 runs inside the pad U1.4 off its axes through its centre (108.65, 110.85): a track enters a pad of its net straight, along a pad axis through its centre; any jog is outside the pad (direction \u00a75d)",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      108.649999,
+      109.734999
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Segment 1efcf80c-e3c9-4f03-813e-bd751c0aa1a4",
+     "layer": "F.Cu",
+     "line": 3286,
+     "uuid": "1efcf80c-e3c9-4f03-813e-bd751c0aa1a4"
+    },
+    {
+     "at_mm": [
+      108.65,
+      110.85
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint U1 pad 4",
+     "layer": "F.Cu",
+     "line": 1432,
+     "uuid": "e65f42bb-2ac3-43b0-ad9c-aa7a89848183"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 0,
+    "file": "buck.kicad_pcb",
+    "line": 3294
+   },
+   "code": "judge.entry",
+   "items": [
+    "42b62af3-2eb6-4e4c-8906-4a26ba732332 leg 1",
+    "C_BOOT.1"
+   ],
+   "limit_source": null,
+   "message": "42b62af3-2eb6-4e4c-8906-4a26ba732332 leg 1 runs inside the pad C_BOOT.1 off its axes through its centre (108.77, 114.1): a track enters a pad of its net straight, along a pad axis through its centre; any jog is outside the pad (direction \u00a75d)",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      108.649999,
+      113.425
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Segment 42b62af3-2eb6-4e4c-8906-4a26ba732332",
+     "layer": "F.Cu",
+     "line": 3294,
+     "uuid": "42b62af3-2eb6-4e4c-8906-4a26ba732332"
+    },
+    {
+     "at_mm": [
+      108.77,
+      114.1
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_BOOT pad 1",
+     "layer": "F.Cu",
+     "line": 2132,
+     "uuid": "56d495f4-9b54-405e-9d42-c498597f4196"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 0,
+    "file": "buck.kicad_pcb",
+    "line": 3294
+   },
+   "code": "judge.entry",
+   "items": [
+    "42b62af3-2eb6-4e4c-8906-4a26ba732332 leg 1",
+    "U1.6"
+   ],
+   "limit_source": null,
+   "message": "42b62af3-2eb6-4e4c-8906-4a26ba732332 leg 1 runs inside the pad U1.6 off its axes through its centre (108.65, 112.75): a track enters a pad of its net straight, along a pad axis through its centre; any jog is outside the pad (direction \u00a75d)",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      108.649999,
+      113.425
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Segment 42b62af3-2eb6-4e4c-8906-4a26ba732332",
+     "layer": "F.Cu",
+     "line": 3294,
+     "uuid": "42b62af3-2eb6-4e4c-8906-4a26ba732332"
+    },
+    {
+     "at_mm": [
+      108.65,
+      112.75
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint U1 pad 6",
+     "layer": "F.Cu",
+     "line": 1446,
+     "uuid": "f830e335-6dfa-46e8-b66e-80b2c5252c72"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 0,
+    "file": "buck.kicad_sch",
+    "line": 0
+   },
+   "code": "part.rating_volts",
+   "items": [],
+   "limit_source": null,
+   "message": "U1 (TPS54202DDCR): pin EN on EN reaches 12 V, over its pin_volts_max[EN] 7 V",
+   "numbers": {
+    "circuit": {
+     "unit": "V",
+     "value": 12.0
+    },
+    "pin_volts_max[EN]": {
+     "unit": "V",
+     "value": 7.0
+    }
+   },
+   "places": [],
+   "related": [
+    {
+     "col": 8,
+     "file": "components/TI/TPS54202DDCR/part.star",
+     "line": 2
+    }
+   ],
+   "req": null,
+   "severity": "error",
+   "subject": {
+    "kind": "part",
+    "reference": "U1"
+   },
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.setting_differs",
+   "items": [
+    "/net_settings/classes[pcbc:5V]"
+   ],
+   "limit_source": null,
+   "message": "buck.kicad_pro /net_settings/classes[pcbc:5V] is absent (KiCad's default), and pcbc compiles {\"name\":\"pcbc:5V\",\"pcb_color\":\"rgba(0, 0, 0, 0.000)\",\"priority\":-1,\"schematic_color\":\"rgba(0, 0, 0, 0.000)\",\"track_width\":1.09,\"tuning_profile\":\"\"} (the arbiter's copy writes it; compile --write-rules writes it into the project)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.setting_differs",
+   "items": [
+    "/net_settings/classes[pcbc:SW]"
+   ],
+   "limit_source": null,
+   "message": "buck.kicad_pro /net_settings/classes[pcbc:SW] is absent (KiCad's default), and pcbc compiles {\"name\":\"pcbc:SW\",\"pcb_color\":\"rgba(0, 0, 0, 0.000)\",\"priority\":-1,\"schematic_color\":\"rgba(0, 0, 0, 0.000)\",\"track_width\":1.09,\"tuning_profile\":\"\"} (the arbiter's copy writes it; compile --write-rules writes it into the project)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.setting_differs",
+   "items": [
+    "/net_settings/classes[pcbc:VIN]"
+   ],
+   "limit_source": null,
+   "message": "buck.kicad_pro /net_settings/classes[pcbc:VIN] is absent (KiCad's default), and pcbc compiles {\"name\":\"pcbc:VIN\",\"pcb_color\":\"rgba(0, 0, 0, 0.000)\",\"priority\":-1,\"schematic_color\":\"rgba(0, 0, 0, 0.000)\",\"track_width\":0.541,\"tuning_profile\":\"\"} (the arbiter's copy writes it; compile --write-rules writes it into the project)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.setting_differs",
+   "items": [
+    "/net_settings/netclass_patterns[^5V$]"
+   ],
+   "limit_source": null,
+   "message": "buck.kicad_pro /net_settings/netclass_patterns[^5V$] is absent (KiCad's default), and pcbc compiles {\"netclass\":\"pcbc:5V\",\"pattern\":\"^5V$\"} (the arbiter's copy writes it; compile --write-rules writes it into the project)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.setting_differs",
+   "items": [
+    "/net_settings/netclass_patterns[^SW$]"
+   ],
+   "limit_source": null,
+   "message": "buck.kicad_pro /net_settings/netclass_patterns[^SW$] is absent (KiCad's default), and pcbc compiles {\"netclass\":\"pcbc:SW\",\"pattern\":\"^SW$\"} (the arbiter's copy writes it; compile --write-rules writes it into the project)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.setting_differs",
+   "items": [
+    "/net_settings/netclass_patterns[^VIN$]"
+   ],
+   "limit_source": null,
+   "message": "buck.kicad_pro /net_settings/netclass_patterns[^VIN$] is absent (KiCad's default), and pcbc compiles {\"netclass\":\"pcbc:VIN\",\"pattern\":\"^VIN$\"} (the arbiter's copy writes it; compile --write-rules writes it into the project)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.setting_differs",
+   "items": [
+    "/board/design_settings/rule_severities/connection_width"
+   ],
+   "limit_source": null,
+   "message": "buck.kicad_pro /board/design_settings/rule_severities/connection_width is \"warning\", and pcbc compiles \"error\" (the arbiter's copy writes it; compile --write-rules writes it into the project)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.setting_differs",
+   "items": [
+    "/board/design_settings/rule_severities/copper_outside_board"
+   ],
+   "limit_source": null,
+   "message": "buck.kicad_pro /board/design_settings/rule_severities/copper_outside_board is absent (KiCad's default), and pcbc compiles \"error\" (the arbiter's copy writes it; compile --write-rules writes it into the project)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.setting_differs",
+   "items": [
+    "/board/design_settings/rule_severities/copper_sliver"
+   ],
+   "limit_source": null,
+   "message": "buck.kicad_pro /board/design_settings/rule_severities/copper_sliver is \"warning\", and pcbc compiles \"error\" (the arbiter's copy writes it; compile --write-rules writes it into the project)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.setting_differs",
+   "items": [
+    "/board/design_settings/rule_severities/duplicate_footprints"
+   ],
+   "limit_source": null,
+   "message": "buck.kicad_pro /board/design_settings/rule_severities/duplicate_footprints is \"warning\", and pcbc compiles \"error\" (the arbiter's copy writes it; compile --write-rules writes it into the project)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.setting_differs",
+   "items": [
+    "/board/design_settings/rule_severities/extra_footprint"
+   ],
+   "limit_source": null,
+   "message": "buck.kicad_pro /board/design_settings/rule_severities/extra_footprint is \"warning\", and pcbc compiles \"error\" (the arbiter's copy writes it; compile --write-rules writes it into the project)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.setting_differs",
+   "items": [
+    "/board/design_settings/rule_severities/footprint_scaled_with_pads"
+   ],
+   "limit_source": null,
+   "message": "buck.kicad_pro /board/design_settings/rule_severities/footprint_scaled_with_pads is absent (KiCad's default), and pcbc compiles \"error\" (the arbiter's copy writes it; compile --write-rules writes it into the project)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.setting_differs",
+   "items": [
+    "/board/design_settings/rule_severities/footprint_symbol_mismatch"
+   ],
+   "limit_source": null,
+   "message": "buck.kicad_pro /board/design_settings/rule_severities/footprint_symbol_mismatch is \"warning\", and pcbc compiles \"error\" (the arbiter's copy writes it; compile --write-rules writes it into the project)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.setting_differs",
+   "items": [
+    "/board/design_settings/rule_severities/footprint_type_mismatch"
+   ],
+   "limit_source": null,
+   "message": "buck.kicad_pro /board/design_settings/rule_severities/footprint_type_mismatch is \"ignore\", and pcbc compiles \"error\" (the arbiter's copy writes it; compile --write-rules writes it into the project)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.setting_differs",
+   "items": [
+    "/board/design_settings/rule_severities/hole_to_hole"
+   ],
+   "limit_source": null,
+   "message": "buck.kicad_pro /board/design_settings/rule_severities/hole_to_hole is \"warning\", and pcbc compiles \"error\" (the arbiter's copy writes it; compile --write-rules writes it into the project)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.setting_differs",
+   "items": [
+    "/board/design_settings/rule_severities/holes_co_located"
+   ],
+   "limit_source": null,
+   "message": "buck.kicad_pro /board/design_settings/rule_severities/holes_co_located is \"warning\", and pcbc compiles \"error\" (the arbiter's copy writes it; compile --write-rules writes it into the project)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.setting_differs",
+   "items": [
+    "/board/design_settings/rule_severities/microvia_crosses_core"
+   ],
+   "limit_source": null,
+   "message": "buck.kicad_pro /board/design_settings/rule_severities/microvia_crosses_core is absent (KiCad's default), and pcbc compiles \"error\" (the arbiter's copy writes it; compile --write-rules writes it into the project)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.setting_differs",
+   "items": [
+    "/board/design_settings/rule_severities/microvia_stack_not_filled"
+   ],
+   "limit_source": null,
+   "message": "buck.kicad_pro /board/design_settings/rule_severities/microvia_stack_not_filled is absent (KiCad's default), and pcbc compiles \"error\" (the arbiter's copy writes it; compile --write-rules writes it into the project)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.setting_differs",
+   "items": [
+    "/board/design_settings/rule_severities/mirrored_text_on_front_layer"
+   ],
+   "limit_source": null,
+   "message": "buck.kicad_pro /board/design_settings/rule_severities/mirrored_text_on_front_layer is \"warning\", and pcbc compiles \"error\" (the arbiter's copy writes it; compile --write-rules writes it into the project)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.setting_differs",
+   "items": [
+    "/board/design_settings/rule_severities/missing_courtyard"
+   ],
+   "limit_source": null,
+   "message": "buck.kicad_pro /board/design_settings/rule_severities/missing_courtyard is \"ignore\", and pcbc compiles \"error\" (the arbiter's copy writes it; compile --write-rules writes it into the project)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.setting_differs",
+   "items": [
+    "/board/design_settings/rule_severities/missing_footprint"
+   ],
+   "limit_source": null,
+   "message": "buck.kicad_pro /board/design_settings/rule_severities/missing_footprint is \"warning\", and pcbc compiles \"error\" (the arbiter's copy writes it; compile --write-rules writes it into the project)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.setting_differs",
+   "items": [
+    "/board/design_settings/rule_severities/net_conflict"
+   ],
+   "limit_source": null,
+   "message": "buck.kicad_pro /board/design_settings/rule_severities/net_conflict is \"warning\", and pcbc compiles \"error\" (the arbiter's copy writes it; compile --write-rules writes it into the project)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.setting_differs",
+   "items": [
+    "/board/design_settings/rule_severities/nonmirrored_text_on_back_layer"
+   ],
+   "limit_source": null,
+   "message": "buck.kicad_pro /board/design_settings/rule_severities/nonmirrored_text_on_back_layer is \"warning\", and pcbc compiles \"error\" (the arbiter's copy writes it; compile --write-rules writes it into the project)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.setting_differs",
+   "items": [
+    "/board/design_settings/rule_severities/padstack"
+   ],
+   "limit_source": null,
+   "message": "buck.kicad_pro /board/design_settings/rule_severities/padstack is \"warning\", and pcbc compiles \"error\" (the arbiter's copy writes it; compile --write-rules writes it into the project)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.setting_differs",
+   "items": [
+    "/board/design_settings/rule_severities/silk_edge_clearance"
+   ],
+   "limit_source": null,
+   "message": "buck.kicad_pro /board/design_settings/rule_severities/silk_edge_clearance is \"warning\", and pcbc compiles \"error\" (the arbiter's copy writes it; compile --write-rules writes it into the project)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.setting_differs",
+   "items": [
+    "/board/design_settings/rule_severities/silk_over_copper"
+   ],
+   "limit_source": null,
+   "message": "buck.kicad_pro /board/design_settings/rule_severities/silk_over_copper is \"warning\", and pcbc compiles \"error\" (the arbiter's copy writes it; compile --write-rules writes it into the project)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.setting_differs",
+   "items": [
+    "/board/design_settings/rule_severities/silk_overlap"
+   ],
+   "limit_source": null,
+   "message": "buck.kicad_pro /board/design_settings/rule_severities/silk_overlap is \"warning\", and pcbc compiles \"error\" (the arbiter's copy writes it; compile --write-rules writes it into the project)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.setting_differs",
+   "items": [
+    "/board/design_settings/rule_severities/text_height"
+   ],
+   "limit_source": null,
+   "message": "buck.kicad_pro /board/design_settings/rule_severities/text_height is \"warning\", and pcbc compiles \"error\" (the arbiter's copy writes it; compile --write-rules writes it into the project)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.setting_differs",
+   "items": [
+    "/board/design_settings/rule_severities/text_thickness"
+   ],
+   "limit_source": null,
+   "message": "buck.kicad_pro /board/design_settings/rule_severities/text_thickness is \"warning\", and pcbc compiles \"error\" (the arbiter's copy writes it; compile --write-rules writes it into the project)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.setting_differs",
+   "items": [
+    "/board/design_settings/rule_severities/via_dangling"
+   ],
+   "limit_source": null,
+   "message": "buck.kicad_pro /board/design_settings/rule_severities/via_dangling is \"warning\", and pcbc compiles \"error\" (the arbiter's copy writes it; compile --write-rules writes it into the project)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "parity.no_stackup",
+   "items": [
+    "buck.kicad_pcb"
+   ],
+   "limit_source": null,
+   "message": "buck.kicad_pcb writes no stackup: KiCad reads its own defaults; impedance and IPC-2152 read the fab profile h2h_2026_11's stack either way",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": null,
+     "file": "buck.kicad_pcb",
+     "item": "Board",
+     "layer": null,
+     "line": 1,
+     "uuid": null
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "sch.field_name",
+   "items": [
+    "LCSC Part"
+   ],
+   "limit_source": null,
+   "message": "C_BOOT: field \"LCSC Part\" (read as LCSC only if spelt so) is not read: the BOM fields are spelt MPN, LCSC and Manufacturer",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": null,
+     "file": "buck.kicad_sch",
+     "item": "Symbol C_BOOT",
+     "layer": null,
+     "line": null,
+     "uuid": "57958ac0-86fc-5186-8ca1-53f95f3362f0"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "part",
+    "reference": "C_BOOT"
+   },
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "sch.field_name",
+   "items": [
+    "LCSC Part"
+   ],
+   "limit_source": null,
+   "message": "C_IN1: field \"LCSC Part\" (read as LCSC only if spelt so) is not read: the BOM fields are spelt MPN, LCSC and Manufacturer",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": null,
+     "file": "buck.kicad_sch",
+     "item": "Symbol C_IN1",
+     "layer": null,
+     "line": null,
+     "uuid": "ea488819-7cbd-5e56-ae46-ea3bca7c2fc5"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "part",
+    "reference": "C_IN1"
+   },
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "sch.field_name",
+   "items": [
+    "LCSC Part"
+   ],
+   "limit_source": null,
+   "message": "C_IN2: field \"LCSC Part\" (read as LCSC only if spelt so) is not read: the BOM fields are spelt MPN, LCSC and Manufacturer",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": null,
+     "file": "buck.kicad_sch",
+     "item": "Symbol C_IN2",
+     "layer": null,
+     "line": null,
+     "uuid": "f56782d6-2212-560d-975c-e6f3872884d4"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "part",
+    "reference": "C_IN2"
+   },
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "sch.field_name",
+   "items": [
+    "LCSC Part"
+   ],
+   "limit_source": null,
+   "message": "C_OUT1: field \"LCSC Part\" (read as LCSC only if spelt so) is not read: the BOM fields are spelt MPN, LCSC and Manufacturer",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": null,
+     "file": "buck.kicad_sch",
+     "item": "Symbol C_OUT1",
+     "layer": null,
+     "line": null,
+     "uuid": "14895d57-2a79-5ead-a326-98435253d135"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "part",
+    "reference": "C_OUT1"
+   },
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "sch.field_name",
+   "items": [
+    "LCSC Part"
+   ],
+   "limit_source": null,
+   "message": "C_OUT2: field \"LCSC Part\" (read as LCSC only if spelt so) is not read: the BOM fields are spelt MPN, LCSC and Manufacturer",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": null,
+     "file": "buck.kicad_sch",
+     "item": "Symbol C_OUT2",
+     "layer": null,
+     "line": null,
+     "uuid": "8d6999fa-5fe7-5909-bb30-b6fd42790347"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "part",
+    "reference": "C_OUT2"
+   },
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "sch.field_name",
+   "items": [
+    "LCSC Part"
+   ],
+   "limit_source": null,
+   "message": "J_IN: field \"LCSC Part\" (read as LCSC only if spelt so) is not read: the BOM fields are spelt MPN, LCSC and Manufacturer",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": null,
+     "file": "buck.kicad_sch",
+     "item": "Symbol J_IN",
+     "layer": null,
+     "line": null,
+     "uuid": "ac7fe1de-67d6-5fe5-a6b6-68e0ad608dee"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "part",
+    "reference": "J_IN"
+   },
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "sch.field_name",
+   "items": [
+    "LCSC Part"
+   ],
+   "limit_source": null,
+   "message": "J_OUT: field \"LCSC Part\" (read as LCSC only if spelt so) is not read: the BOM fields are spelt MPN, LCSC and Manufacturer",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": null,
+     "file": "buck.kicad_sch",
+     "item": "Symbol J_OUT",
+     "layer": null,
+     "line": null,
+     "uuid": "7228019a-da4d-5112-92af-cf02b79cf660"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "part",
+    "reference": "J_OUT"
+   },
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "sch.field_name",
+   "items": [
+    "LCSC Part"
+   ],
+   "limit_source": null,
+   "message": "L1: field \"LCSC Part\" (read as LCSC only if spelt so) is not read: the BOM fields are spelt MPN, LCSC and Manufacturer",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": null,
+     "file": "buck.kicad_sch",
+     "item": "Symbol L1",
+     "layer": null,
+     "line": null,
+     "uuid": "3a24df8a-83fb-5568-abd4-aa56bb4f831e"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "part",
+    "reference": "L1"
+   },
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "sch.field_name",
+   "items": [
+    "LCSC Part"
+   ],
+   "limit_source": null,
+   "message": "R_EN: field \"LCSC Part\" (read as LCSC only if spelt so) is not read: the BOM fields are spelt MPN, LCSC and Manufacturer",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": null,
+     "file": "buck.kicad_sch",
+     "item": "Symbol R_EN",
+     "layer": null,
+     "line": null,
+     "uuid": "5f01ee1d-391f-5ac4-bc1f-71134c8d2fca"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "part",
+    "reference": "R_EN"
+   },
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "sch.field_name",
+   "items": [
+    "LCSC Part"
+   ],
+   "limit_source": null,
+   "message": "R_FB_BOT: field \"LCSC Part\" (read as LCSC only if spelt so) is not read: the BOM fields are spelt MPN, LCSC and Manufacturer",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": null,
+     "file": "buck.kicad_sch",
+     "item": "Symbol R_FB_BOT",
+     "layer": null,
+     "line": null,
+     "uuid": "c53e8ed9-7f18-580d-8d48-981103346a87"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "part",
+    "reference": "R_FB_BOT"
+   },
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "sch.field_name",
+   "items": [
+    "LCSC Part"
+   ],
+   "limit_source": null,
+   "message": "R_FB_TOP: field \"LCSC Part\" (read as LCSC only if spelt so) is not read: the BOM fields are spelt MPN, LCSC and Manufacturer",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": null,
+     "file": "buck.kicad_sch",
+     "item": "Symbol R_FB_TOP",
+     "layer": null,
+     "line": null,
+     "uuid": "8dbb1cfc-eecd-5a5a-9486-bb6bead37564"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "part",
+    "reference": "R_FB_TOP"
+   },
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "sch.field_name",
+   "items": [
+    "LCSC Part"
+   ],
+   "limit_source": null,
+   "message": "U1: field \"LCSC Part\" (read as LCSC only if spelt so) is not read: the BOM fields are spelt MPN, LCSC and Manufacturer",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": null,
+     "file": "buck.kicad_sch",
+     "item": "Symbol U1",
+     "layer": null,
+     "line": null,
+     "uuid": "b021b9d6-78bf-5f25-9cee-efa45e1c57ba"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "part",
+    "reference": "U1"
+   },
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "sch.kicad_said",
+   "items": [
+    "Warning: schematic has annotation errors, please use the schematic editor to fix them"
+   ],
+   "limit_source": null,
+   "message": "KiCad's netlist export of buck.kicad_sch succeeded and said: Warning: schematic has annotation errors, please use the schematic editor to fix them",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "under.body_check",
+   "items": [],
+   "limit_source": null,
+   "message": "Under(U1): U1's footprint SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL draws no F.Fab body to check body= (-1.45, -0.8, 1.45, 0.8) against",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": "Under(U1)",
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 9,
+    "file": "buck_reqs.star",
+    "line": 25
+   },
+   "code": "rail.partial",
+   "items": [
+    "ripple_mv",
+    "transient_mv",
+    "step_a",
+    "step_ns"
+   ],
+   "limit_source": null,
+   "message": "Rail(VIN): no ripple_mv=, transient_mv=, step_a=, step_ns=; the rail's budgets they set are not checked and the decoupling and loop budgets that derive from them are not derived (its voltage, which spacing derives from, is given)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": "Rail(VIN)",
+   "severity": "warning",
+   "subject": {
+    "kind": "rail",
+    "net": "VIN"
+   },
+   "trace": [
+    {
+     "col": 1,
+     "file": "buck.physics.star",
+     "line": 4
+    }
+   ]
+  },
+  {
+   "at": {
+    "col": 9,
+    "file": "buck_reqs.star",
+    "line": 26
+   },
+   "code": "rail.partial",
+   "items": [
+    "ripple_mv",
+    "transient_mv",
+    "step_a",
+    "step_ns"
+   ],
+   "limit_source": null,
+   "message": "Rail(5V): no ripple_mv=, transient_mv=, step_a=, step_ns=; the rail's budgets they set are not checked and the decoupling and loop budgets that derive from them are not derived (its voltage, which spacing derives from, is given)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": "Rail(5V)",
+   "severity": "warning",
+   "subject": {
+    "kind": "rail",
+    "net": "5V"
+   },
+   "trace": [
+    {
+     "col": 1,
+     "file": "buck.physics.star",
+     "line": 4
+    }
+   ]
+  },
+  {
+   "at": {
+    "col": 9,
+    "file": "buck_reqs.star",
+    "line": 27
+   },
+   "code": "switch.no_input",
+   "items": [
+    "rise_ps"
+   ],
+   "limit_source": null,
+   "message": "switch node SW: no Net(rise_ps=); its hot-loop and coupling budgets need its edge and are not checked",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "net",
+    "net": "SW"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 9,
+    "file": "buck_reqs.star",
+    "line": 34
+   },
+   "code": "analog.no_noise",
+   "items": [],
+   "limit_source": null,
+   "message": "analog net FB: no Net(noise_mv=); its pickup and keep-away budgets are not checked",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "net",
+    "net": "FB"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/Changjiang/FXL0630-150-M/part.star",
+    "line": 2
+   },
+   "code": "part.no_3d",
+   "items": [
+    "IND-SMD_L7.0-W6.6_FXL0630.step"
+   ],
+   "limit_source": null,
+   "message": "FXL0630-150-M: its footprint names 3D model(s) not in the part directory: IND-SMD_L7.0-W6.6_FXL0630.step; the board's render and assembly review have no body for it",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "library",
+    "part": "components/Changjiang/FXL0630-150-M"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/DIODES/AP2112K-3.3TRG1/part.star",
+    "line": 3
+   },
+   "code": "part.no_3d",
+   "items": [
+    "SOT-25-5_L2.9-W1.6-P0.95-LS2.8-BL.step"
+   ],
+   "limit_source": null,
+   "message": "AP2112K-3.3TRG1: its footprint names 3D model(s) not in the part directory: SOT-25-5_L2.9-W1.6-P0.95-LS2.8-BL.step; the board's render and assembly review have no body for it",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "library",
+    "part": "components/DIODES/AP2112K-3.3TRG1"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/Espressif/ESP32-C3-MINI-1-N4/part.star",
+    "line": 6
+   },
+   "code": "part.no_3d",
+   "items": [
+    "WIFIM-SMD_ESP32-C3-MINI-1.step"
+   ],
+   "limit_source": null,
+   "message": "ESP32-C3-MINI-1-N4: its footprint names 3D model(s) not in the part directory: WIFIM-SMD_ESP32-C3-MINI-1.step; the board's render and assembly review have no body for it",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "library",
+    "part": "components/Espressif/ESP32-C3-MINI-1-N4"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/HRO/TYPE-C-31-M-12-KiCad/part.star",
+    "line": 8
+   },
+   "code": "part.no_3d",
+   "items": [
+    "${KICAD10_3DMODEL_DIR}/Connector_USB.3dshapes/USB_C_Receptacle_HRO_TYPE-C-31-M-12.step"
+   ],
+   "limit_source": null,
+   "message": "TYPE-C-31-M-12: its footprint names 3D model(s) not in the part directory: ${KICAD10_3DMODEL_DIR}/Connector_USB.3dshapes/USB_C_Receptacle_HRO_TYPE-C-31-M-12.step; the board's render and assembly review have no body for it",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "library",
+    "part": "components/HRO/TYPE-C-31-M-12-KiCad"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/HRO/TYPE-C-31-M-12/part.star",
+    "line": 1
+   },
+   "code": "part.no_3d",
+   "items": [
+    "USB-C_SMD-TYPE-C-31-M-12_1.step"
+   ],
+   "limit_source": null,
+   "message": "TYPE-C-31-M-12: its footprint names 3D model(s) not in the part directory: USB-C_SMD-TYPE-C-31-M-12_1.step; the board's render and assembly review have no body for it",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "library",
+    "part": "components/HRO/TYPE-C-31-M-12"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/JST/B2B-XH-A/part.star",
+    "line": 2
+   },
+   "code": "part.no_3d",
+   "items": [
+    "CONN-TH_B2B-XH-A-LF-SN.step"
+   ],
+   "limit_source": null,
+   "message": "B2B-XH-A: its footprint names 3D model(s) not in the part directory: CONN-TH_B2B-XH-A-LF-SN.step; the board's render and assembly review have no body for it",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "library",
+    "part": "components/JST/B2B-XH-A"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/KENTO/KT-0603R/part.star",
+    "line": 3
+   },
+   "code": "part.no_3d",
+   "items": [
+    "LED-SMD_L1.6-W0.8-R-RD.step"
+   ],
+   "limit_source": null,
+   "message": "KT-0603R: its footprint names 3D model(s) not in the part directory: LED-SMD_L1.6-W0.8-R-RD.step; the board's render and assembly review have no body for it",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "library",
+    "part": "components/KENTO/KT-0603R"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/Omron/B3U-1000P/part.star",
+    "line": 1
+   },
+   "code": "part.no_3d",
+   "items": [
+    "${KICAD10_3DMODEL_DIR}/Button_Switch_SMD.3dshapes/SW_SPST_B3U-1000P.step"
+   ],
+   "limit_source": null,
+   "message": "B3U-1000P: its footprint names 3D model(s) not in the part directory: ${KICAD10_3DMODEL_DIR}/Button_Switch_SMD.3dshapes/SW_SPST_B3U-1000P.step; the board's render and assembly review have no body for it",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "library",
+    "part": "components/Omron/B3U-1000P"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/TI/TPS54202DDCR/part.star",
+    "line": 2
+   },
+   "code": "part.no_3d",
+   "items": [
+    "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.step"
+   ],
+   "limit_source": null,
+   "message": "TPS54202DDCR: its footprint names 3D model(s) not in the part directory: SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.step; the board's render and assembly review have no body for it",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "library",
+    "part": "components/TI/TPS54202DDCR"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/UMW/USBLC6-2SC6/part.star",
+    "line": 3
+   },
+   "code": "part.no_3d",
+   "items": [
+    "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.step"
+   ],
+   "limit_source": null,
+   "message": "USBLC6-2SC6: its footprint names 3D model(s) not in the part directory: SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.step; the board's render and assembly review have no body for it",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "library",
+    "part": "components/UMW/USBLC6-2SC6"
+   },
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "parity.pad_override",
+   "items": [
+    "FID1.",
+    "clearance 0.6",
+    "solder_mask_margin 0.5"
+   ],
+   "limit_source": null,
+   "message": "FID1. sets: clearance 0.6, solder_mask_margin 0.5",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      111.3,
+      103.5
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint FID1 pad ",
+     "layer": "F.Cu",
+     "line": 574,
+     "uuid": "61597412-9692-4840-9c42-e875fe9f5630"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "parity.pad_override",
+   "items": [
+    "FID2.",
+    "clearance 0.6",
+    "solder_mask_margin 0.5"
+   ],
+   "limit_source": null,
+   "message": "FID2. sets: clearance 0.6, solder_mask_margin 0.5",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      120.8,
+      103.5
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint FID2 pad ",
+     "layer": "F.Cu",
+     "line": 670,
+     "uuid": "fb9cc96f-3a0d-4812-a3aa-e18b0c1c308c"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "parity.pad_override",
+   "items": [
+    "FID3.",
+    "clearance 0.6",
+    "solder_mask_margin 0.5"
+   ],
+   "limit_source": null,
+   "message": "FID3. sets: clearance 0.6, solder_mask_margin 0.5",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      126.0,
+      117.0
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint FID3 pad ",
+     "layer": "F.Cu",
+     "line": 951,
+     "uuid": "a4dbf9fe-45f3-4798-85c9-15f3e5b01b0f"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/DIODES/AP2112K-3.3TRG1/part.star",
+    "line": 3
+   },
+   "code": "part.pin_roles",
+   "items": [
+    "NC"
+   ],
+   "limit_source": null,
+   "message": "AP2112K-3.3TRG1: pin(s) NC have no role in part.star (pin_roles=) and a symbol type that states none: a net one of them may drive is bounded by AP2112K-3.3TRG1's supplies, never a number it surely reaches",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/DIODES/AP2112K-3.3TRG1"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/Espressif/ESP32-C3-MINI-1-N4/part.star",
+    "line": 6
+   },
+   "code": "part.pin_roles",
+   "items": [
+    "NC",
+    "IO2",
+    "IO3",
+    "IO0",
+    "IO1",
+    "IO10",
+    "IO4",
+    "IO5",
+    "IO6",
+    "IO7",
+    "IO8",
+    "IO9",
+    "IO18",
+    "IO19",
+    "RXD0",
+    "TXD0"
+   ],
+   "limit_source": null,
+   "message": "ESP32-C3-MINI-1-N4: pin(s) NC, IO2, IO3, IO0, IO1, IO10, IO4, IO5, IO6, IO7, IO8, IO9, IO18, IO19, RXD0, TXD0 have no role in part.star (pin_roles=) and a symbol type that states none: a net one of them may drive is bounded by ESP32-C3-MINI-1-N4's supplies, never a number it surely reaches",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/Espressif/ESP32-C3-MINI-1-N4"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/Omron/B3U-1000P/part.star",
+    "line": 1
+   },
+   "code": "part.registration",
+   "items": [],
+   "limit_source": null,
+   "message": "B3U-1000P (C231329): CPL rotation not registered: no JLC footprint for C231329 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C231329); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/Omron/B3U-1000P"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/Samsung/CL05A105KA5NQNC/part.star",
+    "line": 3
+   },
+   "code": "part.registration",
+   "items": [],
+   "limit_source": null,
+   "message": "CL05A105KA5NQNC (C52923): CPL rotation not registered: no JLC footprint for C52923 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C52923); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/Samsung/CL05A105KA5NQNC"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/Samsung/CL05B104KO5NNNC/part.star",
+    "line": 3
+   },
+   "code": "part.registration",
+   "items": [],
+   "limit_source": null,
+   "message": "CL05B104KO5NNNC (C1525): CPL rotation not registered: no JLC footprint for C1525 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C1525); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/Samsung/CL05B104KO5NNNC"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/Samsung/CL10A106KO8NQNC/part.star",
+    "line": 3
+   },
+   "code": "part.registration",
+   "items": [],
+   "limit_source": null,
+   "message": "CL10A106KO8NQNC (C962136): CPL rotation not registered: no JLC footprint for C962136 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C962136); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/Samsung/CL10A106KO8NQNC"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/Samsung/CL10A106KP8NNNC/part.star",
+    "line": 3
+   },
+   "code": "part.registration",
+   "items": [],
+   "limit_source": null,
+   "message": "CL10A106KP8NNNC (C19702): CPL rotation not registered: no JLC footprint for C19702 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C19702); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/Samsung/CL10A106KP8NNNC"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/Samsung/CL21A226MAQNNNE/part.star",
+    "line": 3
+   },
+   "code": "part.registration",
+   "items": [],
+   "limit_source": null,
+   "message": "CL21A226MAQNNNE (C45783): CPL rotation not registered: no JLC footprint for C45783 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C45783); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/Samsung/CL21A226MAQNNNE"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/UMW/USBLC6-2SC6/part.star",
+    "line": 3
+   },
+   "code": "part.pin_roles",
+   "items": [
+    "I/O1",
+    "GND",
+    "I/O2",
+    "VBUS"
+   ],
+   "limit_source": null,
+   "message": "USBLC6-2SC6: pin(s) I/O1, GND, I/O2, VBUS have no role in part.star (pin_roles=) and a symbol type that states none: a net one of them may drive is bounded by USBLC6-2SC6's supplies, never a number it surely reaches",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/UMW/USBLC6-2SC6"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/UniOhm/0402WGF1001TCE/part.star",
+    "line": 3
+   },
+   "code": "part.registration",
+   "items": [],
+   "limit_source": null,
+   "message": "0402WGF1001TCE (C11702): CPL rotation not registered: no JLC footprint for C11702 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C11702); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/UniOhm/0402WGF1001TCE"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/UniOhm/0402WGF1002TCE/part.star",
+    "line": 3
+   },
+   "code": "part.registration",
+   "items": [],
+   "limit_source": null,
+   "message": "0402WGF1002TCE (C25744): CPL rotation not registered: no JLC footprint for C25744 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C25744); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/UniOhm/0402WGF1002TCE"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/UniOhm/0402WGF1003TCE/part.star",
+    "line": 3
+   },
+   "code": "part.registration",
+   "items": [],
+   "limit_source": null,
+   "message": "0402WGF1003TCE (C25741): CPL rotation not registered: no JLC footprint for C25741 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C25741); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/UniOhm/0402WGF1003TCE"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/UniOhm/0402WGF1053TCE/part.star",
+    "line": 3
+   },
+   "code": "part.registration",
+   "items": [],
+   "limit_source": null,
+   "message": "0402WGF1053TCE (C25742): CPL rotation not registered: no JLC footprint for C25742 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C25742); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/UniOhm/0402WGF1053TCE"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/UniOhm/0402WGF1332TCE/part.star",
+    "line": 3
+   },
+   "code": "part.registration",
+   "items": [],
+   "limit_source": null,
+   "message": "0402WGF1332TCE (C25879): CPL rotation not registered: no JLC footprint for C25879 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C25879); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/UniOhm/0402WGF1332TCE"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/UniOhm/0402WGF5101TCE/part.star",
+    "line": 3
+   },
+   "code": "part.registration",
+   "items": [],
+   "limit_source": null,
+   "message": "0402WGF5101TCE (C25905): CPL rotation not registered: no JLC footprint for C25905 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C25905); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/UniOhm/0402WGF5101TCE"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/UniOhm/0402WGF5113TCE/part.star",
+    "line": 3
+   },
+   "code": "part.registration",
+   "items": [],
+   "limit_source": null,
+   "message": "0402WGF5113TCE (C64042): CPL rotation not registered: no JLC footprint for C64042 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C64042); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/UniOhm/0402WGF5113TCE"
+   },
+   "trace": []
+  }
+ ],
+ "fast_full": [],
+ "mode": "fast",
+ "ok": false,
+ "open": [
+  {
+   "code": "part.rating_volts",
+   "fact": "U1 (TPS54202DDCR): pin EN on EN reaches 12 V, over its pin_volts_max[EN] 7 V",
+   "facts": [
+    17
+   ],
+   "kind": "fact",
+   "numbers": {
+    "circuit": {
+     "unit": "V",
+     "value": 12.0
+    },
+    "limit": {
+     "source": "TI TPS54202 SLVSD26C (rev. 2026-02) section 5.1 Absolute Maximum Ratings (BOOT is rated against SW, 7 V, not against ground)",
+     "unit": "V",
+     "value": 7.0
+    },
+    "pin_volts_max[EN]": {
+     "unit": "V",
+     "value": 7.0
+    }
+   },
+   "physics": {
+    "col": 0,
+    "file": "buck.kicad_sch",
+    "line": 0
+   },
+   "places": [],
+   "property": null,
+   "rank": 1,
+   "req": null
+  },
+  {
+   "code": "hygiene.fiducial",
+   "fact": "FID1: its centre is 3.500 mm from the board edge, so its mask opening's edge 2.500 mm, under 3.35 mm (read from the opening's edge: \u00a725.20 question 13) (docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Assembly: 'three to four 1 mm fiducials with a 2 mm mask opening, at least 3.35 mm from the board edge (jlcpcb.com/help/article/how-to-add-edge-rails-fiducials-for-pcb-assembly-order, as quoted by the Rust-tree profile, read 2026-11-01)')",
+   "facts": [
+    0
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      111.3,
+      103.5
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint FID1",
+     "layer": "F.Cu",
+     "line": 488,
+     "uuid": "35370d20-b47e-45fc-949f-cd46095f3433"
+    }
+   ],
+   "property": null,
+   "rank": 2,
+   "req": null
+  },
+  {
+   "code": "hygiene.fiducial",
+   "fact": "FID2: its centre is 3.500 mm from the board edge, so its mask opening's edge 2.500 mm, under 3.35 mm (read from the opening's edge: \u00a725.20 question 13) (docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Assembly: 'three to four 1 mm fiducials with a 2 mm mask opening, at least 3.35 mm from the board edge (jlcpcb.com/help/article/how-to-add-edge-rails-fiducials-for-pcb-assembly-order, as quoted by the Rust-tree profile, read 2026-11-01)')",
+   "facts": [
+    1
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      120.8,
+      103.5
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint FID2",
+     "layer": "F.Cu",
+     "line": 584,
+     "uuid": "3d9b9017-2efe-4f55-80b5-0b361c289f67"
+    }
+   ],
+   "property": null,
+   "rank": 3,
+   "req": null
+  },
+  {
+   "code": "hygiene.grid",
+   "fact": "L1 stands at (118.017, 111.8) turned 180\u00b0: off the 0.05 mm grid",
+   "facts": [
+    3
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      118.017,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint L1",
+     "layer": "F.Cu",
+     "line": 680,
+     "uuid": "41829ee2-136c-462b-b7ff-1f77be902137"
+    }
+   ],
+   "property": null,
+   "rank": 4,
+   "req": null
+  },
+  {
+   "code": "hygiene.fiducial",
+   "fact": "FID3: its centre is 4.000 mm from the board edge, so its mask opening's edge 3.000 mm, under 3.35 mm (read from the opening's edge: \u00a725.20 question 13) (docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Assembly: 'three to four 1 mm fiducials with a 2 mm mask opening, at least 3.35 mm from the board edge (jlcpcb.com/help/article/how-to-add-edge-rails-fiducials-for-pcb-assembly-order, as quoted by the Rust-tree profile, read 2026-11-01)')",
+   "facts": [
+    2
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      126.0,
+      117.0
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint FID3",
+     "layer": "F.Cu",
+     "line": 865,
+     "uuid": "51abeca0-25c7-440d-8b65-d29e5fd31b02"
+    }
+   ],
+   "property": null,
+   "rank": 5,
+   "req": null
+  },
+  {
+   "code": "hygiene.grid",
+   "fact": "R_FB_BOT stands at (109.16, 109.55) turned 0\u00b0: off the 0.05 mm grid",
+   "facts": [
+    4
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      109.16,
+      109.55
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_BOT",
+     "layer": "F.Cu",
+     "line": 1705,
+     "uuid": "bf4e87fc-c901-4006-99df-2d0db266e317"
+    }
+   ],
+   "property": null,
+   "rank": 6,
+   "req": null
+  },
+  {
+   "code": "hygiene.grid",
+   "fact": "R_FB_TOP stands at (108.649999, 108.11) turned 270\u00b0: off the 0.05 mm grid",
+   "facts": [
+    5
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      108.649999,
+      108.11
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_TOP",
+     "layer": "F.Cu",
+     "line": 2603,
+     "uuid": "ff0120bf-e7d2-4058-b6e2-0610beca8347"
+    }
+   ],
+   "property": null,
+   "rank": 7,
+   "req": null
+  },
+  {
+   "code": "judge.junction",
+   "fact": "8f93f3f0-4144-4749-9cf1-965b748b1f9d leg 1 (C_OUT1.1->J_OUT.1) meets C_OUT2.1 (copper of no link) outside C_OUT1.1, J_OUT.1: one current per link, and a Kelvin sense path carries none (direction \u00a75b)",
+   "facts": [
+    7
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      127.35,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Segment 8f93f3f0-4144-4749-9cf1-965b748b1f9d",
+     "layer": "F.Cu",
+     "line": 2910,
+     "uuid": "8f93f3f0-4144-4749-9cf1-965b748b1f9d"
+    },
+    {
+     "at_mm": [
+      125.6,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT2 pad 1",
+     "layer": "F.Cu",
+     "line": 1982,
+     "uuid": "c468441b-3170-4087-bdb7-5ee8dcfd9afa"
+    }
+   ],
+   "property": null,
+   "rank": 8,
+   "req": null
+  },
+  {
+   "code": "judge.junction",
+   "fact": "9efc9aaf-4336-4c35-8f35-c0de2591d81d leg 1 (C_OUT1.1->J_OUT.1) meets C_OUT2.1 (copper of no link) outside C_OUT1.1, J_OUT.1: one current per link, and a Kelvin sense path carries none (direction \u00a75b)",
+   "facts": [
+    8
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      124.55,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Segment 9efc9aaf-4336-4c35-8f35-c0de2591d81d",
+     "layer": "F.Cu",
+     "line": 2918,
+     "uuid": "9efc9aaf-4336-4c35-8f35-c0de2591d81d"
+    },
+    {
+     "at_mm": [
+      125.6,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT2 pad 1",
+     "layer": "F.Cu",
+     "line": 1982,
+     "uuid": "c468441b-3170-4087-bdb7-5ee8dcfd9afa"
+    }
+   ],
+   "property": null,
+   "rank": 9,
+   "req": null
+  },
+  {
+   "code": "judge.junction",
+   "fact": "3ebf4486-c486-4fa7-bee2-a580fd00f05f leg 1 (copper of no link) meets 4a6bbeac-05bc-467e-8b5b-628fd393f288 leg 1 (J_IN.1->C_IN2.1) outside J_IN.1, C_IN2.1: one current per link, and a Kelvin sense path carries none (direction \u00a75b)",
+   "facts": [
+    10
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      107.5,
+      106.445
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Segment 3ebf4486-c486-4fa7-bee2-a580fd00f05f",
+     "layer": "F.Cu",
+     "line": 3174,
+     "uuid": "3ebf4486-c486-4fa7-bee2-a580fd00f05f"
+    },
+    {
+     "at_mm": [
+      108.9,
+      105.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Segment 4a6bbeac-05bc-467e-8b5b-628fd393f288",
+     "layer": "F.Cu",
+     "line": 3182,
+     "uuid": "4a6bbeac-05bc-467e-8b5b-628fd393f288"
+    }
+   ],
+   "property": null,
+   "rank": 10,
+   "req": null
+  },
+  {
+   "code": "judge.junction",
+   "fact": "2177950c-d418-4496-a7af-f39008963690 leg 5 (J_IN.1->C_IN2.1) meets 3ebf4486-c486-4fa7-bee2-a580fd00f05f leg 1 (copper of no link) outside J_IN.1, C_IN2.1: one current per link, and a Kelvin sense path carries none (direction \u00a75b)",
+   "facts": [
+    9
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      106.725,
+      105.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Segment ee1eb82a-f4a6-4fb0-8f31-b40cb0899493",
+     "layer": "F.Cu",
+     "line": 3230,
+     "uuid": "ee1eb82a-f4a6-4fb0-8f31-b40cb0899493"
+    },
+    {
+     "at_mm": [
+      107.5,
+      106.445
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Segment 3ebf4486-c486-4fa7-bee2-a580fd00f05f",
+     "layer": "F.Cu",
+     "line": 3174,
+     "uuid": "3ebf4486-c486-4fa7-bee2-a580fd00f05f"
+    }
+   ],
+   "property": null,
+   "rank": 11,
+   "req": null
+  },
+  {
+   "code": "judge.angle",
+   "fact": "08af27fc-cff4-46cb-bcaf-61e0a6f877d1 leg 3: (110.05, 113.7) to (109.73, 114.1) runs 6.3402 degrees off 0/45/90 (dx -0.32 mm, dy 0.4 mm on integer nm); every leg is exactly horizontal, vertical or 45 degrees (direction \u00a70.7), or a declared Angles() direction",
+   "facts": [
+    11
+   ],
+   "kind": "fact",
+   "numbers": {
+    "off": {
+     "unit": "deg",
+     "value": 6.340192
+    }
+   },
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      109.89,
+      113.9
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Segment 9e2e8fc3-5006-4ea8-816a-66b822f7f3cb",
+     "layer": "F.Cu",
+     "line": 3270,
+     "uuid": "9e2e8fc3-5006-4ea8-816a-66b822f7f3cb"
+    }
+   ],
+   "property": null,
+   "rank": 12,
+   "req": null
+  },
+  {
+   "code": "judge.entry",
+   "fact": "08af27fc-cff4-46cb-bcaf-61e0a6f877d1 leg 3 runs inside the pad C_BOOT.2 off its axes through its centre (109.73, 114.1): a track enters a pad of its net straight, along a pad axis through its centre; any jog is outside the pad (direction \u00a75d)",
+   "facts": [
+    12
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      109.89,
+      113.9
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Segment 9e2e8fc3-5006-4ea8-816a-66b822f7f3cb",
+     "layer": "F.Cu",
+     "line": 3270,
+     "uuid": "9e2e8fc3-5006-4ea8-816a-66b822f7f3cb"
+    },
+    {
+     "at_mm": [
+      109.73,
+      114.1
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_BOOT pad 2",
+     "layer": "F.Cu",
+     "line": 2140,
+     "uuid": "60bf75cc-c5ba-4385-b878-5c81ae6b863c"
+    }
+   ],
+   "property": null,
+   "rank": 13,
+   "req": null
+  },
+  {
+   "code": "judge.entry",
+   "fact": "1efcf80c-e3c9-4f03-813e-bd751c0aa1a4~0 leg 1 runs inside the pad R_FB_BOT.1 off its axes through its centre (108.65, 109.55): a track enters a pad of its net straight, along a pad axis through its centre; any jog is outside the pad (direction \u00a75d)",
+   "facts": [
+    13
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      108.649999,
+      109.734999
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Segment 1efcf80c-e3c9-4f03-813e-bd751c0aa1a4",
+     "layer": "F.Cu",
+     "line": 3286,
+     "uuid": "1efcf80c-e3c9-4f03-813e-bd751c0aa1a4"
+    },
+    {
+     "at_mm": [
+      108.65,
+      109.55
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_BOT pad 1",
+     "layer": "F.Cu",
+     "line": 1832,
+     "uuid": "6b5d1a60-8a8d-415d-a0d0-1013d669266f"
+    }
+   ],
+   "property": null,
+   "rank": 14,
+   "req": null
+  },
+  {
+   "code": "judge.entry",
+   "fact": "1efcf80c-e3c9-4f03-813e-bd751c0aa1a4~0 leg 1 runs inside the pad U1.4 off its axes through its centre (108.65, 110.85): a track enters a pad of its net straight, along a pad axis through its centre; any jog is outside the pad (direction \u00a75d)",
+   "facts": [
+    14
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      108.649999,
+      109.734999
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Segment 1efcf80c-e3c9-4f03-813e-bd751c0aa1a4",
+     "layer": "F.Cu",
+     "line": 3286,
+     "uuid": "1efcf80c-e3c9-4f03-813e-bd751c0aa1a4"
+    },
+    {
+     "at_mm": [
+      108.65,
+      110.85
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint U1 pad 4",
+     "layer": "F.Cu",
+     "line": 1432,
+     "uuid": "e65f42bb-2ac3-43b0-ad9c-aa7a89848183"
+    }
+   ],
+   "property": null,
+   "rank": 15,
+   "req": null
+  },
+  {
+   "code": "judge.entry",
+   "fact": "42b62af3-2eb6-4e4c-8906-4a26ba732332 leg 1 runs inside the pad C_BOOT.1 off its axes through its centre (108.77, 114.1): a track enters a pad of its net straight, along a pad axis through its centre; any jog is outside the pad (direction \u00a75d)",
+   "facts": [
+    15
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      108.649999,
+      113.425
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Segment 42b62af3-2eb6-4e4c-8906-4a26ba732332",
+     "layer": "F.Cu",
+     "line": 3294,
+     "uuid": "42b62af3-2eb6-4e4c-8906-4a26ba732332"
+    },
+    {
+     "at_mm": [
+      108.77,
+      114.1
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_BOOT pad 1",
+     "layer": "F.Cu",
+     "line": 2132,
+     "uuid": "56d495f4-9b54-405e-9d42-c498597f4196"
+    }
+   ],
+   "property": null,
+   "rank": 16,
+   "req": null
+  },
+  {
+   "code": "judge.entry",
+   "fact": "42b62af3-2eb6-4e4c-8906-4a26ba732332 leg 1 runs inside the pad U1.6 off its axes through its centre (108.65, 112.75): a track enters a pad of its net straight, along a pad axis through its centre; any jog is outside the pad (direction \u00a75d)",
+   "facts": [
+    16
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      108.649999,
+      113.425
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Segment 42b62af3-2eb6-4e4c-8906-4a26ba732332",
+     "layer": "F.Cu",
+     "line": 3294,
+     "uuid": "42b62af3-2eb6-4e4c-8906-4a26ba732332"
+    },
+    {
+     "at_mm": [
+      108.65,
+      112.75
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint U1 pad 6",
+     "layer": "F.Cu",
+     "line": 1446,
+     "uuid": "f830e335-6dfa-46e8-b66e-80b2c5252c72"
+    }
+   ],
+   "property": null,
+   "rank": 17,
+   "req": null
+  },
+  {
+   "code": null,
+   "fact": "U1.2->L1.1 fail: 0.5 mm narrowest against 0.781437 mm",
+   "facts": [
+    6
+   ],
+   "kind": "verdict",
+   "numbers": {
+    "keep": "at_least",
+    "limit": {
+     "source": "SPEC-buck item 7 (line 46): '2 A on SW from U1.SW (pad 2) to L1.1'; temp_rise_c: owner preference for the gate (docs/rust-architecture.md \u00a725.20 question 4): a 10 \u00b0C rise over ambient",
+     "unit": "mm",
+     "value": 0.781437
+    },
+    "measure": "hop U1.2->L1.1: the narrowest track of the widest route (exact)",
+    "measured": {
+     "hi": 0.5,
+     "lo": 0.5,
+     "unit": "mm",
+     "value": 0.5
+    }
+   },
+   "physics": {
+    "col": 13,
+    "file": "buck_reqs.star",
+    "line": 47
+   },
+   "places": [
+    {
+     "at_mm": [
+      112.9185,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Segment 4b45e822-76ff-4cf4-8b32-7f3ae30630c4",
+     "layer": "F.Cu",
+     "line": 3262,
+     "uuid": "4b45e822-76ff-4cf4-8b32-7f3ae30630c4"
+    }
+   ],
+   "property": "current",
+   "rank": 18,
+   "req": "Path(SW:U1.SW>L1.1)"
+  },
+  {
+   "code": null,
+   "fact": "8f93f3f0-4144-4749-9cf1-965b748b1f9d leg 1 (C_OUT1.1->J_OUT.1) meets C_OUT2.1 (copper of no link) outside C_OUT1.1, J_OUT.1: one current per link, and a Kelvin sense path carries none (direction \u00a75b)",
+   "facts": [],
+   "kind": "verdict",
+   "numbers": {},
+   "physics": {
+    "col": 13,
+    "file": "buck_reqs.star",
+    "line": 47
+   },
+   "places": [
+    {
+     "at_mm": [
+      121.147,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint L1 pad 2",
+     "layer": "F.Cu",
+     "line": 851,
+     "uuid": "c8565190-459a-47d3-afb7-acc715337956"
+    },
+    {
+     "at_mm": [
+      123.5,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT1 pad 1",
+     "layer": "F.Cu",
+     "line": 220,
+     "uuid": "dc7e03ab-c925-41a4-932c-0bc1927ef5c3"
+    },
+    {
+     "at_mm": [
+      129.1,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint J_OUT pad 1",
+     "layer": "F.Cu",
+     "line": 2578,
+     "uuid": "e6ba6826-f1cc-446e-b5eb-fe33c0311fe6"
+    }
+   ],
+   "property": "topology",
+   "rank": 19,
+   "req": "Path(5V:L1.2>C_OUT1.1>J_OUT.1)"
+  },
+  {
+   "code": null,
+   "fact": "2177950c-d418-4496-a7af-f39008963690 leg 5 (J_IN.1->C_IN2.1) meets 3ebf4486-c486-4fa7-bee2-a580fd00f05f leg 1 (copper of no link) outside J_IN.1, C_IN2.1: one current per link, and a Kelvin sense path carries none (direction \u00a75b)",
+   "facts": [],
+   "kind": "verdict",
+   "numbers": {},
+   "physics": {
+    "col": 13,
+    "file": "buck_reqs.star",
+    "line": 47
+   },
+   "places": [
+    {
+     "at_mm": [
+      102.85,
+      111.75
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint J_IN pad 1",
+     "layer": "F.Cu",
+     "line": 1139,
+     "uuid": "468a66db-d5a8-40b9-9420-c6e2eb97a97f"
+    },
+    {
+     "at_mm": [
+      112.55,
+      109.3
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN2 pad 1",
+     "layer": "F.Cu",
+     "line": 2377,
+     "uuid": "735c4c03-e3cf-4ae9-b15b-c9b534585960"
+    },
+    {
+     "at_mm": [
+      112.55,
+      110.85
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN1 pad 1",
+     "layer": "F.Cu",
+     "line": 1587,
+     "uuid": "19a9e146-25f5-4cbb-80ba-deb3570991d3"
+    },
+    {
+     "at_mm": [
+      110.95,
+      110.85
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint U1 pad 3",
+     "layer": "F.Cu",
+     "line": 1425,
+     "uuid": "d2a4bdd3-1624-4ea0-89b3-9477a5841082"
+    }
+   ],
+   "property": "topology",
+   "rank": 20,
+   "req": "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)"
+  },
+  {
+   "code": null,
+   "fact": "under U1: SW 1.814 mm on F.Cu",
+   "facts": [],
+   "kind": "verdict",
+   "numbers": {
+    "keep": "at_most",
+    "limit": {
+     "source": "TI TPS54202 SLVSD26C \u00a77.4.1 Layout Guidelines: switching current must not flow under the device (SW and the input hot loop, docs/rust-architecture.md \u00a725.20 question 6); body: the package outline 2.9 x 1.6 mm, the part's body_mm=(2.9, 1.6) and its footprint SOT-23-6_L2.9-W1.6",
+     "unit": "mm",
+     "value": 0.0
+    },
+    "measure": "SW's track centre line under U1 on F.Cu",
+    "measured": {
+     "hi": 1.814,
+     "lo": 1.814,
+     "unit": "mm",
+     "value": 1.814
+    }
+   },
+   "physics": {
+    "col": 9,
+    "file": "buck_reqs.star",
+    "line": 64
+   },
+   "places": [
+    {
+     "at_mm": [
+      109.8,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint U1",
+     "layer": "F.Cu",
+     "line": 1259,
+     "uuid": "64961516-d820-43c9-839b-3b8f8ea27338"
+    }
+   ],
+   "property": "under",
+   "rank": 21,
+   "req": "Under(U1)"
+  }
+ ],
+ "physics": "buck.physics.star",
+ "project": "buck.kicad_pro",
+ "requirements": [
+  {
+   "id": "Rail(VIN)",
+   "nets": {
+    "VIN": [
+     "C_IN1.1",
+     "C_IN2.1",
+     "J_IN.1",
+     "R_EN.1",
+     "U1.3"
+    ]
+   },
+   "subject": {
+    "kind": "rail",
+    "net": "VIN"
+   }
+  },
+  {
+   "id": "Rail(5V)",
+   "nets": {
+    "5V": [
+     "C_OUT1.1",
+     "C_OUT2.1",
+     "J_OUT.1",
+     "L1.2",
+     "R_FB_TOP.1"
+    ]
+   },
+   "subject": {
+    "kind": "rail",
+    "net": "5V"
+   }
+  },
+  {
+   "id": "Net(SW)",
+   "nets": {
+    "SW": [
+     "C_BOOT.2",
+     "L1.1",
+     "U1.2"
+    ]
+   },
+   "subject": {
+    "kind": "net",
+    "net": "SW"
+   }
+  },
+  {
+   "id": "Net(BOOT)",
+   "nets": {
+    "BOOT": [
+     "C_BOOT.1",
+     "U1.6"
+    ]
+   },
+   "subject": {
+    "kind": "net",
+    "net": "BOOT"
+   }
+  },
+  {
+   "id": "Path(SW:U1.SW>L1.1)",
+   "nets": {
+    "SW": [
+     "C_BOOT.2",
+     "L1.1",
+     "U1.2"
+    ]
+   },
+   "subject": {
+    "kind": "path",
+    "net": "SW",
+    "stations": [
+     "U1.SW",
+     "L1.1"
+    ]
+   }
+  },
+  {
+   "id": "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+   "nets": {
+    "5V": [
+     "C_OUT1.1",
+     "C_OUT2.1",
+     "J_OUT.1",
+     "L1.2",
+     "R_FB_TOP.1"
+    ]
+   },
+   "subject": {
+    "kind": "path",
+    "net": "5V",
+    "stations": [
+     "L1.2",
+     "C_OUT1.1",
+     "J_OUT.1"
+    ]
+   }
+  },
+  {
+   "id": "Path(5V:C_OUT1.1>R_FB_TOP.1)",
+   "nets": {
+    "5V": [
+     "C_OUT1.1",
+     "C_OUT2.1",
+     "J_OUT.1",
+     "L1.2",
+     "R_FB_TOP.1"
+    ]
+   },
+   "subject": {
+    "kind": "path",
+    "net": "5V",
+    "stations": [
+     "C_OUT1.1",
+     "R_FB_TOP.1"
+    ]
+   }
+  },
+  {
+   "id": "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+   "nets": {
+    "VIN": [
+     "C_IN1.1",
+     "C_IN2.1",
+     "J_IN.1",
+     "R_EN.1",
+     "U1.3"
+    ]
+   },
+   "subject": {
+    "kind": "path",
+    "net": "VIN",
+    "stations": [
+     "J_IN.1",
+     "C_IN2.1",
+     "C_IN1.1",
+     "U1.VIN"
+    ]
+   }
+  },
+  {
+   "id": "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
+   "nets": {},
+   "subject": {
+    "kind": "loop",
+    "pads": [
+     "C_IN1.1",
+     "U1.VIN",
+     "U1.GND",
+     "C_IN1.2"
+    ]
+   }
+  },
+  {
+   "id": "Under(U1)",
+   "nets": {},
+   "subject": {
+    "kind": "part",
+    "reference": "U1"
+   }
+  }
+ ],
+ "rules_outside": [],
+ "schema": "pcbc.verify/2",
+ "stamp": {
+  "build": "8a7685eb496de0d8",
+  "inputs": {},
+  "options": {
+   "mode": "fast"
+  },
+  "pcbc_version": "0.1.0",
+  "reads": {
+   "@pcbc//footprints/C_0402_1005Metric.kicad_mod": "0403382fc4583ed510b461b1fa4a36dfaec6f4c0d9b1a67e6b0027837a54e1b5",
+   "@pcbc//footprints/C_0603_1608Metric.kicad_mod": "fe0dbfefbb181a0466f93a8de52d84ba7b00fcd9acdbb69575f4128a0af4e405",
+   "@pcbc//footprints/C_0805_2012Metric.kicad_mod": "62775a51fe74ba7f1b572de327bdbd3fc92582721b2abcaa47787865590d89cb",
+   "@pcbc//footprints/R_0402_1005Metric.kicad_mod": "e05c7605248c220836f642ed1f526133edf0374acdfd5bb2631e58b4e377acfb",
+   "@pcbc//symbols/Device_C.kicad_sym": "533df5a016c224a83701e2e66b767864f39fc44c972a2a4f821987f1fd99573e",
+   "@pcbc//symbols/Device_R.kicad_sym": "db1dd3eb60dbcc9e239d107e2d123ee253aefdd841186076e9df39444d4e11c7",
+   "board/.pcbc/live/buck.kicad_pcb": "acf44f9b68e7e8de2c174d753040858824329726a047f7d79fa3a85132932576",
+   "buck.physics.star": "90cddd50c009f952bf6a0c3e44374be94afffadad9da02fbcaa659b27866c395",
+   "buck_reqs.star": "4b37d7a8621ea0c104cef697970a986c32edcde302f7cdc1713a1418f42ab6d5",
+   "components/*.kicad_mod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/*/": "a9b0248d8d5ca59923fa861570bcf2fe4cb90978cf4213db2c793ce290bee2f6",
+   "components/Changjiang/*.kicad_mod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/Changjiang/*/": "6ab572369f9c4e23e85cf79e78709d10e97f81cd847d165d7b36cec03cec0203",
+   "components/Changjiang/FXL0630-150-M/*.kicad_mod": "7b0d0b041100238c48f18d73fb96a8d94dc8d7be59425671f17bace292e09a7e",
+   "components/Changjiang/FXL0630-150-M/*/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/Changjiang/FXL0630-150-M/FXL0630-150-M.kicad_sym": "9f4c45e05fd04b81eb6c7c91f7c6bf984d9139c2e8448a67fca434ed6db47ae6",
+   "components/Changjiang/FXL0630-150-M/IND-SMD_L7.0-W6.6_FXL0630.kicad_mod": "4615025be524067be9b4ce6184afa00125a80e55877113ff218653f74ce66ac6",
+   "components/Changjiang/FXL0630-150-M/IND-SMD_L7.0-W6.6_FXL0630.step?3d": "5ad38304b535c2987dbd24657c1a11b884984ff600d9f389deb0d4e634fee792",
+   "components/Changjiang/FXL0630-150-M/part.star": "244cdd688cd16db41a1457818c1d46fa7809a30822baea503838d52d8d127df1",
+   "components/DIODES/*.kicad_mod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/DIODES/*/": "490a94499a77be57e18b07adafd6c68ee5d9aa6f732d3bb916b0869361670d9c",
+   "components/DIODES/AP2112K-3.3TRG1/*.kicad_mod": "4951d285e86c281c72342b104109e85b775ea10bd2848c203fb39865374afa00",
+   "components/DIODES/AP2112K-3.3TRG1/*/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/DIODES/AP2112K-3.3TRG1/AP2112K-3.3TRG1.kicad_sym": "dcddc9476e370fdd6880c10a71cd39bfc4d7fb07c19ef86fa3b22baf0999f72c",
+   "components/DIODES/AP2112K-3.3TRG1/SOT-25-5_L2.9-W1.6-P0.95-LS2.8-BL.kicad_mod": "bc0693196263c990c9555dc37f1cb65c92521bcdac8f8930e4ea39b17e2cf2fb",
+   "components/DIODES/AP2112K-3.3TRG1/SOT-25-5_L2.9-W1.6-P0.95-LS2.8-BL.step?3d": "5ad38304b535c2987dbd24657c1a11b884984ff600d9f389deb0d4e634fee792",
+   "components/DIODES/AP2112K-3.3TRG1/part.star": "bee738bd2cccc75beb14ff447f1e45a91a93fae2e05d0fb80be3440b6c967438",
+   "components/Espressif/*.kicad_mod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/Espressif/*/": "d82e7085412501f175558c041a64d996dfb3bb6c4a844fbc04c099e8d928fb01",
+   "components/Espressif/ESP32-C3-MINI-1-N4/*.kicad_mod": "cc6406d588e475f4cba4de6bec724c958e0ffae1e585b153a4ee5b7eef1b2347",
+   "components/Espressif/ESP32-C3-MINI-1-N4/*/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/Espressif/ESP32-C3-MINI-1-N4/ESP32-C3-MINI-1-N4.kicad_sym": "c82fea9d64bd67f20705acf0033c97b4804b6cc2ed86ee0fd4c5156c943ff4aa",
+   "components/Espressif/ESP32-C3-MINI-1-N4/WIFIM-SMD_ESP32-C3-MINI-1.kicad_mod": "b3c6684477e22ed2bf95a4913a589e72ac038d16adcd6adca9dcca285bc81ae1",
+   "components/Espressif/ESP32-C3-MINI-1-N4/WIFIM-SMD_ESP32-C3-MINI-1.step?3d": "5ad38304b535c2987dbd24657c1a11b884984ff600d9f389deb0d4e634fee792",
+   "components/Espressif/ESP32-C3-MINI-1-N4/part.star": "572ff44540ab9ada44e29b4d3fede7b8702009e612121f774309548b5bf39015",
+   "components/HRO/*.kicad_mod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/HRO/*/": "601cfd1a233f175a3b211dffb76f8913d5026a9ea22566601a288cdf7f76dc68",
+   "components/HRO/TYPE-C-31-M-12-KiCad/${KICAD10_3DMODEL_DIR}/Connector_USB.3dshapes/USB_C_Receptacle_HRO_TYPE-C-31-M-12.step?3d": "5ad38304b535c2987dbd24657c1a11b884984ff600d9f389deb0d4e634fee792",
+   "components/HRO/TYPE-C-31-M-12-KiCad/*.kicad_mod": "544135d69fcc1fb98ef55b14482ac33e2d0c5a13e6b045bf4862088ce226bbbd",
+   "components/HRO/TYPE-C-31-M-12-KiCad/*/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/HRO/TYPE-C-31-M-12-KiCad/USB_C_Receptacle_HRO_TYPE-C-31-M-12.kicad_mod": "c562a7f9713a8b754c4d2305a2ea15453469a1c8c48a9b17973383e8993fc750",
+   "components/HRO/TYPE-C-31-M-12-KiCad/USB_C_Receptacle_USB2.0_16P.kicad_sym": "9dde8768c0c18e1f51262864fcd0fdb361ef3c76e26a905a225223bf4eac1f84",
+   "components/HRO/TYPE-C-31-M-12-KiCad/part.star": "e37c9bb29a1092348c2735bc1a1562857bd1f86c81f18a5a64079054e04af6c1",
+   "components/HRO/TYPE-C-31-M-12/*.kicad_mod": "b02ed8fad382ed4b666e21ab7c8a2d2d169d49e2823557ae82ee09e3ae9d280c",
+   "components/HRO/TYPE-C-31-M-12/*/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/HRO/TYPE-C-31-M-12/TYPE-C-31-M-12.kicad_sym": "18998e3372b35c79305d9e7fd5f8f00e123a32feba332fe6716beb59fe12d3d2",
+   "components/HRO/TYPE-C-31-M-12/USB-C_SMD-TYPE-C-31-M-12_1.kicad_mod": "4be66ac73ddfab1c7c668e1fc4cddbab2ceb77c86fbe359a3745c457d4e1b237",
+   "components/HRO/TYPE-C-31-M-12/USB-C_SMD-TYPE-C-31-M-12_1.step?3d": "5ad38304b535c2987dbd24657c1a11b884984ff600d9f389deb0d4e634fee792",
+   "components/HRO/TYPE-C-31-M-12/part.star": "5f64b39f882d5347348bbb991b4a4d79123db8c17ffe5815004406d79e50ed9c",
+   "components/JST/*.kicad_mod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/JST/*/": "0158518b604692fd9cb4a5ed8e01ad43375ab323498e9f12cd636cf5a02a3c4f",
+   "components/JST/B2B-XH-A/*.kicad_mod": "4fa7ce15158fc7d2e8637105be1f1576e416549b37757861971de33cd0642278",
+   "components/JST/B2B-XH-A/*/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/JST/B2B-XH-A/B2B-XH-A.kicad_sym": "d9178204224e8b82d780631205abf02e0686bc04f83189ba8e938a4b95f653c7",
+   "components/JST/B2B-XH-A/CONN-TH_B2B-XH-A-LF-SN.kicad_mod": "185c8e8e64b6cc133ad43b18413dad31d70b9c1edab6423f0e8fc316ae774b74",
+   "components/JST/B2B-XH-A/CONN-TH_B2B-XH-A-LF-SN.step?3d": "5ad38304b535c2987dbd24657c1a11b884984ff600d9f389deb0d4e634fee792",
+   "components/JST/B2B-XH-A/part.star": "eccbd0fdcc17f4ee0122e6bb9ff7e0bca7a307f8c1d99066b85165fb6f19a9ed",
+   "components/KENTO/*.kicad_mod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/KENTO/*/": "54ab79e4aa12f2fc766de1b01ea55190e095a026c1c292bc273889ba92c1fdc3",
+   "components/KENTO/KT-0603R/*.kicad_mod": "ddfe968fe533062095688a8ccc875336c7dbb614cf731727259fb16e7f3bbe38",
+   "components/KENTO/KT-0603R/*/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/KENTO/KT-0603R/KT-0603R.kicad_sym": "f5935cb4746785fb1c45fef3d73b617a9af130b4335a76a22fc40b21b7a46870",
+   "components/KENTO/KT-0603R/LED-SMD_L1.6-W0.8-R-RD.kicad_mod": "d91d61678348a488b6e4820ee6c3d7538ec1b5d47da13ebac4416a2c4b21fe1a",
+   "components/KENTO/KT-0603R/LED-SMD_L1.6-W0.8-R-RD.step?3d": "5ad38304b535c2987dbd24657c1a11b884984ff600d9f389deb0d4e634fee792",
+   "components/KENTO/KT-0603R/part.star": "18a6740fa29b3a19a08947af11566b8865dbde8a4dd72e458bf3c43b67f7b2d7",
+   "components/Omron/*.kicad_mod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/Omron/*/": "e8fd347ccfeb13c98f698bf875e70222ac5f86ef90a89cdb1633cac831a52d84",
+   "components/Omron/B3U-1000P/${KICAD10_3DMODEL_DIR}/Button_Switch_SMD.3dshapes/SW_SPST_B3U-1000P.step?3d": "5ad38304b535c2987dbd24657c1a11b884984ff600d9f389deb0d4e634fee792",
+   "components/Omron/B3U-1000P/*.kicad_mod": "2ddec6993d2815f7a9120208bb94d539e02d5259380e40d76857f4417b921cc8",
+   "components/Omron/B3U-1000P/*/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/Omron/B3U-1000P/B3U-1000P.kicad_sym": "e4a6061a4246fe8bfbf62c80091277926d421f59c5e654709e96ba9ec9ce96ea",
+   "components/Omron/B3U-1000P/SW_SPST_B3U-1000P.kicad_mod": "d24fc396b98fa262d6010f2ad81156242d03adfd5f80dfb1eff19093e59bc2ea",
+   "components/Omron/B3U-1000P/part.star": "42fd94d8505c9ca5977d03a2fad1be061b0c14d315b5aa96fef4597334afe943",
+   "components/Samsung/*.kicad_mod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/Samsung/*/": "d4bb077bd0a4a854eaaf717205446e2ae1ea7e94ce75f1217597ed410ffdb5b6",
+   "components/Samsung/CL05A105KA5NQNC/*.kicad_mod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/Samsung/CL05A105KA5NQNC/*/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/Samsung/CL05A105KA5NQNC/part.star": "09f32bb8bbe0306666f9b8a7ab7bfeadc7aa25e9f6aa331bca6180d961a91d62",
+   "components/Samsung/CL05B104KO5NNNC/*.kicad_mod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/Samsung/CL05B104KO5NNNC/*/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/Samsung/CL05B104KO5NNNC/part.star": "d2fbd3b94c27031fed37f0c3992b5dfeed44a8593bec25de584dcfc6bc084a53",
+   "components/Samsung/CL10A106KO8NQNC/*.kicad_mod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/Samsung/CL10A106KO8NQNC/*/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/Samsung/CL10A106KO8NQNC/part.star": "65896dadd2c6013084e6e7ce157b4480d1633df61e1752e7e9a60bf3fb7bee5c",
+   "components/Samsung/CL10A106KP8NNNC/*.kicad_mod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/Samsung/CL10A106KP8NNNC/*/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/Samsung/CL10A106KP8NNNC/part.star": "85a65807ca472b6fc7232ba2f6c69f6f870271cccf046fe286ecd4e5ec5259be",
+   "components/Samsung/CL21A226MAQNNNE/*.kicad_mod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/Samsung/CL21A226MAQNNNE/*/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/Samsung/CL21A226MAQNNNE/part.star": "5a9550556162d82a3d8de6393433c96973a73f268006a84573a642550edc01ef",
+   "components/TI/*.kicad_mod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/TI/*/": "725cbb9049cfb01922c67b011cd358d0eb1d6147ba58d1319fc78e2ea3936bdf",
+   "components/TI/TPS54202DDCR/*.kicad_mod": "19dfeb7b20d84a0ac63777b1f09999811be87d9d267a598738543453d6cbf9ba",
+   "components/TI/TPS54202DDCR/*/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/TI/TPS54202DDCR/SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.kicad_mod": "53165ecbe3d844dec0e2fd09ae52eeb1d1a558e1ab9923fd933977ae8c1ac85a",
+   "components/TI/TPS54202DDCR/SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.step?3d": "5ad38304b535c2987dbd24657c1a11b884984ff600d9f389deb0d4e634fee792",
+   "components/TI/TPS54202DDCR/TPS54202DDCR.kicad_sym": "13c59b3d4316f1ca64d8ab176eea4327323bc148e3f4b06e96d95f62337fef74",
+   "components/TI/TPS54202DDCR/part.star": "2b4a7ea07290c95f213ada43b24d26c4c37d6543db70153f02ce4c4130a54090",
+   "components/UMW/*.kicad_mod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/UMW/*/": "bbe3b69728c0581d106c5b8ae754ac1669843a49a529170a123fdc7bc5496b98",
+   "components/UMW/USBLC6-2SC6/*.kicad_mod": "19dfeb7b20d84a0ac63777b1f09999811be87d9d267a598738543453d6cbf9ba",
+   "components/UMW/USBLC6-2SC6/*/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/UMW/USBLC6-2SC6/SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.kicad_mod": "05a643f8fcd27e97b7c2709636a126e4283cf265fd1b0cde636f5356b324f6a8",
+   "components/UMW/USBLC6-2SC6/SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.step?3d": "5ad38304b535c2987dbd24657c1a11b884984ff600d9f389deb0d4e634fee792",
+   "components/UMW/USBLC6-2SC6/USBLC6-2SC6.kicad_sym": "4db26793c8fdf097ed54d8abcbe7cb9c17465693fce89c68ef8eed233b6dd406",
+   "components/UMW/USBLC6-2SC6/part.star": "0acdb07c63f17ecfd5c428eb96ad436f8c13cb14df49bb3d9a15b555ebf23117",
+   "components/UniOhm/*.kicad_mod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/UniOhm/*/": "d6890589df027e7e9c04c03250e8784cac898e39e13f7c71b8f0cefd62aee17e",
+   "components/UniOhm/0402WGF1001TCE/*.kicad_mod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/UniOhm/0402WGF1001TCE/*/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/UniOhm/0402WGF1001TCE/part.star": "bfe094bc189f5efa7cc2a23bc0326f60795775926aaa551e2ae40570cf223130",
+   "components/UniOhm/0402WGF1002TCE/*.kicad_mod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/UniOhm/0402WGF1002TCE/*/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/UniOhm/0402WGF1002TCE/part.star": "4d2d2dee6988dd088d68361c1c5944ae3443744cc13f531158e2bff7fa34f657",
+   "components/UniOhm/0402WGF1003TCE/*.kicad_mod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/UniOhm/0402WGF1003TCE/*/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/UniOhm/0402WGF1003TCE/part.star": "23b2be0996a07463014017d3a90d0f13217da0b9be27953daa7de3deee72e094",
+   "components/UniOhm/0402WGF1053TCE/*.kicad_mod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/UniOhm/0402WGF1053TCE/*/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/UniOhm/0402WGF1053TCE/part.star": "d14e0aaf1b086979abada220f4f4b392a1c1b619ae0d197b91eb63fe35aa802d",
+   "components/UniOhm/0402WGF1332TCE/*.kicad_mod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/UniOhm/0402WGF1332TCE/*/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/UniOhm/0402WGF1332TCE/part.star": "224bc3ffe1f6601c502b8b0fc94e13a4dc945c27243dceea47c7d6a2c8eec0eb",
+   "components/UniOhm/0402WGF5101TCE/*.kicad_mod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/UniOhm/0402WGF5101TCE/*/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/UniOhm/0402WGF5101TCE/part.star": "f123fe4c9289eff9df9a690d4cc653bd516e23a300333d02af3e2b9244629833",
+   "components/UniOhm/0402WGF5113TCE/*.kicad_mod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/UniOhm/0402WGF5113TCE/*/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/UniOhm/0402WGF5113TCE/part.star": "180559b1f267ce2f16810d3d73bcd916403c47ee37fa0feb7bc1fa900baad431",
+   "h2h_2026_11.star": "2681209dcd6ec648498f8429f71ecedf0df78af2f3bb624e1e45eb6b994bcade",
+   "project/buck.kicad_dru": "1c5980454e92fd42f0c3055fa6df35280fe675516539e020e06444195acc1291",
+   "project/buck.kicad_pro": "82f757025c85876b3be159ed4da033118a604b34130bdf95c21f57f4c3313418",
+   "project/buck.kicad_sch": "fecd9a40a736ef57b88e00fd2b59b794a5f93da56c9cf64a5c2d470cf99b8121"
+  },
+  "sha": "064063dc3cbf3f49c22db08e6383fc38fd150f5c0283f2a037cb59bd67834943",
+  "stage": "verify",
+  "tools": {
+   "kicad-cli": "10.99.0-6353-g0ef63a79e8"
+  }
+ },
+ "summary": {
+  "errors": 18,
+  "fail": 4,
+  "improvements": 0,
+  "not_checked": 6,
+  "notes": 19,
+  "pass": 6,
+  "regressions": 0,
+  "requirements": 10,
+  "warnings": 59
+ },
+ "timing_ms": {
+  "circuit": 2.755,
+  "fast": 16.158,
+  "load": 14.337,
+  "read": 2.493,
+  "total": 37.942,
+  "verdicts": 1.758
+ },
+ "unchecked": [
+  {
+   "blocker": "rail.partial",
+   "evidence": [],
+   "property": "clearance",
+   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
+   "req": "Rail(VIN)",
+   "stage": "verify"
+  },
+  {
+   "blocker": "rail.partial",
+   "evidence": [],
+   "property": "tolerance",
+   "reason": "judged at verify by ngspice (IR drop); check runs before placement",
+   "req": "Rail(VIN)",
+   "stage": "verify"
+  },
+  {
+   "blocker": "rail.partial",
+   "evidence": [],
+   "property": "clearance",
+   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
+   "req": "Rail(5V)",
+   "stage": "verify"
+  },
+  {
+   "blocker": "rail.partial",
+   "evidence": [],
+   "property": "tolerance",
+   "reason": "judged at verify by ngspice (IR drop); check runs before placement",
+   "req": "Rail(5V)",
+   "stage": "verify"
+  },
+  {
+   "blocker": null,
+   "evidence": [],
+   "property": "clearance",
+   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
+   "req": "Net(SW)",
+   "stage": "verify"
+  },
+  {
+   "blocker": null,
+   "evidence": [],
+   "property": "clearance",
+   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
+   "req": "Net(BOOT)",
+   "stage": "verify"
+  }
+ ],
+ "verdicts": [
+  {
+   "affects": [
+    {
+     "col": 9,
+     "file": "buck_reqs.star",
+     "line": 25
+    },
+    {
+     "col": 1,
+     "file": "buck.physics.star",
+     "line": 4
+    }
+   ],
+   "checker": null,
+   "evidence": [
+    {
+     "at": null,
+     "hi": null,
+     "items": [],
+     "keep": "at_least",
+     "limit": {
+      "unit": "mm",
+      "value": 0.127
+     },
+     "lo": null,
+     "measured": null,
+     "name": "largest clearance to another net, external copper"
+    }
+   ],
+   "property": "clearance",
+   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
+   "req": "Rail(VIN)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 9,
+     "file": "buck_reqs.star",
+     "line": 25
+    },
+    {
+     "col": 1,
+     "file": "buck.physics.star",
+     "line": 4
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "tolerance",
+   "reason": "judged at verify by ngspice (IR drop); check runs before placement",
+   "req": "Rail(VIN)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 9,
+     "file": "buck_reqs.star",
+     "line": 26
+    },
+    {
+     "col": 1,
+     "file": "buck.physics.star",
+     "line": 4
+    }
+   ],
+   "checker": null,
+   "evidence": [
+    {
+     "at": null,
+     "hi": null,
+     "items": [],
+     "keep": "at_least",
+     "limit": {
+      "unit": "mm",
+      "value": 0.127
+     },
+     "lo": null,
+     "measured": null,
+     "name": "largest clearance to another net, external copper"
+    }
+   ],
+   "property": "clearance",
+   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
+   "req": "Rail(5V)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 9,
+     "file": "buck_reqs.star",
+     "line": 26
+    },
+    {
+     "col": 1,
+     "file": "buck.physics.star",
+     "line": 4
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "tolerance",
+   "reason": "judged at verify by ngspice (IR drop); check runs before placement",
+   "req": "Rail(5V)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 9,
+     "file": "buck_reqs.star",
+     "line": 27
+    },
+    {
+     "col": 1,
+     "file": "buck.physics.star",
+     "line": 4
+    }
+   ],
+   "checker": null,
+   "evidence": [
+    {
+     "at": null,
+     "hi": null,
+     "items": [],
+     "keep": "at_least",
+     "limit": {
+      "unit": "mm",
+      "value": 0.127
+     },
+     "lo": null,
+     "measured": null,
+     "name": "largest clearance to another net, external copper"
+    }
+   ],
+   "property": "clearance",
+   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
+   "req": "Net(SW)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 9,
+     "file": "buck_reqs.star",
+     "line": 27
+    },
+    {
+     "col": 1,
+     "file": "buck.physics.star",
+     "line": 4
+    }
+   ],
+   "checker": "pcbc_geom::span: the farthest two pad centres, exact on integer nm",
+   "evidence": [
+    {
+     "at": null,
+     "hi": 5.646649360461477,
+     "items": [
+      "L1.1",
+      "C_BOOT.2"
+     ],
+     "keep": "at_most",
+     "limit": {
+      "unit": "mm",
+      "value": 6.0
+     },
+     "lo": 5.646649360461477,
+     "measured": {
+      "unit": "mm",
+      "value": 5.646649
+     },
+     "name": "the farthest two pad centres of SW: L1.1 and C_BOOT.2"
+    },
+    {
+     "at": null,
+     "hi": null,
+     "items": [],
+     "keep": null,
+     "limit": null,
+     "lo": null,
+     "measured": {
+      "unit": "mm",
+      "value": 7.930089
+     },
+     "name": "SW's copper extent (its farthest two points)"
+    },
+    {
+     "at": null,
+     "hi": null,
+     "items": [],
+     "keep": null,
+     "limit": null,
+     "lo": null,
+     "measured": {
+      "unit": "mm2",
+      "value": 11.283
+     },
+     "name": "SW's copper area on F.Cu (0.01 mm raster)"
+    },
+    {
+     "at": null,
+     "hi": null,
+     "items": [],
+     "keep": null,
+     "limit": null,
+     "lo": null,
+     "measured": {
+      "unit": "mm2",
+      "value": 0.0
+     },
+     "name": "SW's copper area on B.Cu (0.01 mm raster)"
+    }
+   ],
+   "property": "span",
+   "reason": "SW's pads L1.1 and C_BOOT.2 are 5.647 mm apart, centre to centre; SW's span is 6 mm",
+   "req": "Net(SW)",
+   "stage": "verify",
+   "status": "pass"
+  },
+  {
+   "affects": [
+    {
+     "col": 9,
+     "file": "buck_reqs.star",
+     "line": 35
+    },
+    {
+     "col": 1,
+     "file": "buck.physics.star",
+     "line": 4
+    }
+   ],
+   "checker": null,
+   "evidence": [
+    {
+     "at": null,
+     "hi": null,
+     "items": [],
+     "keep": "at_least",
+     "limit": {
+      "unit": "mm",
+      "value": 0.127
+     },
+     "lo": null,
+     "measured": null,
+     "name": "largest clearance to another net, external copper"
+    }
+   ],
+   "property": "clearance",
+   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
+   "req": "Net(BOOT)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 13,
+     "file": "buck_reqs.star",
+     "line": 47
+    },
+    {
+     "col": 5,
+     "file": "buck_reqs.star",
+     "line": 51
+    },
+    {
+     "col": 1,
+     "file": "buck.physics.star",
+     "line": 4
+    }
+   ],
+   "checker": "pcbc link inference on the contact graph (\u00a725.6)",
+   "evidence": [
+    {
+     "at": null,
+     "hi": null,
+     "items": [],
+     "keep": "at_least",
+     "limit": {
+      "unit": "count",
+      "value": 1.0
+     },
+     "lo": null,
+     "measured": {
+      "unit": "count",
+      "value": 1.0
+     },
+     "name": "links joined by their own copper"
+    }
+   ],
+   "property": "topology",
+   "reason": "every link joins its stations, and no order, tee or junction rule breaks",
+   "req": "Path(SW:U1.SW>L1.1)",
+   "stage": "verify",
+   "status": "pass"
+  },
+  {
+   "affects": [
+    {
+     "col": 13,
+     "file": "buck_reqs.star",
+     "line": 47
+    },
+    {
+     "col": 5,
+     "file": "buck_reqs.star",
+     "line": 51
+    },
+    {
+     "col": 1,
+     "file": "buck.physics.star",
+     "line": 4
+    }
+   ],
+   "checker": "exact item cores and the isolated narrow cut, on integer nm; 0.01 mm raster with a distance transform where it cannot decide; the minimum cut of the barrels, IPC-2221B's internal curve on each (Brooks and Adam 2021 ch. 9), and the minimum cut of the barrels on the 0.01 mm raster's pieces; widths by Max at 2 A, 10 \u00b0C; the plane on the saved fill",
+   "evidence": [
+    {
+     "at": null,
+     "hi": 0.5,
+     "items": [
+      "4b45e822-76ff-4cf4-8b32-7f3ae30630c4 leg 1"
+     ],
+     "keep": "at_least",
+     "limit": {
+      "unit": "mm",
+      "value": 0.781437
+     },
+     "lo": 0.5,
+     "measured": {
+      "unit": "mm",
+      "value": 0.5
+     },
+     "name": "hop U1.2->L1.1: the narrowest track of the widest route (exact)"
+    },
+    {
+     "at": null,
+     "hi": null,
+     "items": [],
+     "keep": "at_least",
+     "limit": {
+      "unit": "mm",
+      "value": 0.781437
+     },
+     "lo": null,
+     "measured": null,
+     "name": "hop U1.2->L1.1: the width its current needs on F.Cu, a plane 1.53 mm under it: IPC-2221B 0.781437 mm, IPC-2152 0.646163 mm; IPC-2221B governs"
+    }
+   ],
+   "property": "current",
+   "reason": "U1.2->L1.1 fail: 0.5 mm narrowest against 0.781437 mm",
+   "req": "Path(SW:U1.SW>L1.1)",
+   "stage": "verify",
+   "status": "fail"
+  },
+  {
+   "affects": [
+    {
+     "col": 13,
+     "file": "buck_reqs.star",
+     "line": 47
+    },
+    {
+     "col": 5,
+     "file": "buck_reqs.star",
+     "line": 52
+    },
+    {
+     "col": 1,
+     "file": "buck.physics.star",
+     "line": 4
+    }
+   ],
+   "checker": "pcbc link inference on the contact graph (\u00a725.6)",
+   "evidence": [
+    {
+     "at": null,
+     "hi": null,
+     "items": [],
+     "keep": "at_least",
+     "limit": {
+      "unit": "count",
+      "value": 2.0
+     },
+     "lo": null,
+     "measured": {
+      "unit": "count",
+      "value": 2.0
+     },
+     "name": "links joined by their own copper"
+    }
+   ],
+   "property": "topology",
+   "reason": "8f93f3f0-4144-4749-9cf1-965b748b1f9d leg 1 (C_OUT1.1->J_OUT.1) meets C_OUT2.1 (copper of no link) outside C_OUT1.1, J_OUT.1: one current per link, and a Kelvin sense path carries none (direction \u00a75b)",
+   "req": "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+   "stage": "verify",
+   "status": "fail"
+  },
+  {
+   "affects": [
+    {
+     "col": 13,
+     "file": "buck_reqs.star",
+     "line": 47
+    },
+    {
+     "col": 5,
+     "file": "buck_reqs.star",
+     "line": 52
+    },
+    {
+     "col": 1,
+     "file": "buck.physics.star",
+     "line": 4
+    }
+   ],
+   "checker": "exact item cores and the isolated narrow cut, on integer nm; 0.01 mm raster with a distance transform where it cannot decide; the minimum cut of the barrels, IPC-2221B's internal curve on each (Brooks and Adam 2021 ch. 9), and the minimum cut of the barrels on the 0.01 mm raster's pieces; widths by Max at 2 A, 10 \u00b0C; the plane on the saved fill",
+   "evidence": [
+    {
+     "at": null,
+     "hi": 1.0,
+     "items": [
+      "22d8b564-c94e-4924-8c13-85e73c407c90~1 leg 1"
+     ],
+     "keep": "at_least",
+     "limit": {
+      "unit": "mm",
+      "value": 0.781437
+     },
+     "lo": 1.0,
+     "measured": {
+      "unit": "mm",
+      "value": 1.0
+     },
+     "name": "hop L1.2->C_OUT1.1: the narrowest track of the widest route (exact)"
+    },
+    {
+     "at": null,
+     "hi": null,
+     "items": [],
+     "keep": "at_least",
+     "limit": {
+      "unit": "mm",
+      "value": 0.781437
+     },
+     "lo": null,
+     "measured": null,
+     "name": "hop L1.2->C_OUT1.1: the width its current needs on F.Cu, a plane 1.53 mm under it: IPC-2221B 0.781437 mm, IPC-2152 0.646163 mm; IPC-2221B governs"
+    },
+    {
+     "at": null,
+     "hi": 1.0,
+     "items": [
+      "9efc9aaf-4336-4c35-8f35-c0de2591d81d leg 1"
+     ],
+     "keep": "at_least",
+     "limit": {
+      "unit": "mm",
+      "value": 0.781437
+     },
+     "lo": 1.0,
+     "measured": {
+      "unit": "mm",
+      "value": 1.0
+     },
+     "name": "hop C_OUT1.1->J_OUT.1: the narrowest track of the widest route (exact)"
+    },
+    {
+     "at": null,
+     "hi": null,
+     "items": [],
+     "keep": "at_least",
+     "limit": {
+      "unit": "mm",
+      "value": 0.781437
+     },
+     "lo": null,
+     "measured": null,
+     "name": "hop C_OUT1.1->J_OUT.1: the width its current needs on F.Cu, a plane 1.53 mm under it: IPC-2221B 0.781437 mm, IPC-2152 0.646163 mm; IPC-2221B governs"
+    }
+   ],
+   "property": "current",
+   "reason": "L1.2->C_OUT1.1 pass: 1 mm narrowest against 0.781437 mm; C_OUT1.1->J_OUT.1 pass: 1 mm narrowest against 0.781437 mm",
+   "req": "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+   "stage": "verify",
+   "status": "pass"
+  },
+  {
+   "affects": [
+    {
+     "col": 5,
+     "file": "buck_reqs.star",
+     "line": 53
+    },
+    {
+     "col": 1,
+     "file": "buck.physics.star",
+     "line": 4
+    }
+   ],
+   "checker": "pcbc link inference on the contact graph (\u00a725.6)",
+   "evidence": [
+    {
+     "at": null,
+     "hi": null,
+     "items": [],
+     "keep": "at_least",
+     "limit": {
+      "unit": "count",
+      "value": 1.0
+     },
+     "lo": null,
+     "measured": {
+      "unit": "count",
+      "value": 1.0
+     },
+     "name": "links joined by their own copper"
+    }
+   ],
+   "property": "topology",
+   "reason": "every link joins its stations, and no order, tee or junction rule breaks",
+   "req": "Path(5V:C_OUT1.1>R_FB_TOP.1)",
+   "stage": "verify",
+   "status": "pass"
+  },
+  {
+   "affects": [
+    {
+     "col": 13,
+     "file": "buck_reqs.star",
+     "line": 47
+    },
+    {
+     "col": 5,
+     "file": "buck_reqs.star",
+     "line": 54
+    },
+    {
+     "col": 1,
+     "file": "buck.physics.star",
+     "line": 4
+    }
+   ],
+   "checker": "pcbc link inference on the contact graph (\u00a725.6)",
+   "evidence": [
+    {
+     "at": null,
+     "hi": null,
+     "items": [],
+     "keep": "at_least",
+     "limit": {
+      "unit": "count",
+      "value": 3.0
+     },
+     "lo": null,
+     "measured": {
+      "unit": "count",
+      "value": 3.0
+     },
+     "name": "links joined by their own copper"
+    }
+   ],
+   "property": "topology",
+   "reason": "2177950c-d418-4496-a7af-f39008963690 leg 5 (J_IN.1->C_IN2.1) meets 3ebf4486-c486-4fa7-bee2-a580fd00f05f leg 1 (copper of no link) outside J_IN.1, C_IN2.1: one current per link, and a Kelvin sense path carries none (direction \u00a75b)",
+   "req": "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+   "stage": "verify",
+   "status": "fail"
+  },
+  {
+   "affects": [
+    {
+     "col": 13,
+     "file": "buck_reqs.star",
+     "line": 47
+    },
+    {
+     "col": 5,
+     "file": "buck_reqs.star",
+     "line": 54
+    },
+    {
+     "col": 1,
+     "file": "buck.physics.star",
+     "line": 4
+    }
+   ],
+   "checker": "exact item cores and the isolated narrow cut, on integer nm; 0.01 mm raster with a distance transform where it cannot decide; the minimum cut of the barrels, IPC-2221B's internal curve on each (Brooks and Adam 2021 ch. 9), and the minimum cut of the barrels on the 0.01 mm raster's pieces; widths by Max at 1.36 A, 10 \u00b0C; the plane on the saved fill",
+   "evidence": [
+    {
+     "at": null,
+     "hi": 1.0,
+     "items": [
+      "4a6bbeac-05bc-467e-8b5b-628fd393f288 leg 4"
+     ],
+     "keep": "at_least",
+     "limit": {
+      "unit": "mm",
+      "value": 0.459063
+     },
+     "lo": 1.0,
+     "measured": {
+      "unit": "mm",
+      "value": 1.0
+     },
+     "name": "hop J_IN.1->C_IN2.1: the narrowest track of the widest route (exact)"
+    },
+    {
+     "at": null,
+     "hi": null,
+     "items": [],
+     "keep": "at_least",
+     "limit": {
+      "unit": "mm",
+      "value": 0.459063
+     },
+     "lo": null,
+     "measured": null,
+     "name": "hop J_IN.1->C_IN2.1: the width its current needs on F.Cu, a plane 1.53 mm under it: IPC-2221B 0.459063 mm, IPC-2152 0.320694 mm; IPC-2221B governs"
+    },
+    {
+     "at": null,
+     "hi": 1.0,
+     "items": [
+      "e931dfcd-6145-41b3-95bf-e5e745b90c06 leg 1"
+     ],
+     "keep": "at_least",
+     "limit": {
+      "unit": "mm",
+      "value": 0.459063
+     },
+     "lo": 1.0,
+     "measured": {
+      "unit": "mm",
+      "value": 1.0
+     },
+     "name": "hop C_IN2.1->C_IN1.1: the narrowest track of the widest route (exact)"
+    },
+    {
+     "at": null,
+     "hi": null,
+     "items": [],
+     "keep": "at_least",
+     "limit": {
+      "unit": "mm",
+      "value": 0.459063
+     },
+     "lo": null,
+     "measured": null,
+     "name": "hop C_IN2.1->C_IN1.1: the width its current needs on F.Cu, a plane 1.53 mm under it: IPC-2221B 0.459063 mm, IPC-2152 0.320694 mm; IPC-2221B governs"
+    },
+    {
+     "at": null,
+     "hi": 0.5,
+     "items": [
+      "69e54203-1b0f-43e7-8f39-e354887ceb80 leg 1"
+     ],
+     "keep": "at_least",
+     "limit": {
+      "unit": "mm",
+      "value": 0.459063
+     },
+     "lo": 0.5,
+     "measured": {
+      "unit": "mm",
+      "value": 0.5
+     },
+     "name": "hop C_IN1.1->U1.3: the narrowest track of the widest route (exact)"
+    },
+    {
+     "at": null,
+     "hi": null,
+     "items": [],
+     "keep": "at_least",
+     "limit": {
+      "unit": "mm",
+      "value": 0.459063
+     },
+     "lo": null,
+     "measured": null,
+     "name": "hop C_IN1.1->U1.3: the width its current needs on F.Cu, a plane 1.53 mm under it: IPC-2221B 0.459063 mm, IPC-2152 0.320694 mm; IPC-2221B governs"
+    }
+   ],
+   "property": "current",
+   "reason": "J_IN.1->C_IN2.1 pass: 1 mm narrowest against 0.459063 mm; C_IN2.1->C_IN1.1 pass: 1 mm narrowest against 0.459063 mm; C_IN1.1->U1.3 pass: 0.5 mm narrowest against 0.459063 mm",
+   "req": "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+   "stage": "verify",
+   "status": "pass"
+  },
+  {
+   "affects": [
+    {
+     "col": 9,
+     "file": "buck_reqs.star",
+     "line": 59
+    },
+    {
+     "col": 1,
+     "file": "buck.physics.star",
+     "line": 4
+    }
+   ],
+   "checker": "pcbc_physics::loop_measure (Hoer and Love 1965; Ruehli 1972; Grover 1946; Campbell 1915; Paul 2010), an upper bound: [L/1.19, L], on the saved fill",
+   "evidence": [
+    {
+     "at": null,
+     "hi": 2.134262006203015,
+     "items": [],
+     "keep": "at_most",
+     "limit": {
+      "unit": "nH",
+      "value": 2.37
+     },
+     "lo": 1.7934974842042144,
+     "measured": {
+      "unit": "nH",
+      "value": 2.134262
+     },
+     "name": "the loop's inductance (GND plane on B.Cu, 1.5475 mm under F.Cu's centre)"
+    },
+    {
+     "at": null,
+     "hi": null,
+     "items": [],
+     "keep": null,
+     "limit": null,
+     "lo": null,
+     "measured": {
+      "unit": "mm2",
+      "value": 3.04
+     },
+     "name": "the loop's area, its routed chain projected onto the board"
+    },
+    {
+     "at": null,
+     "hi": null,
+     "items": [],
+     "keep": null,
+     "limit": null,
+     "lo": null,
+     "measured": {
+      "unit": "mm",
+      "value": 7.0
+     },
+     "name": "the loop's copper: 4 conductors, 0 via(s)"
+    },
+    {
+     "at": null,
+     "hi": null,
+     "items": [],
+     "keep": null,
+     "limit": null,
+     "lo": null,
+     "measured": {
+      "unit": "nH",
+      "value": 0.623376
+     },
+     "name": "net VIN: its share of the loop"
+    },
+    {
+     "at": null,
+     "hi": null,
+     "items": [],
+     "keep": null,
+     "limit": null,
+     "lo": null,
+     "measured": {
+      "unit": "nH",
+      "value": 0.488544
+     },
+     "name": "part U1: its share of the loop"
+    },
+    {
+     "at": null,
+     "hi": null,
+     "items": [],
+     "keep": null,
+     "limit": null,
+     "lo": null,
+     "measured": {
+      "unit": "nH",
+      "value": 0.623376
+     },
+     "name": "net GND: its share of the loop"
+    },
+    {
+     "at": null,
+     "hi": null,
+     "items": [],
+     "keep": null,
+     "limit": null,
+     "lo": null,
+     "measured": {
+      "unit": "nH",
+      "value": 0.398966
+     },
+     "name": "part C_IN1: its share of the loop"
+    },
+    {
+     "at": null,
+     "hi": null,
+     "items": [],
+     "keep": "at_most",
+     "limit": {
+      "unit": "ratio",
+      "value": 0.05
+     },
+     "lo": null,
+     "measured": {
+      "unit": "ratio",
+      "value": 0.0
+     },
+     "name": "the share of the return over no plane copper"
+    }
+   ],
+   "property": "inductance",
+   "reason": "at most 2.134 nH (at least 1.793) against 2.37 nH; area 3.040 mm\u00b2",
+   "req": "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
+   "stage": "verify",
+   "status": "pass"
+  },
+  {
+   "affects": [
+    {
+     "col": 9,
+     "file": "buck_reqs.star",
+     "line": 64
+    },
+    {
+     "col": 1,
+     "file": "buck.physics.star",
+     "line": 4
+    }
+   ],
+   "checker": "pcbc_geom::clip: centre lines, vias and fills inside the region, exact on integer nm; fills on the saved fill",
+   "evidence": [
+    {
+     "at": null,
+     "hi": 1.814,
+     "items": [],
+     "keep": "at_most",
+     "limit": {
+      "unit": "mm",
+      "value": 0.0
+     },
+     "lo": 1.814,
+     "measured": {
+      "unit": "mm",
+      "value": 1.814
+     },
+     "name": "SW's track centre line under U1 on F.Cu"
+    },
+    {
+     "at": null,
+     "hi": 0.0,
+     "items": [],
+     "keep": "at_most",
+     "limit": {
+      "unit": "mm",
+      "value": 0.0
+     },
+     "lo": 0.0,
+     "measured": {
+      "unit": "mm",
+      "value": 0.0
+     },
+     "name": "the route C_IN1.1>U1.VIN>U1.GND>C_IN1.2's centre line under U1"
+    }
+   ],
+   "property": "under",
+   "reason": "under U1: SW 1.814 mm on F.Cu",
+   "req": "Under(U1)",
+   "stage": "verify",
+   "status": "fail"
+  }
+ ]
+}

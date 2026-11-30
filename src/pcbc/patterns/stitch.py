@@ -203,6 +203,14 @@ class StitchSpec:
     would hold two readings of one geometry. `_run_guard` asks it for its stretches; nothing else
     recomputes an offset."""
 
+    held: tuple = ()
+    """Carrier `thermal`: the sites whose barrel the AI's locks already put down (`_held_sites`); the walk counts each
+    as placed and lays nothing there. `()` for the rest."""
+
+    omitted: tuple = ()
+    """Carrier `thermal`: the sites an `Omit("thermal", owner, at=)` names; the walk counts each as placed and lays
+    nothing there, so the array's other vias are where they are without the Omit."""
+
 
 @dataclass(frozen=True)
 class Coverage:
@@ -1071,20 +1079,25 @@ def _thermal_specs(ctx: PatternCtx) -> tuple[StitchSpec, ...]:
     for budget in cs.thermals:
         prims = _land(ctx.scene, budget.ids)
         pitch, why = thermal_pitch(ctx.scene, budget.net, budget.via)
-        boxes = tuple(it.box() for it in prims)
+        boxes = _land_boxes(prims)
         sites = sites_lattice(ctx, boxes, pitch, budget.via[0]) if boxes else ()
+        # The lattice is laid out over each primitive's box; a site whose ring leaves the primitive's own copper (a
+        # chamfered corner) is not via-in-pad, and `route_verify.thermal_arrays` would count it outside the land.
+        sites = tuple(at for at in sites if any(_ring_inside(it.copper, at, budget.via[0] / 2.0) for it in prims))
         # Barrels of this net already inside the land — a `layout.core.py` array locked verbatim from
         # a previous build's `layout.gen.py` — are the array, or the start of it: they count toward
         # `need` and their sites are spent. Measured before this (third review D2): every copper line
         # of c3_usb locked verbatim gave a second nine-via array on top of the first, 68 drills for 59.
         have = _vias_in_land(ctx.scene, budget.net, boxes, budget.via[0])
-        sites = tuple(at for at in sites if all(math.hypot(at[0] - v[0], at[1] - v[1]) >= budget.via[0] for v in have))
+        held, omitted, loose = _held_sites(ctx, budget, sites, have)
+        sites = tuple(at for at in sites if at in held or at in omitted or all(math.hypot(at[0] - v[0], at[1] - v[1]) >= budget.via[0] for v in have))
         blocks = _land_blocks(prims)
         # One barrel in every pad of the land is the floor, whatever the budget asks: a pad with none
         # moves no heat through the board (the third refutation round: at 0.35 W the nine-block land
-        # asked for 9 and got 9 in 6 blocks, three bare).
-        bare = sum(1 for blk in blocks if not any(_in_boxes(v, blk, budget.via[0]) for v in have))
-        need = len(sites) if budget.fill else max(0, budget.need - len(have), bare)
+        # asked for 9 and got 9 in 6 blocks, three bare). A held or omitted site is a slot of the walk, not a barrel
+        # already down (`_held_sites`), so only the loose barrels count here.
+        bare = sum(1 for blk in blocks if not any(_in_boxes(v, blk, budget.via[0]) for v in loose))
+        need = len(sites) if budget.fill else max(0, budget.need - len(loose), bare)
         layer = _land_layer(ctx.scene, prims)
         out.append(
             StitchSpec(
@@ -1106,9 +1119,88 @@ def _thermal_specs(ctx: PatternCtx) -> tuple[StitchSpec, ...]:
                 width=0.0,  # an array via carries no link; see `_pieces`
                 budget=budget,
                 blocks=blocks,
+                held=tuple(sorted(held)),
+                omitted=tuple(sorted(omitted)),
             )
         )
     return tuple(out)
+
+
+def _ring_inside(shape, at: Pt, r: float) -> bool:
+    """Is a ring of radius `r` at `at` wholly inside `shape` (`route_geom.Shape`: a convex hull grown by its `r`)? Exact
+    for a convex hull, so it is never more generous than `route_verify.thermal_arrays`' sampled ring."""
+    pts = shape.pts
+    if len(pts) == 1:
+        return math.dist(at, pts[0]) <= shape.r - r + 1e-9
+    if len(pts) == 2:
+        (ax, ay), (bx, by) = pts
+        L2 = (bx - ax) ** 2 + (by - ay) ** 2
+        t = 0.0 if L2 == 0 else max(0.0, min(1.0, ((at[0] - ax) * (bx - ax) + (at[1] - ay) * (by - ay)) / L2))
+        return math.dist(at, (ax + t * (bx - ax), ay + t * (by - ay))) <= shape.r - r + 1e-9
+    m = r - shape.r
+    area = sum(pts[i][0] * pts[(i + 1) % len(pts)][1] - pts[(i + 1) % len(pts)][0] * pts[i][1] for i in range(len(pts)))
+    sign = 1.0 if area > 0 else -1.0
+    for i in range(len(pts)):
+        (ax, ay), (bx, by) = pts[i], pts[(i + 1) % len(pts)]
+        L = math.hypot(bx - ax, by - ay)
+        if L == 0:
+            continue
+        inward = sign * ((bx - ax) * (at[1] - ay) - (by - ay) * (at[0] - ax)) / L
+        if inward < m - 1e-9:
+            return False
+    return True
+
+
+def _land_boxes(prims: tuple[Item, ...]) -> tuple:
+    """The boxes of a land's primitives the lattice walks: every primitive but one wholly inside another primitive of
+    the same pad, which adds no copper to be in. A custom pad's anchor is such a one: EasyEDA's ESP32-C3-MINI-1
+    (C2838502) draws pad 49's chamfered corner block as a 0.005 mm anchor circle under a 1.55 mm polygon, and the
+    anchor's own one-site grid put a barrel at the block's centre 0.495 mm from the polygon's 2 x 2 (0.295 mm hole to
+    hole against 0.5): the router's self-check stopped c3_usb, node and the thermal fixture as a pcbc bug."""
+    boxes = [(it.owner, it.block, it.box()) for it in prims]
+    out = []
+    for k, (owner, block, b) in enumerate(boxes):
+        inside = any(
+            j != k and o == owner and blk == block and c[0] <= b[0] and c[1] <= b[1] and b[2] <= c[2] and b[3] <= c[3] and (c != b or j < k)
+            for j, (o, blk, c) in enumerate(boxes)
+        )
+        if not inside:
+            out.append(b)
+    return tuple(out)
+
+
+def _held_sites(ctx: PatternCtx, budget, sites, have) -> tuple[set, set, list]:
+    """A thermal array's sites that the AI's locks decide, and the barrels left over: (held, omitted, loose).
+
+    `held`: a site whose barrel is already down, a core via of the net on it (within a via's diameter, the nearest
+    site to each via), or a core via elsewhere in the land that stands in for a site an `Omit(..., at=)` names.
+    `omitted`: a site an `Omit("thermal", owner, at=)` names, with no via standing in for it. Both are slots of the
+    walk in `run`: counted as a barrel the walk placed, so every other site is decided as it is with no lock at all,
+    and no copper is laid there. `loose`: a core via in the land that is neither; it counts toward the array as before
+    (third review D2: a locked verbatim array is not laid twice).
+
+    ai-tools trial 4 (node, `thermal:U1.49`): a via locked beside the array's (9.8499,7.4249) site made the walk take
+    that pad's next site and drop the array's last, so the via the AI moved re-arranged two others."""
+    from ..language import OMIT_AT_MM
+
+    dia = budget.via[0]
+    held: set = set()
+    used: set = set()
+    for v in have:
+        near = sorted((math.hypot(at[0] - v[0], at[1] - v[1]), at) for at in sites if at not in held and math.hypot(at[0] - v[0], at[1] - v[1]) < dia)
+        if near:
+            held.add(near[0][1])
+            used.add(v)
+    named = [o.at for o in getattr(ctx.design, "omits", ()) or () if o.pattern == "thermal" and o.owner == budget.pad and getattr(o, "at", None) is not None]
+    omitted = {at for at in sites if at not in held and any(math.hypot(at[0] - a[0], at[1] - a[1]) <= OMIT_AT_MM for a in named)}
+    for v in sorted(v for v in have if v not in used):
+        if not omitted:
+            break
+        at = min(omitted)
+        omitted.discard(at)
+        held.add(at)
+        used.add(v)
+    return held, omitted, [v for v in have if v not in used]
 
 
 def _land_blocks(prims: tuple[Item, ...]) -> tuple:
@@ -1642,12 +1734,22 @@ def run(ctx: PatternCtx, spec: StitchSpec) -> PatternResult:
                     break
         yield from (at for at in spec.sites if at not in done)
 
+    # A held site the walk has not reached yet is a barrel already down: the walk stops a slot early for each, so the
+    # lock stands in for the site the walk would have taken last (third review D2's count, `_held_sites`).
+    held_left = set(spec.held)
     for at in walk():
-        if len(placed) == spec.need:
+        if len(placed) + len(held_left) >= spec.need:
             break
         blk = per_block.setdefault(_block_of(spec, at), [0, 0, None]) if thermal else None
         if blk is not None:
             blk[1] += 1
+        if thermal and (at in spec.held or at in spec.omitted):
+            # A slot the AI's locks decide (`_held_sites`): counted as placed, nothing laid, so the walk takes every
+            # other site as it does with no lock at all.
+            placed.append(at)
+            held_left.discard(at)
+            blk[0] += 1
+            continue
         cand = _pieces(ctx, spec, at)
         if linked and cand[1].mm < MICRO_MM:
             continue  # a link KiCad's own `track_segment_length` rule would count; the ring is wider
@@ -1690,7 +1792,9 @@ def run(ctx: PatternCtx, spec: StitchSpec) -> PatternResult:
         pieces.extend(cand)
         if blk is not None:
             blk[0] += 1
-    got = len(placed)
+    for at in held_left:
+        per_block.setdefault(_block_of(spec, at), [0, 0, None])[0] += 1
+    got = len(placed) + len(held_left)
     bare_notes = _bare_notes(ctx, spec, per_block) if thermal and len(spec.blocks) > 1 else ()
     if got == spec.need and not bare_notes:
         return PatternResult(

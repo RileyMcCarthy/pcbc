@@ -575,8 +575,9 @@ def test_copper_fields_are_a_paths_and_size_its_links(tmp_path: Path):
     cs = _cs(_buck(tmp_path, [('Loop("C_IN1.1"', 'Path("FB", "R_FB_TOP.2", "U1.FB", z_se_ohm=50, layers=("F.Cu",), length_mm=12, vias_max=1)\nLoop("C_IN1.1"')]))
     assert cs.refusals == (), cs.refusals
     (lk,) = cs.links_of("FB")
-    # C.5 on two layers: the CPWG pour gap is max(0.3, 2 x FB's 0.2 mm analog clearance) = 0.4.
-    assert lk.width_on("F.Cu") == 1.7779 and lk.via.count_max == 1 and dict(lk.reference) == {"F.Cu": "B.Cu pour"}
+    # C.5 on two layers: the CPWG pour gap is max(0.3, 2 x FB's 0.2 mm analog clearance) = 0.4; 1.6576 with the 35 um
+    # copper (Gupta's widening, docs/impedance.md), 1.7779 at t = 0.
+    assert lk.width_on("F.Cu") == 1.6576 and lk.via.count_max == 1 and dict(lk.reference) == {"F.Cu": "B.Cu pour"}
     (p,) = cs.by_net("FB").paths
     assert p.length_mm == 12
     fb = cs.by_net("FB")
@@ -600,7 +601,7 @@ def test_e22_a_via_on_a_link_whose_path_allows_none(monkeypatch, tmp_path: Path)
 
     job = compile_design(load_board(_buck(tmp_path)))
     item = {"key": ["via", [20.0, 10.0], ["F.Cu", "B.Cu"]], "uuid": "u", "reason": "route", "net": "5V", "owner": "C_OUT1.1~R_FB_TOP.1", "w": 0.5, "drill": 0.3}
-    monkeypatch.setattr("pcbc.layout_job.roles_doc", lambda text, refusals=(): Sidecar(items=[item], refusals=[]))
+    monkeypatch.setattr("pcbc.route_verify.gate_roles", lambda text, cs: Sidecar(items=[item], refusals=[]))
     assert vias_on_no_via_nets(job, "") == ["5V: link C_OUT1.1~R_FB_TOP.1 has 1 via(s), and Path line 50 is kind feedback, whose default is no vias"]
 
 
@@ -613,7 +614,7 @@ def test_a_paths_routed_length_is_measured_against_its_length_mm(monkeypatch, tm
 
     cs = compile_design(load_board(_buck(tmp_path))).constraints
     seg = lambda a, b: {"key": ["seg", "F.Cu", list(a), list(b), 0.2], "uuid": "s", "reason": "route", "net": "5V", "owner": "C_OUT1.1~R_FB_TOP.1", "w": 0.2, "drill": 0.0}  # noqa: E731
-    monkeypatch.setattr("pcbc.layout_job.roles_doc", lambda text, refusals=(): Sidecar(items=[seg((0, 0), (10, 0)), seg((10, 0), (10, 6))], refusals=[]))
+    monkeypatch.setattr("pcbc.route_verify.gate_roles", lambda text, cs: Sidecar(items=[seg((0, 0), (10, 0)), seg((10, 0), (10, 6))], refusals=[]))
     rows = path_lengths("", cs)
     assert [(r["net"], r["line"], r["routed_mm"], r["budget_mm"]) for r in rows] == [("5V", 50, 16.0, 15.0)]
     assert path_length_lines(rows) == [
@@ -1090,7 +1091,7 @@ def test_a_bare_pair_is_its_own_line_and_owns_its_via_fields(tmp_path: Path):
         ),
         (
             "amps=0.01",
-            "amps= on half of the pair USB_DN/USB_DP: each member is 0.2288 mm wide, the width its pair's 90 ohm on Pair line 62 sets, "
+            "amps= on half of the pair USB_DN/USB_DP: each member is 0.2303 mm wide, the width its pair's 90 ohm on Pair line 62 sets, "
             "and version 1 does not size or check a current on a coupled pair",
         ),
     ],
@@ -1271,7 +1272,7 @@ SchPlace("R4", left=100, top=60)"""
 
 F2C = """from pcbc import *
 X = Power("X"); GND = Ground("GND")
-ESD = load("components/ST/USBLC6-2SC6")
+ESD = load("components/UMW/USBLC6-2SC6")
 ESD("U3", GND=GND, VBUS="VB", **{"I/O1": X, "I/O2": "IO2"})
 Resistor("R0", "0R", package="1206", mpn="X", lcsc="C1", p1="VIN", p2=X)
 Resistor("R1", "1.6", package="1206", mpn="X", lcsc="C1", p1=X, p2=GND)
@@ -1314,7 +1315,7 @@ def _with_parts(tmp_path: Path, name: str, text: str, parts: list[tuple[str, str
     """`text` as `<name>.py` beside copies of the example part folders it loads (`(example, "Vendor/PART")`)."""
     work = tmp_path / name
     for ex, part in parts:
-        shutil.copytree(EXAMPLES / ex / "components" / part, work / "components" / part)
+        shutil.copytree(EXAMPLES / ex / "components" / part, work / "components" / part, dirs_exist_ok=True)
     board = work / f"{name}.py"
     write_split(board, text)
     return board
@@ -1385,7 +1386,7 @@ def test_the_balance_rule_reads_a_station_by_its_pads_not_its_spelling(tmp_path:
     line 11 leaves `U3.1` with 1 A. The balance rule keyed stations by their written pad tuples, so ("U3.1",) and
     ("U3.1", "U3.6") were two stations and 1 A ran in Path line 10's 0.25 mm link. Writing `U3.I/O1` both times was
     already refused; both spellings now are."""
-    (refusal,) = _cs(_with_parts(tmp_path, "f2c", F2C, [("c3_usb", "ST")])).refusals
+    (refusal,) = _cs(_with_parts(tmp_path, "f2c", F2C, [("c3_usb", "UMW")])).refusals
     assert refusal.startswith(
         "X: Path line 11 leaves U3.I/O1 (also written U3.1, which shares its pads) with 1 A, and Path line 10 brings 0.1 A to it, "
         "the only Path that enters U3.I/O1; currents at a station must balance"

@@ -1,0 +1,1670 @@
+{
+    "$schema": "https://schemas.kicad.org/drc.v1.json",
+    "coordinate_units": "mm",
+    "date": "2026-11-20T09:13:17",
+    "ignored_checks": [
+        {
+            "description": "Track endpoint not centered on via",
+            "key": "track_not_centered_on_via"
+        },
+        {
+            "description": "Tuning profile track geometries",
+            "key": "tuning_profile_track_geometries"
+        },
+        {
+            "description": "Footprint doesn't match symbol's footprint filters",
+            "key": "footprint_filters_mismatch"
+        },
+        {
+            "description": "Net chain stub length out of range",
+            "key": "net_chain_stub_length"
+        },
+        {
+            "description": "Net chain routed without continuous copper on the required reference layer",
+            "key": "net_chain_return_path"
+        },
+        {
+            "description": "Net chain nets do not have consistent tuning profile assignment",
+            "key": "net_chain_tuning_profiles"
+        },
+        {
+            "description": "Footprint not found in libraries",
+            "key": "lib_footprint_issues"
+        },
+        {
+            "description": "Footprint doesn't match copy in library",
+            "key": "lib_footprint_mismatch"
+        },
+        {
+            "description": "Missing tuning profile",
+            "key": "missing_tuning_profile"
+        }
+    ],
+    "included_severities": [
+        "error",
+        "warning",
+        "exclusion"
+    ],
+    "kicad_version": "10.99.0",
+    "schematic_parity": [],
+    "source": "c3_usb.kicad_pcb",
+    "unconnected_items": [],
+    "violations": [
+        {
+            "description": "Clearance violation (rule 'pcbc pins of one part on GND and VBUS: clearance>=0.13mm [IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V]' clearance 0.1300 mm; actual 0.1002 mm)",
+            "items": [
+                {
+                    "description": "Pad A4B9 [VBUS] of J1 on F.Cu",
+                    "pos": {
+                        "x": 111.6,
+                        "y": 79.63
+                    },
+                    "uuid": "697864ff-656a-496a-9c13-8c4e281c2e45"
+                },
+                {
+                    "description": "Pad A1B12 [GND] of J1 on F.Cu",
+                    "pos": {
+                        "x": 110.8,
+                        "y": 79.63
+                    },
+                    "uuid": "b1cb7539-1bcc-4f5f-a71b-6f9f44755723"
+                }
+            ],
+            "severity": "error",
+            "type": "clearance"
+        },
+        {
+            "description": "Clearance violation (rule 'pcbc pins of one part on GND and VBUS: clearance>=0.13mm [IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V]' clearance 0.1300 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Pad B1A12 [GND] of J1 on F.Cu",
+                    "pos": {
+                        "x": 117.2,
+                        "y": 79.63
+                    },
+                    "uuid": "5a307fa0-2d32-4494-957c-8bf589e7700f"
+                },
+                {
+                    "description": "Pad B4A9 [VBUS] of J1 on F.Cu",
+                    "pos": {
+                        "x": 116.4,
+                        "y": 79.63
+                    },
+                    "uuid": "ab279e8a-e545-4335-b42c-4ded6aec7210"
+                }
+            ],
+            "severity": "error",
+            "type": "clearance"
+        },
+        {
+            "description": "Silkscreen clipped by board edge (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.0000 mm)",
+            "items": [
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 100.0,
+                        "y": 50.0
+                    },
+                    "uuid": "ef1b15f1-62e5-4dd0-8635-cd461868723e"
+                },
+                {
+                    "description": "Segment of J1 on F.Silkscreen",
+                    "pos": {
+                        "x": 109.53,
+                        "y": 87.19
+                    },
+                    "uuid": "65f30707-9a73-4651-b582-899be4f48165"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_edge_clearance"
+        },
+        {
+            "description": "Silkscreen clipped by board edge (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.0000 mm)",
+            "items": [
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 100.0,
+                        "y": 50.0
+                    },
+                    "uuid": "ef1b15f1-62e5-4dd0-8635-cd461868723e"
+                },
+                {
+                    "description": "Segment of J1 on F.Silkscreen",
+                    "pos": {
+                        "x": 118.47,
+                        "y": 87.19
+                    },
+                    "uuid": "0ad1472a-8720-46f2-ac3e-40a2cf27a16d"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_edge_clearance"
+        },
+        {
+            "description": "Silkscreen clipped by board edge (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1750 mm)",
+            "items": [
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 100.0,
+                        "y": 50.0
+                    },
+                    "uuid": "ef1b15f1-62e5-4dd0-8635-cd461868723e"
+                },
+                {
+                    "description": "Segment of U1 on F.Silkscreen",
+                    "pos": {
+                        "x": 103.4,
+                        "y": 50.3
+                    },
+                    "uuid": "2a996ba8-feb1-4875-b301-ea5fbcc1d82d"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_edge_clearance"
+        },
+        {
+            "description": "Silkscreen clipped by board edge (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1750 mm)",
+            "items": [
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 100.0,
+                        "y": 50.0
+                    },
+                    "uuid": "ef1b15f1-62e5-4dd0-8635-cd461868723e"
+                },
+                {
+                    "description": "Segment of U1 on F.Silkscreen",
+                    "pos": {
+                        "x": 103.4,
+                        "y": 66.9
+                    },
+                    "uuid": "b51deb41-cd13-4b93-bd22-c34017a45720"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_edge_clearance"
+        },
+        {
+            "description": "Silkscreen clipped by board edge (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1750 mm)",
+            "items": [
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 100.0,
+                        "y": 50.0
+                    },
+                    "uuid": "ef1b15f1-62e5-4dd0-8635-cd461868723e"
+                },
+                {
+                    "description": "Segment of U1 on F.Silkscreen",
+                    "pos": {
+                        "x": 116.6,
+                        "y": 66.9
+                    },
+                    "uuid": "49946be5-dc30-4036-94da-1203cd61ea95"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_edge_clearance"
+        },
+        {
+            "description": "Footprint component type doesn't match footprint pads (expected 'Through hole'; actual 'SMD')",
+            "items": [
+                {
+                    "description": "Footprint J1",
+                    "pos": {
+                        "x": 114.0,
+                        "y": 82.1
+                    },
+                    "uuid": "3eed969e-b4a8-4082-b69a-c59a95633e1b"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_type_mismatch"
+        },
+        {
+            "description": "Assertion failure (rule 'pcbc track angles: assertion [every leg exactly horizontal, vertical or 45 degrees on integer nm (owner, direction §0.7)]')",
+            "items": [
+                {
+                    "description": "Track [GND] on F.Cu, length 0.7001 mm",
+                    "pos": {
+                        "x": 117.2,
+                        "y": 79.9
+                    },
+                    "uuid": "1aa00284-4daf-4f7c-be5b-b7ebf92b5a9d"
+                }
+            ],
+            "severity": "error",
+            "type": "assertion_failure"
+        },
+        {
+            "description": "Assertion failure (rule 'pcbc track angles: assertion [every leg exactly horizontal, vertical or 45 degrees on integer nm (owner, direction §0.7)]')",
+            "items": [
+                {
+                    "description": "Track [GND] on F.Cu, length 0.7001 mm",
+                    "pos": {
+                        "x": 110.8,
+                        "y": 79.9
+                    },
+                    "uuid": "93ce2762-2d06-4fab-bb81-cecedb781203"
+                }
+            ],
+            "severity": "error",
+            "type": "assertion_failure"
+        },
+        {
+            "description": "Assertion failure (rule 'pcbc track angles: assertion [every leg exactly horizontal, vertical or 45 degrees on integer nm (owner, direction §0.7)]')",
+            "items": [
+                {
+                    "description": "Track [GND] on F.Cu, length 1.0846 mm",
+                    "pos": {
+                        "x": 115.5,
+                        "y": 77.08
+                    },
+                    "uuid": "ef44b420-c010-44eb-a35c-412984c44dc6"
+                }
+            ],
+            "severity": "error",
+            "type": "assertion_failure"
+        },
+        {
+            "description": "Silkscreen clearance (rule 'pcbc fab h2h_2026_11 silk to silk: silk_clearance>=0.15mm [direction §4c G3: a mark keeps 0.20 mm, else the fab's 0.15 mm, from other silk; the fab's number is the floor (h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm')]' clearance 0.1500 mm; actual 0.1198 mm)",
+            "items": [
+                {
+                    "description": "PCB text 'RST' on F.Silkscreen",
+                    "pos": {
+                        "x": 105.0,
+                        "y": 71.5
+                    },
+                    "uuid": "7344aa61-2c10-4a69-9078-f5732f93842d"
+                },
+                {
+                    "description": "Segment of SW_RST on F.Silkscreen",
+                    "pos": {
+                        "x": 102.35,
+                        "y": 70.7
+                    },
+                    "uuid": "e0fcdad9-e006-44dd-a9ef-50769dd5e611"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_overlap"
+        },
+        {
+            "description": "Silkscreen clearance (rule 'pcbc fab h2h_2026_11 silk to silk: silk_clearance>=0.15mm [direction §4c G3: a mark keeps 0.20 mm, else the fab's 0.15 mm, from other silk; the fab's number is the floor (h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm')]' clearance 0.1500 mm; actual 0.1230 mm)",
+            "items": [
+                {
+                    "description": "PCB text 'RST' on F.Silkscreen",
+                    "pos": {
+                        "x": 105.0,
+                        "y": 71.5
+                    },
+                    "uuid": "7344aa61-2c10-4a69-9078-f5732f93842d"
+                },
+                {
+                    "description": "Segment of SW_RST on F.Silkscreen",
+                    "pos": {
+                        "x": 105.65,
+                        "y": 70.7
+                    },
+                    "uuid": "e67a765c-ddb5-42f2-b882-1b3e82b80d36"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_overlap"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of C_MCU_HF on F.Silkscreen",
+                    "pos": {
+                        "x": 102.24,
+                        "y": 58.527836
+                    },
+                    "uuid": "301c2d39-c4c4-4783-93de-05a3a5012d2d"
+                },
+                {
+                    "description": "Pad 2 [GND] of C_MCU_HF on F.Cu",
+                    "pos": {
+                        "x": 102.6,
+                        "y": 57.94
+                    },
+                    "uuid": "06bce387-b5c5-4085-abfa-3226dd655360"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of C_MCU_HF on F.Silkscreen",
+                    "pos": {
+                        "x": 102.24,
+                        "y": 58.527836
+                    },
+                    "uuid": "301c2d39-c4c4-4783-93de-05a3a5012d2d"
+                },
+                {
+                    "description": "Pad 1 [3V3] of C_MCU_HF on F.Cu",
+                    "pos": {
+                        "x": 102.6,
+                        "y": 58.9
+                    },
+                    "uuid": "b0b91903-2504-4622-981f-6bb012e7ff71"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of C_MCU_HF on F.Silkscreen",
+                    "pos": {
+                        "x": 102.96,
+                        "y": 58.527836
+                    },
+                    "uuid": "2193e2c0-717d-4c84-bfb9-3a5d049b709f"
+                },
+                {
+                    "description": "Pad 2 [GND] of C_MCU_HF on F.Cu",
+                    "pos": {
+                        "x": 102.6,
+                        "y": 57.94
+                    },
+                    "uuid": "06bce387-b5c5-4085-abfa-3226dd655360"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of C_MCU_HF on F.Silkscreen",
+                    "pos": {
+                        "x": 102.96,
+                        "y": 58.527836
+                    },
+                    "uuid": "2193e2c0-717d-4c84-bfb9-3a5d049b709f"
+                },
+                {
+                    "description": "Pad 1 [3V3] of C_MCU_HF on F.Cu",
+                    "pos": {
+                        "x": 102.6,
+                        "y": 58.9
+                    },
+                    "uuid": "b0b91903-2504-4622-981f-6bb012e7ff71"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of R_LED on F.Silkscreen",
+                    "pos": {
+                        "x": 107.68,
+                        "y": 68.046359
+                    },
+                    "uuid": "674cb270-c8dc-4e78-bece-c797369d293e"
+                },
+                {
+                    "description": "Pad 2 [LED_A] of R_LED on F.Cu",
+                    "pos": {
+                        "x": 107.3,
+                        "y": 68.71
+                    },
+                    "uuid": "e51c17b5-5554-4be6-8baf-30031adb449f"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of R_LED on F.Silkscreen",
+                    "pos": {
+                        "x": 107.68,
+                        "y": 68.046359
+                    },
+                    "uuid": "674cb270-c8dc-4e78-bece-c797369d293e"
+                },
+                {
+                    "description": "Pad 1 [LED] of R_LED on F.Cu",
+                    "pos": {
+                        "x": 107.3,
+                        "y": 67.69
+                    },
+                    "uuid": "b3f6fcf1-0b50-4c92-9624-b4d15a4784ff"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of R_LED on F.Silkscreen",
+                    "pos": {
+                        "x": 106.92,
+                        "y": 68.046359
+                    },
+                    "uuid": "f4c77053-41d1-4a06-b218-5d67e8084bfe"
+                },
+                {
+                    "description": "Pad 2 [LED_A] of R_LED on F.Cu",
+                    "pos": {
+                        "x": 107.3,
+                        "y": 68.71
+                    },
+                    "uuid": "e51c17b5-5554-4be6-8baf-30031adb449f"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of R_LED on F.Silkscreen",
+                    "pos": {
+                        "x": 106.92,
+                        "y": 68.046359
+                    },
+                    "uuid": "f4c77053-41d1-4a06-b218-5d67e8084bfe"
+                },
+                {
+                    "description": "Pad 1 [LED] of R_LED on F.Cu",
+                    "pos": {
+                        "x": 107.3,
+                        "y": 67.69
+                    },
+                    "uuid": "b3f6fcf1-0b50-4c92-9624-b4d15a4784ff"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of R_EN on F.Silkscreen",
+                    "pos": {
+                        "x": 102.22,
+                        "y": 62.236359
+                    },
+                    "uuid": "9851d793-8ace-492a-8eb6-8b9f4e2cade9"
+                },
+                {
+                    "description": "Pad 1 [3V3] of R_EN on F.Cu",
+                    "pos": {
+                        "x": 102.6,
+                        "y": 61.88
+                    },
+                    "uuid": "d08c8fb0-3ae2-4622-9b39-78a273bf6c2d"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of R_EN on F.Silkscreen",
+                    "pos": {
+                        "x": 102.22,
+                        "y": 62.236359
+                    },
+                    "uuid": "9851d793-8ace-492a-8eb6-8b9f4e2cade9"
+                },
+                {
+                    "description": "Pad 2 [EN] of R_EN on F.Cu",
+                    "pos": {
+                        "x": 102.6,
+                        "y": 62.9
+                    },
+                    "uuid": "892e8339-5609-4c7d-ac32-d2ac530474b1"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of R_EN on F.Silkscreen",
+                    "pos": {
+                        "x": 102.98,
+                        "y": 62.236359
+                    },
+                    "uuid": "e713ebe0-c3a2-4ea9-a322-6356818dc06d"
+                },
+                {
+                    "description": "Pad 1 [3V3] of R_EN on F.Cu",
+                    "pos": {
+                        "x": 102.6,
+                        "y": 61.88
+                    },
+                    "uuid": "d08c8fb0-3ae2-4622-9b39-78a273bf6c2d"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of R_EN on F.Silkscreen",
+                    "pos": {
+                        "x": 102.98,
+                        "y": 62.236359
+                    },
+                    "uuid": "e713ebe0-c3a2-4ea9-a322-6356818dc06d"
+                },
+                {
+                    "description": "Pad 2 [EN] of R_EN on F.Cu",
+                    "pos": {
+                        "x": 102.6,
+                        "y": 62.9
+                    },
+                    "uuid": "892e8339-5609-4c7d-ac32-d2ac530474b1"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of C_EN on F.Silkscreen",
+                    "pos": {
+                        "x": 102.24,
+                        "y": 64.192164
+                    },
+                    "uuid": "c4ed488a-85b8-4e3f-8ca8-31d5f1631e4b"
+                },
+                {
+                    "description": "Pad 1 [EN] of C_EN on F.Cu",
+                    "pos": {
+                        "x": 102.6,
+                        "y": 63.82
+                    },
+                    "uuid": "4c9d2b61-7a9f-49ec-ab75-527bbf9742c4"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of C_EN on F.Silkscreen",
+                    "pos": {
+                        "x": 102.24,
+                        "y": 64.192164
+                    },
+                    "uuid": "c4ed488a-85b8-4e3f-8ca8-31d5f1631e4b"
+                },
+                {
+                    "description": "Pad 2 [GND] of C_EN on F.Cu",
+                    "pos": {
+                        "x": 102.6,
+                        "y": 64.78
+                    },
+                    "uuid": "48166bdf-a262-44b1-b64c-e5d28178d35e"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of C_EN on F.Silkscreen",
+                    "pos": {
+                        "x": 102.96,
+                        "y": 64.192164
+                    },
+                    "uuid": "002859a7-d0b3-425d-96b9-98d143e4259c"
+                },
+                {
+                    "description": "Pad 2 [GND] of C_EN on F.Cu",
+                    "pos": {
+                        "x": 102.6,
+                        "y": 64.78
+                    },
+                    "uuid": "48166bdf-a262-44b1-b64c-e5d28178d35e"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of C_EN on F.Silkscreen",
+                    "pos": {
+                        "x": 102.96,
+                        "y": 64.192164
+                    },
+                    "uuid": "002859a7-d0b3-425d-96b9-98d143e4259c"
+                },
+                {
+                    "description": "Pad 1 [EN] of C_EN on F.Cu",
+                    "pos": {
+                        "x": 102.6,
+                        "y": 63.82
+                    },
+                    "uuid": "4c9d2b61-7a9f-49ec-ab75-527bbf9742c4"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of R_BOOT on F.Silkscreen",
+                    "pos": {
+                        "x": 102.246359,
+                        "y": 71.92
+                    },
+                    "uuid": "83388cc4-f3c8-4024-a390-3f9029671792"
+                },
+                {
+                    "description": "Pad 1 [3V3] of R_BOOT on F.Cu",
+                    "pos": {
+                        "x": 101.89,
+                        "y": 72.3
+                    },
+                    "uuid": "e17f3e08-915a-4e76-8754-18ef0d6846b8"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of R_BOOT on F.Silkscreen",
+                    "pos": {
+                        "x": 102.246359,
+                        "y": 71.92
+                    },
+                    "uuid": "83388cc4-f3c8-4024-a390-3f9029671792"
+                },
+                {
+                    "description": "Pad 2 [BOOT] of R_BOOT on F.Cu",
+                    "pos": {
+                        "x": 102.91,
+                        "y": 72.3
+                    },
+                    "uuid": "e958f365-a9b2-41e1-8ce9-66af00f4bb2e"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of R_BOOT on F.Silkscreen",
+                    "pos": {
+                        "x": 102.246359,
+                        "y": 72.68
+                    },
+                    "uuid": "fd682b03-1a02-450b-9a46-2c6b559fe628"
+                },
+                {
+                    "description": "Pad 1 [3V3] of R_BOOT on F.Cu",
+                    "pos": {
+                        "x": 101.89,
+                        "y": 72.3
+                    },
+                    "uuid": "e17f3e08-915a-4e76-8754-18ef0d6846b8"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of R_BOOT on F.Silkscreen",
+                    "pos": {
+                        "x": 102.246359,
+                        "y": 72.68
+                    },
+                    "uuid": "fd682b03-1a02-450b-9a46-2c6b559fe628"
+                },
+                {
+                    "description": "Pad 2 [BOOT] of R_BOOT on F.Cu",
+                    "pos": {
+                        "x": 102.91,
+                        "y": 72.3
+                    },
+                    "uuid": "e958f365-a9b2-41e1-8ce9-66af00f4bb2e"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1225 mm)",
+            "items": [
+                {
+                    "description": "Segment of U2 on F.Silkscreen",
+                    "pos": {
+                        "x": 104.5,
+                        "y": 75.89
+                    },
+                    "uuid": "a62b2a6d-355e-48f6-99b6-647cf91ef999"
+                },
+                {
+                    "description": "Pad 4 [unconnected-(U2-NC-Pad4)] of U2 on F.Cu",
+                    "pos": {
+                        "x": 103.7,
+                        "y": 73.55
+                    },
+                    "uuid": "17739667-7d02-41d2-a824-5a32ef6305c5"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1225 mm)",
+            "items": [
+                {
+                    "description": "Segment of U2 on F.Silkscreen",
+                    "pos": {
+                        "x": 104.5,
+                        "y": 75.89
+                    },
+                    "uuid": "a62b2a6d-355e-48f6-99b6-647cf91ef999"
+                },
+                {
+                    "description": "Pad 5 [3V3] of U2 on F.Cu",
+                    "pos": {
+                        "x": 103.7,
+                        "y": 75.45
+                    },
+                    "uuid": "4b1cc9a5-72ba-43a5-87c0-eec85998e01a"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of C_3V3_HF on F.Silkscreen",
+                    "pos": {
+                        "x": 100.94,
+                        "y": 75.822164
+                    },
+                    "uuid": "707ebdac-1009-475c-9943-ce0c35dadf97"
+                },
+                {
+                    "description": "Pad 1 [3V3] of C_3V3_HF on F.Cu",
+                    "pos": {
+                        "x": 101.3,
+                        "y": 75.45
+                    },
+                    "uuid": "18ab5230-2aba-4fc7-b1e3-b24aaeb59b3c"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of C_3V3_HF on F.Silkscreen",
+                    "pos": {
+                        "x": 100.94,
+                        "y": 75.822164
+                    },
+                    "uuid": "707ebdac-1009-475c-9943-ce0c35dadf97"
+                },
+                {
+                    "description": "Pad 2 [GND] of C_3V3_HF on F.Cu",
+                    "pos": {
+                        "x": 101.3,
+                        "y": 76.41
+                    },
+                    "uuid": "5ed322db-723e-4652-916b-aed83efc09e8"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of C_3V3_HF on F.Silkscreen",
+                    "pos": {
+                        "x": 101.66,
+                        "y": 75.822164
+                    },
+                    "uuid": "c23d8968-8160-4260-bad9-0778b5f6da72"
+                },
+                {
+                    "description": "Pad 1 [3V3] of C_3V3_HF on F.Cu",
+                    "pos": {
+                        "x": 101.3,
+                        "y": 75.45
+                    },
+                    "uuid": "18ab5230-2aba-4fc7-b1e3-b24aaeb59b3c"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of C_3V3_HF on F.Silkscreen",
+                    "pos": {
+                        "x": 101.66,
+                        "y": 75.822164
+                    },
+                    "uuid": "c23d8968-8160-4260-bad9-0778b5f6da72"
+                },
+                {
+                    "description": "Pad 2 [GND] of C_3V3_HF on F.Cu",
+                    "pos": {
+                        "x": 101.3,
+                        "y": 76.41
+                    },
+                    "uuid": "5ed322db-723e-4652-916b-aed83efc09e8"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1266 mm)",
+            "items": [
+                {
+                    "description": "Segment of J1 on F.Silkscreen",
+                    "pos": {
+                        "x": 109.53,
+                        "y": 87.19
+                    },
+                    "uuid": "65f30707-9a73-4651-b582-899be4f48165"
+                },
+                {
+                    "description": "PTH pad 3 [GND] of J1",
+                    "pos": {
+                        "x": 109.67,
+                        "y": 84.57
+                    },
+                    "uuid": "1f690768-01a3-42f9-8e2f-35dd3e1b004e"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0773 mm)",
+            "items": [
+                {
+                    "description": "Segment of J1 on F.Silkscreen",
+                    "pos": {
+                        "x": 109.53,
+                        "y": 83.48
+                    },
+                    "uuid": "61bbe8d4-d542-4e44-b452-5c1383dff453"
+                },
+                {
+                    "description": "PTH pad 3 [GND] of J1",
+                    "pos": {
+                        "x": 109.67,
+                        "y": 84.57
+                    },
+                    "uuid": "1f690768-01a3-42f9-8e2f-35dd3e1b004e"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1069 mm)",
+            "items": [
+                {
+                    "description": "Segment of J1 on F.Silkscreen",
+                    "pos": {
+                        "x": 109.53,
+                        "y": 83.48
+                    },
+                    "uuid": "61bbe8d4-d542-4e44-b452-5c1383dff453"
+                },
+                {
+                    "description": "PTH pad 4 [GND] of J1",
+                    "pos": {
+                        "x": 109.67,
+                        "y": 80.39
+                    },
+                    "uuid": "8cdeca77-dfad-43dc-927f-1280e9193db0"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of C_VBUS_HF on F.Silkscreen",
+                    "pos": {
+                        "x": 107.81,
+                        "y": 76.927836
+                    },
+                    "uuid": "647b2986-5707-4b66-b53e-57180e7d457b"
+                },
+                {
+                    "description": "Pad 2 [GND] of C_VBUS_HF on F.Cu",
+                    "pos": {
+                        "x": 107.45,
+                        "y": 76.34
+                    },
+                    "uuid": "06ef3012-9627-4ebe-b9a4-e2ab54c24e5a"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of C_VBUS_HF on F.Silkscreen",
+                    "pos": {
+                        "x": 107.81,
+                        "y": 76.927836
+                    },
+                    "uuid": "647b2986-5707-4b66-b53e-57180e7d457b"
+                },
+                {
+                    "description": "Pad 1 [VBUS] of C_VBUS_HF on F.Cu",
+                    "pos": {
+                        "x": 107.45,
+                        "y": 77.3
+                    },
+                    "uuid": "1f8fb15b-4e51-4bdf-8a2a-68bd31dc6c4d"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of C_VBUS_HF on F.Silkscreen",
+                    "pos": {
+                        "x": 107.09,
+                        "y": 76.927836
+                    },
+                    "uuid": "e45b4eea-0785-4739-af70-80741ecfd4d8"
+                },
+                {
+                    "description": "Pad 1 [VBUS] of C_VBUS_HF on F.Cu",
+                    "pos": {
+                        "x": 107.45,
+                        "y": 77.3
+                    },
+                    "uuid": "1f8fb15b-4e51-4bdf-8a2a-68bd31dc6c4d"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of C_VBUS_HF on F.Silkscreen",
+                    "pos": {
+                        "x": 107.09,
+                        "y": 76.927836
+                    },
+                    "uuid": "e45b4eea-0785-4739-af70-80741ecfd4d8"
+                },
+                {
+                    "description": "Pad 2 [GND] of C_VBUS_HF on F.Cu",
+                    "pos": {
+                        "x": 107.45,
+                        "y": 76.34
+                    },
+                    "uuid": "06ef3012-9627-4ebe-b9a4-e2ab54c24e5a"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1290 mm)",
+            "items": [
+                {
+                    "description": "Circle of U2 on F.Silkscreen",
+                    "pos": {
+                        "x": 106.4,
+                        "y": 75.95
+                    },
+                    "uuid": "e2eab88a-daa6-4066-99e3-eedcb6331d36"
+                },
+                {
+                    "description": "Pad 1 [VBUS] of U2 on F.Cu",
+                    "pos": {
+                        "x": 106.3,
+                        "y": 75.45
+                    },
+                    "uuid": "28ab08e9-b413-447d-87a4-940baece18ea"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1225 mm)",
+            "items": [
+                {
+                    "description": "Segment of U2 on F.Silkscreen",
+                    "pos": {
+                        "x": 105.5,
+                        "y": 73.09
+                    },
+                    "uuid": "d9218124-de22-49e0-a0b0-a24be0f62a93"
+                },
+                {
+                    "description": "Pad 1 [VBUS] of U2 on F.Cu",
+                    "pos": {
+                        "x": 106.3,
+                        "y": 75.45
+                    },
+                    "uuid": "28ab08e9-b413-447d-87a4-940baece18ea"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1225 mm)",
+            "items": [
+                {
+                    "description": "Segment of U2 on F.Silkscreen",
+                    "pos": {
+                        "x": 105.5,
+                        "y": 73.09
+                    },
+                    "uuid": "d9218124-de22-49e0-a0b0-a24be0f62a93"
+                },
+                {
+                    "description": "Pad 2 [GND] of U2 on F.Cu",
+                    "pos": {
+                        "x": 106.3,
+                        "y": 74.5
+                    },
+                    "uuid": "db1ad5ed-fe27-40e2-84c9-a8e303e20f59"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1225 mm)",
+            "items": [
+                {
+                    "description": "Segment of U2 on F.Silkscreen",
+                    "pos": {
+                        "x": 105.5,
+                        "y": 73.09
+                    },
+                    "uuid": "d9218124-de22-49e0-a0b0-a24be0f62a93"
+                },
+                {
+                    "description": "Pad 3 [VBUS] of U2 on F.Cu",
+                    "pos": {
+                        "x": 106.3,
+                        "y": 73.55
+                    },
+                    "uuid": "3de48103-159c-4b15-943e-098c31b885c3"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0000 mm)",
+            "items": [
+                {
+                    "description": "Circle of D1 on F.Silkscreen",
+                    "pos": {
+                        "x": 106.9,
+                        "y": 70.0
+                    },
+                    "uuid": "931929e0-efa6-474b-988a-298cd4287c1d"
+                },
+                {
+                    "description": "Pad 1 [LED_A] of D1 on F.Cu",
+                    "pos": {
+                        "x": 107.3,
+                        "y": 70.05
+                    },
+                    "uuid": "d71da76c-83c8-491a-b706-4171f661bdf7"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1350 mm)",
+            "items": [
+                {
+                    "description": "Segment of D1 on F.Silkscreen",
+                    "pos": {
+                        "x": 107.3,
+                        "y": 70.71
+                    },
+                    "uuid": "47467dd0-bcbd-4c1e-9e4c-36bc9b33c824"
+                },
+                {
+                    "description": "Pad 1 [LED_A] of D1 on F.Cu",
+                    "pos": {
+                        "x": 107.3,
+                        "y": 70.05
+                    },
+                    "uuid": "d71da76c-83c8-491a-b706-4171f661bdf7"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1050 mm)",
+            "items": [
+                {
+                    "description": "Segment of D1 on F.Silkscreen",
+                    "pos": {
+                        "x": 107.3,
+                        "y": 70.71
+                    },
+                    "uuid": "47467dd0-bcbd-4c1e-9e4c-36bc9b33c824"
+                },
+                {
+                    "description": "Pad 2 [GND] of D1 on F.Cu",
+                    "pos": {
+                        "x": 107.3,
+                        "y": 71.55
+                    },
+                    "uuid": "aae989d3-64a0-4dbb-bc27-a1c172045d9d"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1350 mm)",
+            "items": [
+                {
+                    "description": "Segment of D1 on F.Silkscreen",
+                    "pos": {
+                        "x": 106.9,
+                        "y": 70.71
+                    },
+                    "uuid": "4253db6b-7e48-422c-91a1-9fd78c100012"
+                },
+                {
+                    "description": "Pad 1 [LED_A] of D1 on F.Cu",
+                    "pos": {
+                        "x": 107.3,
+                        "y": 70.05
+                    },
+                    "uuid": "d71da76c-83c8-491a-b706-4171f661bdf7"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of R_CC1 on F.Silkscreen",
+                    "pos": {
+                        "x": 112.73,
+                        "y": 77.743641
+                    },
+                    "uuid": "e109e569-32e8-40eb-aef7-4fc1d4a7ea77"
+                },
+                {
+                    "description": "Pad 2 [GND] of R_CC1 on F.Cu",
+                    "pos": {
+                        "x": 112.35,
+                        "y": 77.08
+                    },
+                    "uuid": "9d6ab01c-67e8-4d7d-8b69-a476333cae79"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of R_CC1 on F.Silkscreen",
+                    "pos": {
+                        "x": 112.73,
+                        "y": 77.743641
+                    },
+                    "uuid": "e109e569-32e8-40eb-aef7-4fc1d4a7ea77"
+                },
+                {
+                    "description": "Pad 1 [CC1] of R_CC1 on F.Cu",
+                    "pos": {
+                        "x": 112.35,
+                        "y": 78.1
+                    },
+                    "uuid": "5be28efe-0d8e-4d5b-940e-e46d3b1c1e62"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of R_CC1 on F.Silkscreen",
+                    "pos": {
+                        "x": 111.97,
+                        "y": 77.743641
+                    },
+                    "uuid": "4359a75d-f83c-402f-9a65-ff69e8d7e048"
+                },
+                {
+                    "description": "Pad 2 [GND] of R_CC1 on F.Cu",
+                    "pos": {
+                        "x": 112.35,
+                        "y": 77.08
+                    },
+                    "uuid": "9d6ab01c-67e8-4d7d-8b69-a476333cae79"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of R_CC1 on F.Silkscreen",
+                    "pos": {
+                        "x": 111.97,
+                        "y": 77.743641
+                    },
+                    "uuid": "4359a75d-f83c-402f-9a65-ff69e8d7e048"
+                },
+                {
+                    "description": "Pad 1 [CC1] of R_CC1 on F.Cu",
+                    "pos": {
+                        "x": 112.35,
+                        "y": 78.1
+                    },
+                    "uuid": "5be28efe-0d8e-4d5b-940e-e46d3b1c1e62"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1266 mm)",
+            "items": [
+                {
+                    "description": "Segment of J1 on F.Silkscreen",
+                    "pos": {
+                        "x": 118.47,
+                        "y": 87.19
+                    },
+                    "uuid": "0ad1472a-8720-46f2-ac3e-40a2cf27a16d"
+                },
+                {
+                    "description": "PTH pad 2 [GND] of J1",
+                    "pos": {
+                        "x": 118.33,
+                        "y": 84.57
+                    },
+                    "uuid": "bc0a5a22-9fc2-476d-8817-9c39ddced8c1"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0773 mm)",
+            "items": [
+                {
+                    "description": "Segment of J1 on F.Silkscreen",
+                    "pos": {
+                        "x": 118.47,
+                        "y": 83.48
+                    },
+                    "uuid": "99fecb32-2c89-4e26-a331-1c798e45f432"
+                },
+                {
+                    "description": "PTH pad 2 [GND] of J1",
+                    "pos": {
+                        "x": 118.33,
+                        "y": 84.57
+                    },
+                    "uuid": "bc0a5a22-9fc2-476d-8817-9c39ddced8c1"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1069 mm)",
+            "items": [
+                {
+                    "description": "Segment of J1 on F.Silkscreen",
+                    "pos": {
+                        "x": 118.47,
+                        "y": 83.48
+                    },
+                    "uuid": "99fecb32-2c89-4e26-a331-1c798e45f432"
+                },
+                {
+                    "description": "PTH pad 1 [GND] of J1",
+                    "pos": {
+                        "x": 118.33,
+                        "y": 80.39
+                    },
+                    "uuid": "f57bcfc8-9093-4a7f-ae63-f17535303ec2"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0349 mm)",
+            "items": [
+                {
+                    "description": "Circle of J1 on F.Silkscreen",
+                    "pos": {
+                        "x": 118.47,
+                        "y": 79.34
+                    },
+                    "uuid": "89698535-b75d-4e55-9508-51336104fd97"
+                },
+                {
+                    "description": "PTH pad 1 [GND] of J1",
+                    "pos": {
+                        "x": 118.33,
+                        "y": 80.39
+                    },
+                    "uuid": "f57bcfc8-9093-4a7f-ae63-f17535303ec2"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of R_CC2 on F.Silkscreen",
+                    "pos": {
+                        "x": 115.88,
+                        "y": 77.743641
+                    },
+                    "uuid": "be25bd4a-610e-4a30-9606-70783d454fab"
+                },
+                {
+                    "description": "Pad 1 [CC2] of R_CC2 on F.Cu",
+                    "pos": {
+                        "x": 115.5,
+                        "y": 78.1
+                    },
+                    "uuid": "78489c1d-553c-4236-86e5-6d28accbb253"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of R_CC2 on F.Silkscreen",
+                    "pos": {
+                        "x": 115.88,
+                        "y": 77.743641
+                    },
+                    "uuid": "be25bd4a-610e-4a30-9606-70783d454fab"
+                },
+                {
+                    "description": "Pad 2 [GND] of R_CC2 on F.Cu",
+                    "pos": {
+                        "x": 115.5,
+                        "y": 77.08
+                    },
+                    "uuid": "4409a685-f789-4427-834b-c7d235cc5ebb"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of R_CC2 on F.Silkscreen",
+                    "pos": {
+                        "x": 115.12,
+                        "y": 77.743641
+                    },
+                    "uuid": "3e379513-912c-4b8e-901e-57f87b398760"
+                },
+                {
+                    "description": "Pad 1 [CC2] of R_CC2 on F.Cu",
+                    "pos": {
+                        "x": 115.5,
+                        "y": 78.1
+                    },
+                    "uuid": "78489c1d-553c-4236-86e5-6d28accbb253"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Segment of R_CC2 on F.Silkscreen",
+                    "pos": {
+                        "x": 115.12,
+                        "y": 77.743641
+                    },
+                    "uuid": "3e379513-912c-4b8e-901e-57f87b398760"
+                },
+                {
+                    "description": "Pad 2 [GND] of R_CC2 on F.Cu",
+                    "pos": {
+                        "x": 115.5,
+                        "y": 77.08
+                    },
+                    "uuid": "4409a685-f789-4427-834b-c7d235cc5ebb"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clearance (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1250 mm)",
+            "items": [
+                {
+                    "description": "Segment of U1 on F.Silkscreen",
+                    "pos": {
+                        "x": 103.4,
+                        "y": 66.9
+                    },
+                    "uuid": "b51deb41-cd13-4b93-bd22-c34017a45720"
+                },
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 100.0,
+                        "y": 50.0
+                    },
+                    "uuid": "ef1b15f1-62e5-4dd0-8635-cd461868723e"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_overlap"
+        },
+        {
+            "description": "Silkscreen clearance (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.0000 mm)",
+            "items": [
+                {
+                    "description": "Segment of J1 on F.Silkscreen",
+                    "pos": {
+                        "x": 109.53,
+                        "y": 87.19
+                    },
+                    "uuid": "65f30707-9a73-4651-b582-899be4f48165"
+                },
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 100.0,
+                        "y": 50.0
+                    },
+                    "uuid": "ef1b15f1-62e5-4dd0-8635-cd461868723e"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_overlap"
+        },
+        {
+            "description": "Silkscreen clearance (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.0000 mm)",
+            "items": [
+                {
+                    "description": "Segment of J1 on F.Silkscreen",
+                    "pos": {
+                        "x": 118.47,
+                        "y": 87.19
+                    },
+                    "uuid": "0ad1472a-8720-46f2-ac3e-40a2cf27a16d"
+                },
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 100.0,
+                        "y": 50.0
+                    },
+                    "uuid": "ef1b15f1-62e5-4dd0-8635-cd461868723e"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_overlap"
+        },
+        {
+            "description": "Silkscreen clearance (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1250 mm)",
+            "items": [
+                {
+                    "description": "Segment of U1 on F.Silkscreen",
+                    "pos": {
+                        "x": 103.4,
+                        "y": 50.3
+                    },
+                    "uuid": "2a996ba8-feb1-4875-b301-ea5fbcc1d82d"
+                },
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 100.0,
+                        "y": 50.0
+                    },
+                    "uuid": "ef1b15f1-62e5-4dd0-8635-cd461868723e"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_overlap"
+        },
+        {
+            "description": "Silkscreen clearance (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1250 mm)",
+            "items": [
+                {
+                    "description": "Segment of U1 on F.Silkscreen",
+                    "pos": {
+                        "x": 116.6,
+                        "y": 66.9
+                    },
+                    "uuid": "49946be5-dc30-4036-94da-1203cd61ea95"
+                },
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 100.0,
+                        "y": 50.0
+                    },
+                    "uuid": "ef1b15f1-62e5-4dd0-8635-cd461868723e"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_overlap"
+        },
+        {
+            "description": "Assertion failure (rule 'pcbc canary: KiCad checks 7 of 16 physics requirements here (0 are GAP; Under not drawn: U1); 9, and part proving, ratings and circuit needs, are judged only by Verify physics [physics 4772e9232306]')",
+            "items": [
+                {
+                    "description": "Footprint C_3V3",
+                    "pos": {
+                        "x": 102.6,
+                        "y": 76.225
+                    },
+                    "uuid": "885191cc-0b7e-4122-897a-02f4985b0459"
+                }
+            ],
+            "severity": "warning",
+            "type": "assertion_failure"
+        }
+    ]
+}

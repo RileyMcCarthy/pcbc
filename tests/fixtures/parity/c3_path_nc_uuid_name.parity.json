@@ -1,0 +1,13 @@
+[
+ {
+  "type": "net_conflict",
+  "severity": "warning",
+  "description": "Pad net (unconnected-(e265dd8d-ba87-5bee-90bc-805cbee8c2a4-Pad4)) doesn't match net given by schematic (unconnected-(U2-NC-Pad4))",
+  "items": [
+   {
+    "description": "Pad 4 [unconnected-(e265dd8d-ba87-5bee-90bc-805cbee8c2a4-Pad4)] of U2 on F.Cu",
+    "uuid": "f1c068d2-5444-4b21-ae20-43ef939a493f"
+   }
+  ]
+ }
+]

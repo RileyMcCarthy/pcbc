@@ -1,0 +1,5664 @@
+{
+ "board": "examples/c3_usb/c3_usb.star",
+ "compiled": {
+  "clearances": [
+   {
+    "a": [
+     "VBUS"
+    ],
+    "b": [
+     "3V3",
+     "EN",
+     "BOOT",
+     "LED",
+     "LED_A"
+    ],
+    "external": {
+     "derived": {
+      "formula": "max(IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column B2 (external conductors, uncoated, sea level to 3050 m), row 0-15 V; the fab's clearance_min)",
+      "inputs": [
+       {
+        "from": "derived: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+        "name": "volts",
+        "unit": "V",
+        "value": 5.5
+       },
+       {
+        "from": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652)",
+        "name": "table_mm",
+        "unit": "mm",
+        "value": 0.1
+       },
+       {
+        "from": "fab jlcpcb_2l_1oz: https://jlcpcb.com/capabilities/pcb-capabilities, read 2026-10-27: 'Min. track width and spacing (1 oz) 1- and 2-layer: 0.10 / 0.10 mm (4 / 4 mil)'; JLC's limit with no margin (owner, 2026-10-31)",
+        "name": "clearance_min_mm",
+        "unit": "mm",
+        "value": 0.1
+       }
+      ],
+      "notes": [
+       "no coating declared; B2 and B3 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.1
+     }
+    },
+    "internal": null,
+    "volts": {
+     "derived": {
+      "formula": "the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+      "inputs": [
+       {
+        "from": "VBUS's range",
+        "name": "a.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "VBUS's range",
+        "name": "a.hi",
+        "unit": "V",
+        "value": 5.5
+       },
+       {
+        "from": "3V3's range",
+        "name": "b.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "3V3's range",
+        "name": "b.hi",
+        "unit": "V",
+        "value": 3.3495
+       }
+      ],
+      "notes": [],
+      "unit": "V",
+      "value": 5.5
+     }
+    }
+   },
+   {
+    "a": [
+     "VBUS"
+    ],
+    "b": [
+     "GND"
+    ],
+    "external": {
+     "derived": {
+      "formula": "max(IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column B2 (external conductors, uncoated, sea level to 3050 m), row 0-15 V; the fab's clearance_min)",
+      "inputs": [
+       {
+        "from": "derived: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+        "name": "volts",
+        "unit": "V",
+        "value": 5.5
+       },
+       {
+        "from": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652)",
+        "name": "table_mm",
+        "unit": "mm",
+        "value": 0.1
+       },
+       {
+        "from": "fab jlcpcb_2l_1oz: https://jlcpcb.com/capabilities/pcb-capabilities, read 2026-10-27: 'Min. track width and spacing (1 oz) 1- and 2-layer: 0.10 / 0.10 mm (4 / 4 mil)'; JLC's limit with no margin (owner, 2026-10-31)",
+        "name": "clearance_min_mm",
+        "unit": "mm",
+        "value": 0.1
+       }
+      ],
+      "notes": [
+       "no coating declared; B2 and B3 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.1
+     }
+    },
+    "internal": null,
+    "volts": {
+     "derived": {
+      "formula": "the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+      "inputs": [
+       {
+        "from": "VBUS's range",
+        "name": "a.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "VBUS's range",
+        "name": "a.hi",
+        "unit": "V",
+        "value": 5.5
+       },
+       {
+        "from": "GND's range",
+        "name": "b.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "GND's range",
+        "name": "b.hi",
+        "unit": "V",
+        "value": 0.0
+       }
+      ],
+      "notes": [],
+      "unit": "V",
+      "value": 5.5
+     }
+    }
+   },
+   {
+    "a": [
+     "VBUS"
+    ],
+    "b": [
+     "USB_DP",
+     "USB_DN"
+    ],
+    "external": {
+     "derived": {
+      "formula": "max(IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column B2 (external conductors, uncoated, sea level to 3050 m), row 0-15 V; the fab's clearance_min)",
+      "inputs": [
+       {
+        "from": "derived: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+        "name": "volts",
+        "unit": "V",
+        "value": 5.5
+       },
+       {
+        "from": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652)",
+        "name": "table_mm",
+        "unit": "mm",
+        "value": 0.1
+       },
+       {
+        "from": "fab jlcpcb_2l_1oz: https://jlcpcb.com/capabilities/pcb-capabilities, read 2026-10-27: 'Min. track width and spacing (1 oz) 1- and 2-layer: 0.10 / 0.10 mm (4 / 4 mil)'; JLC's limit with no margin (owner, 2026-10-31)",
+        "name": "clearance_min_mm",
+        "unit": "mm",
+        "value": 0.1
+       }
+      ],
+      "notes": [
+       "no coating declared; B2 and B3 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.1
+     }
+    },
+    "internal": null,
+    "volts": {
+     "derived": {
+      "formula": "the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+      "inputs": [
+       {
+        "from": "VBUS's range",
+        "name": "a.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "VBUS's range",
+        "name": "a.hi",
+        "unit": "V",
+        "value": 5.5
+       },
+       {
+        "from": "USB_DP's range",
+        "name": "b.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "USB_DP's range",
+        "name": "b.hi",
+        "unit": "V",
+        "value": 3.6
+       }
+      ],
+      "notes": [],
+      "unit": "V",
+      "value": 5.5
+     }
+    }
+   },
+   {
+    "a": [
+     "VBUS"
+    ],
+    "b": [
+     "CC1",
+     "CC2"
+    ],
+    "external": {
+     "derived": {
+      "formula": "max(IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column B2 (external conductors, uncoated, sea level to 3050 m), row 0-15 V; the fab's clearance_min)",
+      "inputs": [
+       {
+        "from": "derived: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+        "name": "volts",
+        "unit": "V",
+        "value": 5.5
+       },
+       {
+        "from": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652)",
+        "name": "table_mm",
+        "unit": "mm",
+        "value": 0.1
+       },
+       {
+        "from": "fab jlcpcb_2l_1oz: https://jlcpcb.com/capabilities/pcb-capabilities, read 2026-10-27: 'Min. track width and spacing (1 oz) 1- and 2-layer: 0.10 / 0.10 mm (4 / 4 mil)'; JLC's limit with no margin (owner, 2026-10-31)",
+        "name": "clearance_min_mm",
+        "unit": "mm",
+        "value": 0.1
+       }
+      ],
+      "notes": [
+       "no coating declared; B2 and B3 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.1
+     }
+    },
+    "internal": null,
+    "volts": {
+     "derived": {
+      "formula": "the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+      "inputs": [
+       {
+        "from": "VBUS's range",
+        "name": "a.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "VBUS's range",
+        "name": "a.hi",
+        "unit": "V",
+        "value": 5.5
+       },
+       {
+        "from": "CC1's range",
+        "name": "b.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "CC1's range",
+        "name": "b.hi",
+        "unit": "V",
+        "value": 2.18
+       }
+      ],
+      "notes": [],
+      "unit": "V",
+      "value": 5.5
+     }
+    }
+   },
+   {
+    "a": [
+     "3V3",
+     "EN",
+     "BOOT",
+     "LED",
+     "LED_A"
+    ],
+    "b": [
+     "3V3",
+     "EN",
+     "BOOT",
+     "LED",
+     "LED_A"
+    ],
+    "external": {
+     "derived": {
+      "formula": "max(IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column B2 (external conductors, uncoated, sea level to 3050 m), row 0-15 V; the fab's clearance_min)",
+      "inputs": [
+       {
+        "from": "derived: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+        "name": "volts",
+        "unit": "V",
+        "value": 3.3495
+       },
+       {
+        "from": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652)",
+        "name": "table_mm",
+        "unit": "mm",
+        "value": 0.1
+       },
+       {
+        "from": "fab jlcpcb_2l_1oz: https://jlcpcb.com/capabilities/pcb-capabilities, read 2026-10-27: 'Min. track width and spacing (1 oz) 1- and 2-layer: 0.10 / 0.10 mm (4 / 4 mil)'; JLC's limit with no margin (owner, 2026-10-31)",
+        "name": "clearance_min_mm",
+        "unit": "mm",
+        "value": 0.1
+       }
+      ],
+      "notes": [
+       "no coating declared; B2 and B3 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.1
+     }
+    },
+    "internal": null,
+    "volts": {
+     "derived": {
+      "formula": "the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+      "inputs": [
+       {
+        "from": "3V3's range",
+        "name": "a.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "3V3's range",
+        "name": "a.hi",
+        "unit": "V",
+        "value": 3.3495
+       },
+       {
+        "from": "3V3's range",
+        "name": "b.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "3V3's range",
+        "name": "b.hi",
+        "unit": "V",
+        "value": 3.3495
+       }
+      ],
+      "notes": [],
+      "unit": "V",
+      "value": 3.3495
+     }
+    }
+   },
+   {
+    "a": [
+     "3V3",
+     "EN",
+     "BOOT",
+     "LED",
+     "LED_A"
+    ],
+    "b": [
+     "GND"
+    ],
+    "external": {
+     "derived": {
+      "formula": "max(IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column B2 (external conductors, uncoated, sea level to 3050 m), row 0-15 V; the fab's clearance_min)",
+      "inputs": [
+       {
+        "from": "derived: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+        "name": "volts",
+        "unit": "V",
+        "value": 3.3495
+       },
+       {
+        "from": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652)",
+        "name": "table_mm",
+        "unit": "mm",
+        "value": 0.1
+       },
+       {
+        "from": "fab jlcpcb_2l_1oz: https://jlcpcb.com/capabilities/pcb-capabilities, read 2026-10-27: 'Min. track width and spacing (1 oz) 1- and 2-layer: 0.10 / 0.10 mm (4 / 4 mil)'; JLC's limit with no margin (owner, 2026-10-31)",
+        "name": "clearance_min_mm",
+        "unit": "mm",
+        "value": 0.1
+       }
+      ],
+      "notes": [
+       "no coating declared; B2 and B3 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.1
+     }
+    },
+    "internal": null,
+    "volts": {
+     "derived": {
+      "formula": "the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+      "inputs": [
+       {
+        "from": "3V3's range",
+        "name": "a.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "3V3's range",
+        "name": "a.hi",
+        "unit": "V",
+        "value": 3.3495
+       },
+       {
+        "from": "GND's range",
+        "name": "b.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "GND's range",
+        "name": "b.hi",
+        "unit": "V",
+        "value": 0.0
+       }
+      ],
+      "notes": [],
+      "unit": "V",
+      "value": 3.3495
+     }
+    }
+   },
+   {
+    "a": [
+     "3V3",
+     "EN",
+     "BOOT",
+     "LED",
+     "LED_A"
+    ],
+    "b": [
+     "USB_DP",
+     "USB_DN"
+    ],
+    "external": {
+     "derived": {
+      "formula": "max(IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column B2 (external conductors, uncoated, sea level to 3050 m), row 0-15 V; the fab's clearance_min)",
+      "inputs": [
+       {
+        "from": "derived: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+        "name": "volts",
+        "unit": "V",
+        "value": 3.6
+       },
+       {
+        "from": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652)",
+        "name": "table_mm",
+        "unit": "mm",
+        "value": 0.1
+       },
+       {
+        "from": "fab jlcpcb_2l_1oz: https://jlcpcb.com/capabilities/pcb-capabilities, read 2026-10-27: 'Min. track width and spacing (1 oz) 1- and 2-layer: 0.10 / 0.10 mm (4 / 4 mil)'; JLC's limit with no margin (owner, 2026-10-31)",
+        "name": "clearance_min_mm",
+        "unit": "mm",
+        "value": 0.1
+       }
+      ],
+      "notes": [
+       "no coating declared; B2 and B3 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.1
+     }
+    },
+    "internal": null,
+    "volts": {
+     "derived": {
+      "formula": "the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+      "inputs": [
+       {
+        "from": "3V3's range",
+        "name": "a.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "3V3's range",
+        "name": "a.hi",
+        "unit": "V",
+        "value": 3.3495
+       },
+       {
+        "from": "USB_DP's range",
+        "name": "b.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "USB_DP's range",
+        "name": "b.hi",
+        "unit": "V",
+        "value": 3.6
+       }
+      ],
+      "notes": [],
+      "unit": "V",
+      "value": 3.6
+     }
+    }
+   },
+   {
+    "a": [
+     "3V3",
+     "EN",
+     "BOOT",
+     "LED",
+     "LED_A"
+    ],
+    "b": [
+     "CC1",
+     "CC2"
+    ],
+    "external": {
+     "derived": {
+      "formula": "max(IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column B2 (external conductors, uncoated, sea level to 3050 m), row 0-15 V; the fab's clearance_min)",
+      "inputs": [
+       {
+        "from": "derived: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+        "name": "volts",
+        "unit": "V",
+        "value": 3.3495
+       },
+       {
+        "from": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652)",
+        "name": "table_mm",
+        "unit": "mm",
+        "value": 0.1
+       },
+       {
+        "from": "fab jlcpcb_2l_1oz: https://jlcpcb.com/capabilities/pcb-capabilities, read 2026-10-27: 'Min. track width and spacing (1 oz) 1- and 2-layer: 0.10 / 0.10 mm (4 / 4 mil)'; JLC's limit with no margin (owner, 2026-10-31)",
+        "name": "clearance_min_mm",
+        "unit": "mm",
+        "value": 0.1
+       }
+      ],
+      "notes": [
+       "no coating declared; B2 and B3 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.1
+     }
+    },
+    "internal": null,
+    "volts": {
+     "derived": {
+      "formula": "the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+      "inputs": [
+       {
+        "from": "3V3's range",
+        "name": "a.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "3V3's range",
+        "name": "a.hi",
+        "unit": "V",
+        "value": 3.3495
+       },
+       {
+        "from": "CC1's range",
+        "name": "b.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "CC1's range",
+        "name": "b.hi",
+        "unit": "V",
+        "value": 2.18
+       }
+      ],
+      "notes": [],
+      "unit": "V",
+      "value": 3.3495
+     }
+    }
+   },
+   {
+    "a": [
+     "GND"
+    ],
+    "b": [
+     "USB_DP",
+     "USB_DN"
+    ],
+    "external": {
+     "derived": {
+      "formula": "max(IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column B2 (external conductors, uncoated, sea level to 3050 m), row 0-15 V; the fab's clearance_min)",
+      "inputs": [
+       {
+        "from": "derived: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+        "name": "volts",
+        "unit": "V",
+        "value": 3.6
+       },
+       {
+        "from": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652)",
+        "name": "table_mm",
+        "unit": "mm",
+        "value": 0.1
+       },
+       {
+        "from": "fab jlcpcb_2l_1oz: https://jlcpcb.com/capabilities/pcb-capabilities, read 2026-10-27: 'Min. track width and spacing (1 oz) 1- and 2-layer: 0.10 / 0.10 mm (4 / 4 mil)'; JLC's limit with no margin (owner, 2026-10-31)",
+        "name": "clearance_min_mm",
+        "unit": "mm",
+        "value": 0.1
+       }
+      ],
+      "notes": [
+       "no coating declared; B2 and B3 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.1
+     }
+    },
+    "internal": null,
+    "volts": {
+     "derived": {
+      "formula": "the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+      "inputs": [
+       {
+        "from": "GND's range",
+        "name": "a.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "GND's range",
+        "name": "a.hi",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "USB_DP's range",
+        "name": "b.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "USB_DP's range",
+        "name": "b.hi",
+        "unit": "V",
+        "value": 3.6
+       }
+      ],
+      "notes": [],
+      "unit": "V",
+      "value": 3.6
+     }
+    }
+   },
+   {
+    "a": [
+     "GND"
+    ],
+    "b": [
+     "CC1",
+     "CC2"
+    ],
+    "external": {
+     "derived": {
+      "formula": "max(IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column B2 (external conductors, uncoated, sea level to 3050 m), row 0-15 V; the fab's clearance_min)",
+      "inputs": [
+       {
+        "from": "derived: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+        "name": "volts",
+        "unit": "V",
+        "value": 2.18
+       },
+       {
+        "from": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652)",
+        "name": "table_mm",
+        "unit": "mm",
+        "value": 0.1
+       },
+       {
+        "from": "fab jlcpcb_2l_1oz: https://jlcpcb.com/capabilities/pcb-capabilities, read 2026-10-27: 'Min. track width and spacing (1 oz) 1- and 2-layer: 0.10 / 0.10 mm (4 / 4 mil)'; JLC's limit with no margin (owner, 2026-10-31)",
+        "name": "clearance_min_mm",
+        "unit": "mm",
+        "value": 0.1
+       }
+      ],
+      "notes": [
+       "no coating declared; B2 and B3 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.1
+     }
+    },
+    "internal": null,
+    "volts": {
+     "derived": {
+      "formula": "the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+      "inputs": [
+       {
+        "from": "GND's range",
+        "name": "a.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "GND's range",
+        "name": "a.hi",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "CC1's range",
+        "name": "b.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "CC1's range",
+        "name": "b.hi",
+        "unit": "V",
+        "value": 2.18
+       }
+      ],
+      "notes": [],
+      "unit": "V",
+      "value": 2.18
+     }
+    }
+   },
+   {
+    "a": [
+     "USB_DP",
+     "USB_DN"
+    ],
+    "b": [
+     "USB_DP",
+     "USB_DN"
+    ],
+    "external": {
+     "derived": {
+      "formula": "max(IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column B2 (external conductors, uncoated, sea level to 3050 m), row 0-15 V; the fab's clearance_min)",
+      "inputs": [
+       {
+        "from": "derived: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+        "name": "volts",
+        "unit": "V",
+        "value": 3.6
+       },
+       {
+        "from": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652)",
+        "name": "table_mm",
+        "unit": "mm",
+        "value": 0.1
+       },
+       {
+        "from": "fab jlcpcb_2l_1oz: https://jlcpcb.com/capabilities/pcb-capabilities, read 2026-10-27: 'Min. track width and spacing (1 oz) 1- and 2-layer: 0.10 / 0.10 mm (4 / 4 mil)'; JLC's limit with no margin (owner, 2026-10-31)",
+        "name": "clearance_min_mm",
+        "unit": "mm",
+        "value": 0.1
+       }
+      ],
+      "notes": [
+       "no coating declared; B2 and B3 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.1
+     }
+    },
+    "internal": null,
+    "volts": {
+     "derived": {
+      "formula": "the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+      "inputs": [
+       {
+        "from": "USB_DP's range",
+        "name": "a.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "USB_DP's range",
+        "name": "a.hi",
+        "unit": "V",
+        "value": 3.6
+       },
+       {
+        "from": "USB_DP's range",
+        "name": "b.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "USB_DP's range",
+        "name": "b.hi",
+        "unit": "V",
+        "value": 3.6
+       }
+      ],
+      "notes": [],
+      "unit": "V",
+      "value": 3.6
+     }
+    }
+   },
+   {
+    "a": [
+     "USB_DP",
+     "USB_DN"
+    ],
+    "b": [
+     "CC1",
+     "CC2"
+    ],
+    "external": {
+     "derived": {
+      "formula": "max(IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column B2 (external conductors, uncoated, sea level to 3050 m), row 0-15 V; the fab's clearance_min)",
+      "inputs": [
+       {
+        "from": "derived: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+        "name": "volts",
+        "unit": "V",
+        "value": 3.6
+       },
+       {
+        "from": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652)",
+        "name": "table_mm",
+        "unit": "mm",
+        "value": 0.1
+       },
+       {
+        "from": "fab jlcpcb_2l_1oz: https://jlcpcb.com/capabilities/pcb-capabilities, read 2026-10-27: 'Min. track width and spacing (1 oz) 1- and 2-layer: 0.10 / 0.10 mm (4 / 4 mil)'; JLC's limit with no margin (owner, 2026-10-31)",
+        "name": "clearance_min_mm",
+        "unit": "mm",
+        "value": 0.1
+       }
+      ],
+      "notes": [
+       "no coating declared; B2 and B3 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.1
+     }
+    },
+    "internal": null,
+    "volts": {
+     "derived": {
+      "formula": "the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+      "inputs": [
+       {
+        "from": "USB_DP's range",
+        "name": "a.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "USB_DP's range",
+        "name": "a.hi",
+        "unit": "V",
+        "value": 3.6
+       },
+       {
+        "from": "CC1's range",
+        "name": "b.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "CC1's range",
+        "name": "b.hi",
+        "unit": "V",
+        "value": 2.18
+       }
+      ],
+      "notes": [],
+      "unit": "V",
+      "value": 3.6
+     }
+    }
+   },
+   {
+    "a": [
+     "CC1",
+     "CC2"
+    ],
+    "b": [
+     "CC1",
+     "CC2"
+    ],
+    "external": {
+     "derived": {
+      "formula": "max(IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column B2 (external conductors, uncoated, sea level to 3050 m), row 0-15 V; the fab's clearance_min)",
+      "inputs": [
+       {
+        "from": "derived: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+        "name": "volts",
+        "unit": "V",
+        "value": 2.18
+       },
+       {
+        "from": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652)",
+        "name": "table_mm",
+        "unit": "mm",
+        "value": 0.1
+       },
+       {
+        "from": "fab jlcpcb_2l_1oz: https://jlcpcb.com/capabilities/pcb-capabilities, read 2026-10-27: 'Min. track width and spacing (1 oz) 1- and 2-layer: 0.10 / 0.10 mm (4 / 4 mil)'; JLC's limit with no margin (owner, 2026-10-31)",
+        "name": "clearance_min_mm",
+        "unit": "mm",
+        "value": 0.1
+       }
+      ],
+      "notes": [
+       "no coating declared; B2 and B3 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.1
+     }
+    },
+    "internal": null,
+    "volts": {
+     "derived": {
+      "formula": "the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+      "inputs": [
+       {
+        "from": "CC1's range",
+        "name": "a.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "CC1's range",
+        "name": "a.hi",
+        "unit": "V",
+        "value": 2.18
+       },
+       {
+        "from": "CC1's range",
+        "name": "b.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "CC1's range",
+        "name": "b.hi",
+        "unit": "V",
+        "value": 2.18
+       }
+      ],
+      "notes": [],
+      "unit": "V",
+      "value": 2.18
+     }
+    }
+   }
+  ],
+  "lines": [
+   {
+    "band": null,
+    "candidates": [
+     {
+      "band": [
+       0.3972,
+       1.3595
+      ],
+      "gap_mm": 0.153,
+      "interval": [
+       85.5,
+       94.5
+      ],
+      "side_mm": null,
+      "structure": "coupled microstrip (Kirschning-Jansen 1984, Jansen 1978 thickness)",
+      "validity": "0.1 <= w/h, s/h <= 10, er <= 18, no copper within 20 h beside the strips; ±5 % against its openEMS rows",
+      "w_mm": 0.7332,
+      "z_ohm": 90.0
+     }
+    ],
+    "em_check": false,
+    "gap_mm": null,
+    "layer": "F.Cu",
+    "reference": [
+     "GND",
+     "B.Cu"
+    ],
+    "req": "Pair(USB_DP/USB_DN)",
+    "structure": "coupled microstrip",
+    "width": {
+     "not_derived": {
+      "missing": [
+       "gap_mm="
+      ],
+      "reason": "a pair's width and gap are two unknowns of one impedance"
+     }
+    },
+    "z_target": 90.0
+   }
+  ],
+  "nets": [
+   {
+    "basis": "rail",
+    "certain": [
+     0.0,
+     5.5
+    ],
+    "ground": null,
+    "hi": 5.5,
+    "how": "nominal 5 V, tolerance 5 %, reaches 5.25 V, peak 5.5 V",
+    "inputs": [
+     {
+      "from": "Rail(VBUS) line 204 (source: nominal, tol_pct, peak: Universal Serial Bus Specification Revision 2.0, section 7.2.2 as the USB 2.0 ECN 'USB 2.0 VBUS Max Limit' amends it: a high-powered port supplies 4.75 V to 5.50 V (usb.org USB 2.0 package usb_20_20250603, read 2026-10-31); step_a: the AP2112's input current steps with its output current: 3V3's step (0.35 A, the 3V3 Rail's step_a); its ground current is a figure in Diodes AP2112 datasheet DS39724 Rev. 2-2 (https://www.diodes.com/assets/Datasheets/AP2112.pdf), not a number, and is not added; transient_mv: how far VBUS may fall during the step before the AP2112 leaves regulation: VBUS's low, 4.75 V (this Rail's nominal and tol_pct), down to the AP2112-3.3's highest output plus its dropout, 3.3 V x 101.5 % + 400 mV = 3.7495 V (Diodes AP2112 datasheet DS39724 Rev. 2-2 (https://www.diodes.com/assets/Datasheets/AP2112.pdf), AP2112-3.3 Electrical Characteristics: VOUT max x101.5 %, Dropout Voltage max 400 mV at IOUT 600 mA, the row that bounds a 0.35 A step))",
+      "name": "nominal",
+      "unit": "V",
+      "value": 5.0
+     },
+     {
+      "from": "Rail(VBUS) line 204 (source: nominal, tol_pct, peak: Universal Serial Bus Specification Revision 2.0, section 7.2.2 as the USB 2.0 ECN 'USB 2.0 VBUS Max Limit' amends it: a high-powered port supplies 4.75 V to 5.50 V (usb.org USB 2.0 package usb_20_20250603, read 2026-10-31); step_a: the AP2112's input current steps with its output current: 3V3's step (0.35 A, the 3V3 Rail's step_a); its ground current is a figure in Diodes AP2112 datasheet DS39724 Rev. 2-2 (https://www.diodes.com/assets/Datasheets/AP2112.pdf), not a number, and is not added; transient_mv: how far VBUS may fall during the step before the AP2112 leaves regulation: VBUS's low, 4.75 V (this Rail's nominal and tol_pct), down to the AP2112-3.3's highest output plus its dropout, 3.3 V x 101.5 % + 400 mV = 3.7495 V (Diodes AP2112 datasheet DS39724 Rev. 2-2 (https://www.diodes.com/assets/Datasheets/AP2112.pdf), AP2112-3.3 Electrical Characteristics: VOUT max x101.5 %, Dropout Voltage max 400 mV at IOUT 600 mA, the row that bounds a 0.35 A step))",
+      "name": "tol_pct",
+      "unit": "%",
+      "value": 5.0
+     },
+     {
+      "from": "Rail(VBUS) line 204 (source: nominal, tol_pct, peak: Universal Serial Bus Specification Revision 2.0, section 7.2.2 as the USB 2.0 ECN 'USB 2.0 VBUS Max Limit' amends it: a high-powered port supplies 4.75 V to 5.50 V (usb.org USB 2.0 package usb_20_20250603, read 2026-10-31); step_a: the AP2112's input current steps with its output current: 3V3's step (0.35 A, the 3V3 Rail's step_a); its ground current is a figure in Diodes AP2112 datasheet DS39724 Rev. 2-2 (https://www.diodes.com/assets/Datasheets/AP2112.pdf), not a number, and is not added; transient_mv: how far VBUS may fall during the step before the AP2112 leaves regulation: VBUS's low, 4.75 V (this Rail's nominal and tol_pct), down to the AP2112-3.3's highest output plus its dropout, 3.3 V x 101.5 % + 400 mV = 3.7495 V (Diodes AP2112 datasheet DS39724 Rev. 2-2 (https://www.diodes.com/assets/Datasheets/AP2112.pdf), AP2112-3.3 Electrical Characteristics: VOUT max x101.5 %, Dropout Voltage max 400 mV at IOUT 600 mA, the row that bounds a 0.35 A step))",
+      "name": "peak",
+      "unit": "V",
+      "value": 5.5
+     }
+    ],
+    "lo": 0.0,
+    "net": "VBUS"
+   },
+   {
+    "basis": "rail",
+    "certain": [
+     0.0,
+     3.3495
+    ],
+    "ground": null,
+    "hi": 3.3495,
+    "how": "nominal 3.3 V, tolerance 1.5 %, reaches 3.3495 V",
+    "inputs": [
+     {
+      "from": "Rail(3V3) line 218 (source: nominal, tol_pct: Diodes AP2112 datasheet (2017-06), AP2112-3.3 Electrical Characteristics: VOUT 3.3 V, min x98.5 %, max x101.5 % (1 mA to 30 mA); step_a: the largest load step on 3V3: the ESP32-C3-MINI-1's 350 mA, the rail's one load. Espressif ESP32-C3-MINI-1 & MINI-1U Datasheet v2.2 (2026-05-06, https://documentation.espressif.com/esp32-c3-mini-1_datasheet_en.pdf), Table 6-4 Current Consumption for Wi-Fi (2.4 GHz) in Active Mode: TX 802.11b 1 Mbps @20.5 dBm, peak 350 mA (TX rated at a 100 % duty cycle); the table states no current before the burst, so the whole peak is the step; transient_mv: how far 3V3 may fall during the step before its tightest load leaves its range: the rail's low at the step, 3.3 V x 98.5 % = 3.2505 V (Diodes AP2112 datasheet DS39724 Rev. 2-2 (https://www.diodes.com/assets/Datasheets/AP2112.pdf), AP2112-3.3 Electrical Characteristics: VOUT min x98.5 %) less the load regulation's 11.55 mV (same table: Load Regulation max 1 %/A x 3.3 V x 0.35 A), down to the ESP32-C3-MINI-1's 3.0 V (Espressif ESP32-C3-MINI-1 & MINI-1U Datasheet v2.2 (2026-05-06, https://documentation.espressif.com/esp32-c3-mini-1_datasheet_en.pdf), Table 6-2 Recommended Operating Conditions: VDD33 min 3.0 V). The AP2112's own load-step droop is not subtracted: its Load Transient figure is the 1.2 V part's scope trace, with no number)",
+      "name": "nominal",
+      "unit": "V",
+      "value": 3.3
+     },
+     {
+      "from": "Rail(3V3) line 218 (source: nominal, tol_pct: Diodes AP2112 datasheet (2017-06), AP2112-3.3 Electrical Characteristics: VOUT 3.3 V, min x98.5 %, max x101.5 % (1 mA to 30 mA); step_a: the largest load step on 3V3: the ESP32-C3-MINI-1's 350 mA, the rail's one load. Espressif ESP32-C3-MINI-1 & MINI-1U Datasheet v2.2 (2026-05-06, https://documentation.espressif.com/esp32-c3-mini-1_datasheet_en.pdf), Table 6-4 Current Consumption for Wi-Fi (2.4 GHz) in Active Mode: TX 802.11b 1 Mbps @20.5 dBm, peak 350 mA (TX rated at a 100 % duty cycle); the table states no current before the burst, so the whole peak is the step; transient_mv: how far 3V3 may fall during the step before its tightest load leaves its range: the rail's low at the step, 3.3 V x 98.5 % = 3.2505 V (Diodes AP2112 datasheet DS39724 Rev. 2-2 (https://www.diodes.com/assets/Datasheets/AP2112.pdf), AP2112-3.3 Electrical Characteristics: VOUT min x98.5 %) less the load regulation's 11.55 mV (same table: Load Regulation max 1 %/A x 3.3 V x 0.35 A), down to the ESP32-C3-MINI-1's 3.0 V (Espressif ESP32-C3-MINI-1 & MINI-1U Datasheet v2.2 (2026-05-06, https://documentation.espressif.com/esp32-c3-mini-1_datasheet_en.pdf), Table 6-2 Recommended Operating Conditions: VDD33 min 3.0 V). The AP2112's own load-step droop is not subtracted: its Load Transient figure is the 1.2 V part's scope trace, with no number)",
+      "name": "tol_pct",
+      "unit": "%",
+      "value": 1.5
+     }
+    ],
+    "lo": 0.0,
+    "net": "3V3"
+   },
+   {
+    "basis": "ground",
+    "certain": [
+     0.0,
+     0.0
+    ],
+    "ground": null,
+    "hi": 0.0,
+    "how": "a Ground(): the 0 V its domain is measured from",
+    "inputs": [],
+    "lo": 0.0,
+    "net": "GND"
+   },
+   {
+    "basis": "declared",
+    "certain": [
+     0.0,
+     3.6
+    ],
+    "ground": null,
+    "hi": 3.6,
+    "how": "NetReq(volts=3.6) written on the net",
+    "inputs": [
+     {
+      "from": "NetReq(USB_DP) line 216 (source: Universal Serial Bus Specification Revision 2.0, Table 7-7: VOH (high, driven) and VTERM (the upstream port's pull-up voltage) at most 3.6 V)",
+      "name": "volts",
+      "unit": "V",
+      "value": 3.6
+     }
+    ],
+    "lo": 0.0,
+    "net": "USB_DP"
+   },
+   {
+    "basis": "declared",
+    "certain": [
+     0.0,
+     3.6
+    ],
+    "ground": null,
+    "hi": 3.6,
+    "how": "NetReq(volts=3.6) written on the net",
+    "inputs": [
+     {
+      "from": "NetReq(USB_DN) line 216 (source: Universal Serial Bus Specification Revision 2.0, Table 7-7: VOH (high, driven) and VTERM (the upstream port's pull-up voltage) at most 3.6 V)",
+      "name": "volts",
+      "unit": "V",
+      "value": 3.6
+     }
+    ],
+    "lo": 0.0,
+    "net": "USB_DN"
+   },
+   {
+    "basis": "derived",
+    "certain": null,
+    "ground": null,
+    "hi": 3.3495,
+    "how": "from the parts that drive it: R_EN (resistor) from 3V3; SW_RST (switch) from GND; the hull of its sources (nothing settles one number it surely reaches)",
+    "inputs": [],
+    "lo": 0.0,
+    "net": "EN"
+   },
+   {
+    "basis": "derived",
+    "certain": null,
+    "ground": null,
+    "hi": 3.3495,
+    "how": "from the parts that drive it: R_BOOT (resistor) from 3V3; SW_BOOT (switch) from GND; U1.IO9 (unspecified: no role: may drive) at 3V3, GND; the hull of its sources (nothing settles one number it surely reaches)",
+    "inputs": [],
+    "lo": 0.0,
+    "net": "BOOT"
+   },
+   {
+    "basis": "derived",
+    "certain": null,
+    "ground": null,
+    "hi": 3.3495,
+    "how": "from the parts that drive its DC group: D1 (led) from GND; U1.IO10 (unspecified: no role: may drive) at 3V3, GND; the hull of its sources (nothing settles one number it surely reaches)",
+    "inputs": [],
+    "lo": 0.0,
+    "net": "LED"
+   },
+   {
+    "basis": "declared",
+    "certain": [
+     0.0,
+     2.18
+    ],
+    "ground": null,
+    "hi": 2.18,
+    "how": "NetReq(volts=2.18) written on the net",
+    "inputs": [
+     {
+      "from": "NetReq(CC1) line 217 (source: USB Type-C Cable and Connector Specification Release 2.5 (March 2026), Table 4-28: a sink's 5.1 kOhm +-20 % Rd to GND, max voltage on the pin 2.18 V)",
+      "name": "volts",
+      "unit": "V",
+      "value": 2.18
+     }
+    ],
+    "lo": 0.0,
+    "net": "CC1"
+   },
+   {
+    "basis": "declared",
+    "certain": [
+     0.0,
+     2.18
+    ],
+    "ground": null,
+    "hi": 2.18,
+    "how": "NetReq(volts=2.18) written on the net",
+    "inputs": [
+     {
+      "from": "NetReq(CC2) line 217 (source: USB Type-C Cable and Connector Specification Release 2.5 (March 2026), Table 4-28: a sink's 5.1 kOhm +-20 % Rd to GND, max voltage on the pin 2.18 V)",
+      "name": "volts",
+      "unit": "V",
+      "value": 2.18
+     }
+    ],
+    "lo": 0.0,
+    "net": "CC2"
+   },
+   {
+    "basis": "derived",
+    "certain": null,
+    "ground": null,
+    "hi": 3.3495,
+    "how": "from the parts that drive its DC group: D1 (led) from GND; U1.IO10 (unspecified: no role: may drive) at 3V3, GND; the hull of its sources (nothing settles one number it surely reaches)",
+    "inputs": [],
+    "lo": 0.0,
+    "net": "LED_A"
+   }
+  ],
+  "paths": [
+   {
+    "links": [
+     {
+      "amps": {
+       "derived": {
+        "formula": "the Path's amps=",
+        "inputs": [
+         {
+          "from": "Path(VBUS:J1.VBUS>U2.VIN) line 229",
+          "name": "amps",
+          "unit": "A",
+          "value": 0.5
+         }
+        ],
+        "notes": [],
+        "unit": "A",
+        "value": 0.5
+       }
+      },
+      "from": "J1.VBUS",
+      "layers": [
+       {
+        "current": {
+         "not_derived": {
+          "missing": [
+           "Path(temp_rise_c=)"
+          ],
+          "reason": "0.5 A sets a width only with the temperature rise it may cause (path.no_temp_rise)"
+         }
+        },
+        "impedance": null,
+        "layer": "F.Cu",
+        "width": {
+         "not_derived": {
+          "missing": [
+           "Path(temp_rise_c=)"
+          ],
+          "reason": "0.5 A sets a width only with the temperature rise it may cause (path.no_temp_rise)"
+         }
+        }
+       },
+       {
+        "current": {
+         "not_derived": {
+          "missing": [
+           "Path(temp_rise_c=)"
+          ],
+          "reason": "0.5 A sets a width only with the temperature rise it may cause (path.no_temp_rise)"
+         }
+        },
+        "impedance": null,
+        "layer": "B.Cu",
+        "width": {
+         "not_derived": {
+          "missing": [
+           "Path(temp_rise_c=)"
+          ],
+          "reason": "0.5 A sets a width only with the temperature rise it may cause (path.no_temp_rise)"
+         }
+        }
+       }
+      ],
+      "lead": false,
+      "one_via_drill": null,
+      "to": "U2.VIN",
+      "via_amps": null,
+      "vias_per_change": null
+     },
+     {
+      "amps": {
+       "derived": {
+        "formula": "the station's throughput split evenly over its pads",
+        "inputs": [
+         {
+          "from": "the larger of the currents the Paths ending at the station bring and those starting there take",
+          "name": "throughput",
+          "unit": "A",
+          "value": 0.5
+         },
+         {
+          "from": "J1.VBUS: J1.A4B9, J1.B4A9",
+          "name": "pads",
+          "unit": "count",
+          "value": 2.0
+         }
+        ],
+        "notes": [
+         "an assumption: the board files do not say how the mate divides the current between the pads"
+        ],
+        "unit": "A",
+        "value": 0.25
+       }
+      },
+      "from": "J1.A4B9",
+      "layers": [
+       {
+        "current": {
+         "not_derived": {
+          "missing": [
+           "Path(temp_rise_c=)"
+          ],
+          "reason": "0.25 A sets a width only with the temperature rise it may cause (path.no_temp_rise)"
+         }
+        },
+        "impedance": null,
+        "layer": "F.Cu",
+        "width": {
+         "not_derived": {
+          "missing": [
+           "Path(temp_rise_c=)"
+          ],
+          "reason": "0.25 A sets a width only with the temperature rise it may cause (path.no_temp_rise)"
+         }
+        }
+       },
+       {
+        "current": {
+         "not_derived": {
+          "missing": [
+           "Path(temp_rise_c=)"
+          ],
+          "reason": "0.25 A sets a width only with the temperature rise it may cause (path.no_temp_rise)"
+         }
+        },
+        "impedance": null,
+        "layer": "B.Cu",
+        "width": {
+         "not_derived": {
+          "missing": [
+           "Path(temp_rise_c=)"
+          ],
+          "reason": "0.25 A sets a width only with the temperature rise it may cause (path.no_temp_rise)"
+         }
+        }
+       }
+      ],
+      "lead": true,
+      "one_via_drill": null,
+      "to": "tee(J1.VBUS)",
+      "via_amps": null,
+      "vias_per_change": null
+     },
+     {
+      "amps": {
+       "derived": {
+        "formula": "the station's throughput split evenly over its pads",
+        "inputs": [
+         {
+          "from": "the larger of the currents the Paths ending at the station bring and those starting there take",
+          "name": "throughput",
+          "unit": "A",
+          "value": 0.5
+         },
+         {
+          "from": "J1.VBUS: J1.A4B9, J1.B4A9",
+          "name": "pads",
+          "unit": "count",
+          "value": 2.0
+         }
+        ],
+        "notes": [
+         "an assumption: the board files do not say how the mate divides the current between the pads"
+        ],
+        "unit": "A",
+        "value": 0.25
+       }
+      },
+      "from": "J1.B4A9",
+      "layers": [
+       {
+        "current": {
+         "not_derived": {
+          "missing": [
+           "Path(temp_rise_c=)"
+          ],
+          "reason": "0.25 A sets a width only with the temperature rise it may cause (path.no_temp_rise)"
+         }
+        },
+        "impedance": null,
+        "layer": "F.Cu",
+        "width": {
+         "not_derived": {
+          "missing": [
+           "Path(temp_rise_c=)"
+          ],
+          "reason": "0.25 A sets a width only with the temperature rise it may cause (path.no_temp_rise)"
+         }
+        }
+       },
+       {
+        "current": {
+         "not_derived": {
+          "missing": [
+           "Path(temp_rise_c=)"
+          ],
+          "reason": "0.25 A sets a width only with the temperature rise it may cause (path.no_temp_rise)"
+         }
+        },
+        "impedance": null,
+        "layer": "B.Cu",
+        "width": {
+         "not_derived": {
+          "missing": [
+           "Path(temp_rise_c=)"
+          ],
+          "reason": "0.25 A sets a width only with the temperature rise it may cause (path.no_temp_rise)"
+         }
+        }
+       }
+      ],
+      "lead": true,
+      "one_via_drill": null,
+      "to": "tee(J1.VBUS)",
+      "via_amps": null,
+      "vias_per_change": null
+     }
+    ],
+    "net": "VBUS",
+    "pour": null,
+    "req": "Path(VBUS:J1.VBUS>U2.VIN)"
+   },
+   {
+    "links": [
+     {
+      "amps": {
+       "derived": {
+        "formula": "the Path's amps=",
+        "inputs": [
+         {
+          "from": "Path(3V3:U2.VOUT>U1.3V3) line 230",
+          "name": "amps",
+          "unit": "A",
+          "value": 0.5
+         }
+        ],
+        "notes": [],
+        "unit": "A",
+        "value": 0.5
+       }
+      },
+      "from": "U2.VOUT",
+      "layers": [
+       {
+        "current": {
+         "not_derived": {
+          "missing": [
+           "Path(temp_rise_c=)"
+          ],
+          "reason": "0.5 A sets a width only with the temperature rise it may cause (path.no_temp_rise)"
+         }
+        },
+        "impedance": null,
+        "layer": "F.Cu",
+        "width": {
+         "not_derived": {
+          "missing": [
+           "Path(temp_rise_c=)"
+          ],
+          "reason": "0.5 A sets a width only with the temperature rise it may cause (path.no_temp_rise)"
+         }
+        }
+       },
+       {
+        "current": {
+         "not_derived": {
+          "missing": [
+           "Path(temp_rise_c=)"
+          ],
+          "reason": "0.5 A sets a width only with the temperature rise it may cause (path.no_temp_rise)"
+         }
+        },
+        "impedance": null,
+        "layer": "B.Cu",
+        "width": {
+         "not_derived": {
+          "missing": [
+           "Path(temp_rise_c=)"
+          ],
+          "reason": "0.5 A sets a width only with the temperature rise it may cause (path.no_temp_rise)"
+         }
+        }
+       }
+      ],
+      "lead": false,
+      "one_via_drill": null,
+      "to": "U1.3V3",
+      "via_amps": null,
+      "vias_per_change": null
+     }
+    ],
+    "net": "3V3",
+    "pour": null,
+    "req": "Path(3V3:U2.VOUT>U1.3V3)"
+   },
+   {
+    "links": [
+     {
+      "amps": null,
+      "from": "J1.A6",
+      "layers": [
+       {
+        "current": null,
+        "impedance": null,
+        "layer": "F.Cu",
+        "width": null
+       },
+       {
+        "current": null,
+        "impedance": null,
+        "layer": "B.Cu",
+        "width": null
+       }
+      ],
+      "lead": false,
+      "one_via_drill": null,
+      "to": "U3.1",
+      "via_amps": null,
+      "vias_per_change": null
+     },
+     {
+      "amps": null,
+      "from": "U3.1",
+      "layers": [
+       {
+        "current": null,
+        "impedance": null,
+        "layer": "F.Cu",
+        "width": null
+       },
+       {
+        "current": null,
+        "impedance": null,
+        "layer": "B.Cu",
+        "width": null
+       }
+      ],
+      "lead": false,
+      "one_via_drill": null,
+      "to": "U1.27",
+      "via_amps": null,
+      "vias_per_change": null
+     }
+    ],
+    "net": "USB_DP",
+    "pour": null,
+    "req": "Path(USB_DP:J1.A6>U3.1>U1.27)"
+   },
+   {
+    "links": [
+     {
+      "amps": null,
+      "from": "J1.A7",
+      "layers": [
+       {
+        "current": null,
+        "impedance": null,
+        "layer": "F.Cu",
+        "width": null
+       },
+       {
+        "current": null,
+        "impedance": null,
+        "layer": "B.Cu",
+        "width": null
+       }
+      ],
+      "lead": false,
+      "one_via_drill": null,
+      "to": "U3.3",
+      "via_amps": null,
+      "vias_per_change": null
+     },
+     {
+      "amps": null,
+      "from": "U3.3",
+      "layers": [
+       {
+        "current": null,
+        "impedance": null,
+        "layer": "F.Cu",
+        "width": null
+       },
+       {
+        "current": null,
+        "impedance": null,
+        "layer": "B.Cu",
+        "width": null
+       }
+      ],
+      "lead": false,
+      "one_via_drill": null,
+      "to": "U1.26",
+      "via_amps": null,
+      "vias_per_change": null
+     }
+    ],
+    "net": "USB_DN",
+    "pour": null,
+    "req": "Path(USB_DN:J1.A7>U3.3>U1.26)"
+   }
+  ],
+  "pin_spacing": [
+   {
+    "judged": 73,
+    "net_pairs": [
+     [
+      "GND",
+      "VBUS",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "GND to VBUS: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 5.5
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "GND",
+      "CC1",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "GND to CC1: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 2.18
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "GND",
+      "USB_DP",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "GND to USB_DP: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.6
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "GND",
+      "USB_DN",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "GND to USB_DN: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.6
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "GND",
+      "CC2",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "GND to CC2: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 2.18
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "VBUS",
+      "CC1",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "VBUS to CC1: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 5.5
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "VBUS",
+      "USB_DP",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "VBUS to USB_DP: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 5.5
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "VBUS",
+      "USB_DN",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "VBUS to USB_DN: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 5.5
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "VBUS",
+      "CC2",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "VBUS to CC2: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 5.5
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "CC1",
+      "USB_DP",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "CC1 to USB_DP: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.6
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "CC1",
+      "USB_DN",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "CC1 to USB_DN: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.6
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "CC1",
+      "CC2",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "CC1 to CC2: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 2.18
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "USB_DP",
+      "USB_DN",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "USB_DP to USB_DN: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.6
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "USB_DP",
+      "CC2",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "USB_DP to CC2: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.6
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "USB_DN",
+      "CC2",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "USB_DN to CC2: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.6
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ]
+    ],
+    "not_judged": [],
+    "reference": "J1",
+    "short": [
+     {
+      "exact": false,
+      "gap_mm": 0.100179,
+      "nets": [
+       "GND",
+       "VBUS"
+      ],
+      "pads": [
+       "A1B12",
+       "A4B9"
+      ],
+      "pins": [
+       "GND",
+       "VBUS"
+      ],
+      "required": {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "GND to VBUS: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 5.5
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     },
+     {
+      "exact": true,
+      "gap_mm": 0.099976,
+      "nets": [
+       "GND",
+       "VBUS"
+      ],
+      "pads": [
+       "B1A12",
+       "B4A9"
+      ],
+      "pins": [
+       "GND",
+       "VBUS"
+      ],
+      "required": {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "GND to VBUS: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 5.5
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     }
+    ],
+    "tightest": {
+     "exact": true,
+     "gap_mm": 0.099976,
+     "nets": [
+      "GND",
+      "VBUS"
+     ],
+     "pads": [
+      "B1A12",
+      "B4A9"
+     ],
+     "pins": [
+      "GND",
+      "VBUS"
+     ],
+     "required": {
+      "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+      "inputs": [
+       {
+        "from": "GND to VBUS: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+        "name": "volts",
+        "unit": "V",
+        "value": 5.5
+       }
+      ],
+      "notes": [
+       "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.13
+     }
+    }
+   },
+   {
+    "judged": 13,
+    "net_pairs": [
+     [
+      "USB_DP",
+      "GND",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "USB_DP to GND: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.6
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "USB_DP",
+      "USB_DN",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "USB_DP to USB_DN: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.6
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "USB_DP",
+      "VBUS",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "USB_DP to VBUS: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 5.5
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "GND",
+      "USB_DN",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "GND to USB_DN: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.6
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "GND",
+      "VBUS",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "GND to VBUS: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 5.5
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "USB_DN",
+      "VBUS",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "USB_DN to VBUS: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 5.5
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ]
+    ],
+    "not_judged": [],
+    "reference": "U3",
+    "short": [],
+    "tightest": {
+     "exact": true,
+     "gap_mm": 0.418,
+     "nets": [
+      "USB_DP",
+      "GND"
+     ],
+     "pads": [
+      "1",
+      "2"
+     ],
+     "pins": [
+      "I/O1",
+      "GND"
+     ],
+     "required": {
+      "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+      "inputs": [
+       {
+        "from": "USB_DP to GND: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+        "name": "volts",
+        "unit": "V",
+        "value": 3.6
+       }
+      ],
+      "notes": [
+       "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.13
+     }
+    }
+   },
+   {
+    "judged": 1,
+    "net_pairs": [
+     [
+      "CC1",
+      "GND",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "CC1 to GND: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 2.18
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ]
+    ],
+    "not_judged": [],
+    "reference": "R_CC1",
+    "short": [],
+    "tightest": {
+     "exact": true,
+     "gap_mm": 0.48,
+     "nets": [
+      "CC1",
+      "GND"
+     ],
+     "pads": [
+      "1",
+      "2"
+     ],
+     "pins": [
+      "1",
+      "2"
+     ],
+     "required": {
+      "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+      "inputs": [
+       {
+        "from": "CC1 to GND: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+        "name": "volts",
+        "unit": "V",
+        "value": 2.18
+       }
+      ],
+      "notes": [
+       "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.13
+     }
+    }
+   },
+   {
+    "judged": 1,
+    "net_pairs": [
+     [
+      "CC2",
+      "GND",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "CC2 to GND: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 2.18
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ]
+    ],
+    "not_judged": [],
+    "reference": "R_CC2",
+    "short": [],
+    "tightest": {
+     "exact": true,
+     "gap_mm": 0.48,
+     "nets": [
+      "CC2",
+      "GND"
+     ],
+     "pads": [
+      "1",
+      "2"
+     ],
+     "pins": [
+      "1",
+      "2"
+     ],
+     "required": {
+      "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+      "inputs": [
+       {
+        "from": "CC2 to GND: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+        "name": "volts",
+        "unit": "V",
+        "value": 2.18
+       }
+      ],
+      "notes": [
+       "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.13
+     }
+    }
+   },
+   {
+    "judged": 1,
+    "net_pairs": [
+     [
+      "VBUS",
+      "GND",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "VBUS to GND: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 5.5
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ]
+    ],
+    "not_judged": [],
+    "reference": "C_VBUS",
+    "short": [],
+    "tightest": {
+     "exact": true,
+     "gap_mm": 0.65,
+     "nets": [
+      "VBUS",
+      "GND"
+     ],
+     "pads": [
+      "1",
+      "2"
+     ],
+     "pins": [
+      "1",
+      "2"
+     ],
+     "required": {
+      "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+      "inputs": [
+       {
+        "from": "VBUS to GND: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+        "name": "volts",
+        "unit": "V",
+        "value": 5.5
+       }
+      ],
+      "notes": [
+       "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.13
+     }
+    }
+   },
+   {
+    "judged": 1,
+    "net_pairs": [
+     [
+      "VBUS",
+      "GND",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "VBUS to GND: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 5.5
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ]
+    ],
+    "not_judged": [],
+    "reference": "C_VBUS_HF",
+    "short": [],
+    "tightest": {
+     "exact": true,
+     "gap_mm": 0.4,
+     "nets": [
+      "VBUS",
+      "GND"
+     ],
+     "pads": [
+      "1",
+      "2"
+     ],
+     "pins": [
+      "1",
+      "2"
+     ],
+     "required": {
+      "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+      "inputs": [
+       {
+        "from": "VBUS to GND: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+        "name": "volts",
+        "unit": "V",
+        "value": 5.5
+       }
+      ],
+      "notes": [
+       "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.13
+     }
+    }
+   },
+   {
+    "judged": 5,
+    "net_pairs": [
+     [
+      "VBUS",
+      "GND",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "VBUS to GND: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 5.5
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "VBUS",
+      "3V3",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "VBUS to 3V3: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 5.5
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "GND",
+      "3V3",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "GND to 3V3: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.3495
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ]
+    ],
+    "not_judged": [],
+    "reference": "U2",
+    "short": [],
+    "tightest": {
+     "exact": true,
+     "gap_mm": 0.328,
+     "nets": [
+      "VBUS",
+      "GND"
+     ],
+     "pads": [
+      "1",
+      "2"
+     ],
+     "pins": [
+      "VIN",
+      "GND"
+     ],
+     "required": {
+      "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+      "inputs": [
+       {
+        "from": "VBUS to GND: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+        "name": "volts",
+        "unit": "V",
+        "value": 5.5
+       }
+      ],
+      "notes": [
+       "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.13
+     }
+    }
+   },
+   {
+    "judged": 1,
+    "net_pairs": [
+     [
+      "3V3",
+      "GND",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "3V3 to GND: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.3495
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ]
+    ],
+    "not_judged": [],
+    "reference": "C_3V3",
+    "short": [],
+    "tightest": {
+     "exact": true,
+     "gap_mm": 0.65,
+     "nets": [
+      "3V3",
+      "GND"
+     ],
+     "pads": [
+      "1",
+      "2"
+     ],
+     "pins": [
+      "1",
+      "2"
+     ],
+     "required": {
+      "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+      "inputs": [
+       {
+        "from": "3V3 to GND: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+        "name": "volts",
+        "unit": "V",
+        "value": 3.3495
+       }
+      ],
+      "notes": [
+       "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.13
+     }
+    }
+   },
+   {
+    "judged": 1,
+    "net_pairs": [
+     [
+      "3V3",
+      "GND",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "3V3 to GND: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.3495
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ]
+    ],
+    "not_judged": [],
+    "reference": "C_3V3_HF",
+    "short": [],
+    "tightest": {
+     "exact": true,
+     "gap_mm": 0.4,
+     "nets": [
+      "3V3",
+      "GND"
+     ],
+     "pads": [
+      "1",
+      "2"
+     ],
+     "pins": [
+      "1",
+      "2"
+     ],
+     "required": {
+      "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+      "inputs": [
+       {
+        "from": "3V3 to GND: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+        "name": "volts",
+        "unit": "V",
+        "value": 3.3495
+       }
+      ],
+      "notes": [
+       "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.13
+     }
+    }
+   },
+   {
+    "judged": 1,
+    "net_pairs": [
+     [
+      "3V3",
+      "EN",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "3V3 to EN: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.3495
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ]
+    ],
+    "not_judged": [],
+    "reference": "R_EN",
+    "short": [],
+    "tightest": {
+     "exact": true,
+     "gap_mm": 0.48,
+     "nets": [
+      "3V3",
+      "EN"
+     ],
+     "pads": [
+      "1",
+      "2"
+     ],
+     "pins": [
+      "1",
+      "2"
+     ],
+     "required": {
+      "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+      "inputs": [
+       {
+        "from": "3V3 to EN: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+        "name": "volts",
+        "unit": "V",
+        "value": 3.3495
+       }
+      ],
+      "notes": [
+       "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.13
+     }
+    }
+   },
+   {
+    "judged": 1,
+    "net_pairs": [
+     [
+      "EN",
+      "GND",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "EN to GND: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.3495
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ]
+    ],
+    "not_judged": [],
+    "reference": "C_EN",
+    "short": [],
+    "tightest": {
+     "exact": true,
+     "gap_mm": 0.4,
+     "nets": [
+      "EN",
+      "GND"
+     ],
+     "pads": [
+      "1",
+      "2"
+     ],
+     "pins": [
+      "1",
+      "2"
+     ],
+     "required": {
+      "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+      "inputs": [
+       {
+        "from": "EN to GND: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+        "name": "volts",
+        "unit": "V",
+        "value": 3.3495
+       }
+      ],
+      "notes": [
+       "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.13
+     }
+    }
+   },
+   {
+    "judged": 1,
+    "net_pairs": [
+     [
+      "EN",
+      "GND",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "EN to GND: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.3495
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ]
+    ],
+    "not_judged": [],
+    "reference": "SW_RST",
+    "short": [],
+    "tightest": {
+     "exact": true,
+     "gap_mm": 2.5,
+     "nets": [
+      "EN",
+      "GND"
+     ],
+     "pads": [
+      "1",
+      "2"
+     ],
+     "pins": [
+      "1",
+      "2"
+     ],
+     "required": {
+      "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+      "inputs": [
+       {
+        "from": "EN to GND: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+        "name": "volts",
+        "unit": "V",
+        "value": 3.3495
+       }
+      ],
+      "notes": [
+       "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.13
+     }
+    }
+   },
+   {
+    "judged": 1,
+    "net_pairs": [
+     [
+      "3V3",
+      "BOOT",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "3V3 to BOOT: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.3495
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ]
+    ],
+    "not_judged": [],
+    "reference": "R_BOOT",
+    "short": [],
+    "tightest": {
+     "exact": true,
+     "gap_mm": 0.48,
+     "nets": [
+      "3V3",
+      "BOOT"
+     ],
+     "pads": [
+      "1",
+      "2"
+     ],
+     "pins": [
+      "1",
+      "2"
+     ],
+     "required": {
+      "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+      "inputs": [
+       {
+        "from": "3V3 to BOOT: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+        "name": "volts",
+        "unit": "V",
+        "value": 3.3495
+       }
+      ],
+      "notes": [
+       "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.13
+     }
+    }
+   },
+   {
+    "judged": 1,
+    "net_pairs": [
+     [
+      "BOOT",
+      "GND",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "BOOT to GND: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.3495
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ]
+    ],
+    "not_judged": [],
+    "reference": "SW_BOOT",
+    "short": [],
+    "tightest": {
+     "exact": true,
+     "gap_mm": 2.5,
+     "nets": [
+      "BOOT",
+      "GND"
+     ],
+     "pads": [
+      "1",
+      "2"
+     ],
+     "pins": [
+      "1",
+      "2"
+     ],
+     "required": {
+      "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+      "inputs": [
+       {
+        "from": "BOOT to GND: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+        "name": "volts",
+        "unit": "V",
+        "value": 3.3495
+       }
+      ],
+      "notes": [
+       "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.13
+     }
+    }
+   },
+   {
+    "judged": 195,
+    "net_pairs": [
+     [
+      "GND",
+      "3V3",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "GND to 3V3: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.3495
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "GND",
+      "EN",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "GND to EN: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.3495
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "GND",
+      "LED",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "GND to LED: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.3495
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "GND",
+      "BOOT",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "GND to BOOT: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.3495
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "GND",
+      "USB_DN",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "GND to USB_DN: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.6
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "GND",
+      "USB_DP",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "GND to USB_DP: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.6
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "3V3",
+      "EN",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "3V3 to EN: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.3495
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "3V3",
+      "LED",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "3V3 to LED: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.3495
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "3V3",
+      "BOOT",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "3V3 to BOOT: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.3495
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "3V3",
+      "USB_DN",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "3V3 to USB_DN: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.6
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "3V3",
+      "USB_DP",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "3V3 to USB_DP: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.6
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "EN",
+      "LED",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "EN to LED: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.3495
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "EN",
+      "BOOT",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "EN to BOOT: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.3495
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "EN",
+      "USB_DN",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "EN to USB_DN: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.6
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "EN",
+      "USB_DP",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "EN to USB_DP: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.6
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "LED",
+      "BOOT",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "LED to BOOT: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.3495
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "LED",
+      "USB_DN",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "LED to USB_DN: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.6
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "LED",
+      "USB_DP",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "LED to USB_DP: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.6
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "BOOT",
+      "USB_DN",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "BOOT to USB_DN: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.6
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "BOOT",
+      "USB_DP",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "BOOT to USB_DP: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.6
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ],
+     [
+      "USB_DN",
+      "USB_DP",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "USB_DN to USB_DP: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.6
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ]
+    ],
+    "not_judged": [],
+    "reference": "U1",
+    "short": [],
+    "tightest": {
+     "exact": true,
+     "gap_mm": 0.4,
+     "nets": [
+      "GND",
+      "3V3"
+     ],
+     "pads": [
+      "2",
+      "3"
+     ],
+     "pins": [
+      "GND",
+      "3V3"
+     ],
+     "required": {
+      "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+      "inputs": [
+       {
+        "from": "GND to 3V3: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+        "name": "volts",
+        "unit": "V",
+        "value": 3.3495
+       }
+      ],
+      "notes": [
+       "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.13
+     }
+    }
+   },
+   {
+    "judged": 1,
+    "net_pairs": [
+     [
+      "3V3",
+      "GND",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "3V3 to GND: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.3495
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ]
+    ],
+    "not_judged": [],
+    "reference": "C_MCU",
+    "short": [],
+    "tightest": {
+     "exact": true,
+     "gap_mm": 0.65,
+     "nets": [
+      "3V3",
+      "GND"
+     ],
+     "pads": [
+      "1",
+      "2"
+     ],
+     "pins": [
+      "1",
+      "2"
+     ],
+     "required": {
+      "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+      "inputs": [
+       {
+        "from": "3V3 to GND: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+        "name": "volts",
+        "unit": "V",
+        "value": 3.3495
+       }
+      ],
+      "notes": [
+       "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.13
+     }
+    }
+   },
+   {
+    "judged": 1,
+    "net_pairs": [
+     [
+      "3V3",
+      "GND",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "3V3 to GND: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.3495
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ]
+    ],
+    "not_judged": [],
+    "reference": "C_MCU_HF",
+    "short": [],
+    "tightest": {
+     "exact": true,
+     "gap_mm": 0.4,
+     "nets": [
+      "3V3",
+      "GND"
+     ],
+     "pads": [
+      "1",
+      "2"
+     ],
+     "pins": [
+      "1",
+      "2"
+     ],
+     "required": {
+      "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+      "inputs": [
+       {
+        "from": "3V3 to GND: solved: the largest difference of the two nets' forms over their sources' ranges, at every tolerance corner",
+        "name": "volts",
+        "unit": "V",
+        "value": 3.3495
+       }
+      ],
+      "notes": [
+       "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.13
+     }
+    }
+   },
+   {
+    "judged": 1,
+    "net_pairs": [
+     [
+      "LED",
+      "LED_A",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "LED to LED_A: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.3495
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ]
+    ],
+    "not_judged": [],
+    "reference": "R_LED",
+    "short": [],
+    "tightest": {
+     "exact": true,
+     "gap_mm": 0.48,
+     "nets": [
+      "LED",
+      "LED_A"
+     ],
+     "pads": [
+      "1",
+      "2"
+     ],
+     "pins": [
+      "1",
+      "2"
+     ],
+     "required": {
+      "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+      "inputs": [
+       {
+        "from": "LED to LED_A: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+        "name": "volts",
+        "unit": "V",
+        "value": 3.3495
+       }
+      ],
+      "notes": [
+       "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.13
+     }
+    }
+   },
+   {
+    "judged": 1,
+    "net_pairs": [
+     [
+      "LED_A",
+      "GND",
+      {
+       "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+       "inputs": [
+        {
+         "from": "LED_A to GND: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+         "name": "volts",
+         "unit": "V",
+         "value": 3.3495
+        }
+       ],
+       "notes": [
+        "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+       ],
+       "unit": "mm",
+       "value": 0.13
+      }
+     ]
+    ],
+    "not_judged": [],
+    "reference": "D1",
+    "short": [],
+    "tightest": {
+     "exact": true,
+     "gap_mm": 0.7,
+     "nets": [
+      "LED_A",
+      "GND"
+     ],
+     "pads": [
+      "1",
+      "2"
+     ],
+     "pins": [
+      "A",
+      "K"
+     ],
+     "required": {
+      "formula": "IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V",
+      "inputs": [
+       {
+        "from": "LED_A to GND: the largest difference the two ranges allow: max(a.hi - b.lo, b.hi - a.lo)",
+        "name": "volts",
+        "unit": "V",
+        "value": 3.3495
+       }
+      ],
+      "notes": [
+       "no coating declared; A7 and A8 agree up to 30 V, so the altitude does not matter"
+      ],
+      "unit": "mm",
+      "value": 0.13
+     }
+    }
+   }
+  ],
+  "rails": [
+   {
+    "loop_max_nh": {
+     "not_derived": {
+      "missing": [
+       "Rail(step_ns=)"
+      ],
+      "reason": "the decoupling-loop budget needs the rail's transient excursion and its load step"
+     }
+    },
+    "net": "VBUS",
+    "req": "Rail(VBUS)"
+   },
+   {
+    "loop_max_nh": {
+     "not_derived": {
+      "missing": [
+       "Rail(step_ns=)"
+      ],
+      "reason": "the decoupling-loop budget needs the rail's transient excursion and its load step"
+     }
+    },
+    "net": "3V3",
+    "req": "Rail(3V3)"
+   }
+  ],
+  "ratings": [
+   {
+    "limit": 6.5,
+    "rating": "volts_max (EN)",
+    "reference": "U2",
+    "status": "pass",
+    "unit": "V",
+    "value": {
+     "derived": {
+      "formula": "the largest voltage the rest of the circuit surely puts on the pin's net",
+      "inputs": [
+       {
+        "from": "compile's voltage range",
+        "name": "VBUS.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "compile's voltage range",
+        "name": "VBUS.hi",
+        "unit": "V",
+        "value": 5.5
+       }
+      ],
+      "notes": [],
+      "unit": "V",
+      "value": 5.5
+     }
+    }
+   },
+   {
+    "limit": 6.5,
+    "rating": "volts_max (GND)",
+    "reference": "U2",
+    "status": "pass",
+    "unit": "V",
+    "value": {
+     "derived": {
+      "formula": "the largest voltage the rest of the circuit surely puts on the pin's net",
+      "inputs": [
+       {
+        "from": "compile's voltage range",
+        "name": "GND.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "compile's voltage range",
+        "name": "GND.hi",
+        "unit": "V",
+        "value": 0.0
+       }
+      ],
+      "notes": [],
+      "unit": "V",
+      "value": 0.0
+     }
+    }
+   },
+   {
+    "limit": 6.5,
+    "rating": "volts_max (VIN)",
+    "reference": "U2",
+    "status": "pass",
+    "unit": "V",
+    "value": {
+     "derived": {
+      "formula": "the largest voltage the rest of the circuit surely puts on the pin's net",
+      "inputs": [
+       {
+        "from": "compile's voltage range",
+        "name": "VBUS.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "compile's voltage range",
+        "name": "VBUS.hi",
+        "unit": "V",
+        "value": 5.5
+       }
+      ],
+      "notes": [],
+      "unit": "V",
+      "value": 5.5
+     }
+    }
+   },
+   {
+    "limit": 6.5,
+    "rating": "volts_max (VOUT)",
+    "reference": "U2",
+    "status": "pass",
+    "unit": "V",
+    "value": {
+     "derived": {
+      "formula": "the largest voltage the rest of the circuit surely puts on the pin's net",
+      "inputs": [
+       {
+        "from": "compile's voltage range",
+        "name": "3V3.lo",
+        "unit": "V",
+        "value": 0.0
+       },
+       {
+        "from": "compile's voltage range",
+        "name": "3V3.hi",
+        "unit": "V",
+        "value": 3.3495
+       }
+      ],
+      "notes": [],
+      "unit": "V",
+      "value": 3.3495
+     }
+    }
+   }
+  ],
+  "timing": [],
+  "width_standard": "max",
+  "width_standard_source": {
+   "cite": "owner preference, docs/direction.md §0.4b: the larger of IPC-2221 and IPC-2152",
+   "kind": "fab",
+   "profile": "jlcpcb_2l_1oz"
+  }
+ },
+ "facts": [
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 28
+   },
+   "code": "part.mask_bridge",
+   "items": [],
+   "message": "J1 (TYPE-C-31-M-12): the solder-mask dam between pads of different nets is under the fab's 0.13 mm (jlcpcb_2l_1oz): J1.GND (pad A1B12) / J1.VBUS (pad A4B9) (GND, VBUS): gap 0.100179 mm (at least: pcbc holds this copper by a superset, so the gap is not derived), mask margins 0 + 0 mm, dam 0.100179 mm; J1.GND (pad B1A12) / J1.VBUS (pad B4A9) (GND, VBUS): gap 0.099976 mm, mask margins 0 + 0 mm, dam 0.099976 mm",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": {
+    "kind": "part",
+    "reference": "J1"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 28
+   },
+   "code": "part.pin_spacing",
+   "items": [
+    "GND",
+    "VBUS"
+   ],
+   "message": "J1 (TYPE-C-31-M-12): its own pins are too close for the voltage between them (IPC-2221C Table 6-1, component leads): GND (pad B1A12, GND) and VBUS (pad B4A9, VBUS) are 0.099976 mm apart; 5.5 V between them asks 0.13 mm",
+   "numbers": {
+    "worst_margin": {
+     "unit": "mm",
+     "value": -0.030024
+    }
+   },
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": {
+    "kind": "part",
+    "reference": "J1"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 28
+   },
+   "code": "part.pin_spacing_bound",
+   "items": [
+    "GND",
+    "VBUS"
+   ],
+   "message": "J1 (TYPE-C-31-M-12): measured on pad copper pcbc can only hold by a superset, these pins' gap is at least what is shown, which is under the voltage's spacing: the true gap is not derived, so the build stops until the land is drawn in copper pcbc measures exactly: GND (pad A1B12, GND) and VBUS (pad A4B9, VBUS) are 0.100179 mm apart; 5.5 V between them asks 0.13 mm",
+   "numbers": {
+    "worst_margin": {
+     "unit": "mm",
+     "value": -0.029821
+    }
+   },
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": {
+    "kind": "part",
+    "reference": "J1"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 199
+   },
+   "code": "pair.no_gap",
+   "items": [],
+   "message": "Pair(USB_DP/USB_DN): no gap_mm=, and fab profile jlcpcb_2l_1oz publishes no 90 ohm differential row: a pair's width and gap are two unknowns of one impedance",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": "Pair(USB_DP/USB_DN)",
+   "severity": "error",
+   "subject": {
+    "kind": "pair",
+    "n": "USB_DN",
+    "p": "USB_DP"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 229
+   },
+   "code": "path.no_temp_rise",
+   "items": [],
+   "message": "Path(VBUS:J1.VBUS>U2.VIN): amps=0.5 sizes copper, and no temp_rise_c= says how hot that copper may run",
+   "numbers": {
+    "amps": {
+     "unit": "A",
+     "value": 0.5
+    }
+   },
+   "places": [],
+   "related": [],
+   "req": "Path(VBUS:J1.VBUS>U2.VIN)",
+   "severity": "error",
+   "subject": {
+    "kind": "path",
+    "net": "VBUS",
+    "stations": [
+     "J1.VBUS",
+     "U2.VIN"
+    ]
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 230
+   },
+   "code": "path.no_temp_rise",
+   "items": [],
+   "message": "Path(3V3:U2.VOUT>U1.3V3): amps=0.5 sizes copper, and no temp_rise_c= says how hot that copper may run",
+   "numbers": {
+    "amps": {
+     "unit": "A",
+     "value": 0.5
+    }
+   },
+   "places": [],
+   "related": [],
+   "req": "Path(3V3:U2.VOUT>U1.3V3)",
+   "severity": "error",
+   "subject": {
+    "kind": "path",
+    "net": "3V3",
+    "stations": [
+     "U2.VOUT",
+     "U1.3V3"
+    ]
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 28
+   },
+   "code": "part.pad_gap_fab",
+   "items": [],
+   "message": "J1 (TYPE-C-31-M-12): SMD pads of different nets closer than the fab's 0.15 mm (jlcpcb_2l_1oz): J1.GND (pad A1B12) / J1.VBUS (pad A4B9) (GND, VBUS): 0.100179 mm (at least: pcbc holds this copper by a superset, so the gap is not derived); J1.GND (pad B1A12) / J1.VBUS (pad B4A9) (GND, VBUS): 0.099976 mm; J1.VBUS (pad B4A9) / J1.CC2 (pad B5) (VBUS, CC2): 0.149848 mm",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "part",
+    "reference": "J1"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 199
+   },
+   "code": "pair.no_skew",
+   "items": [],
+   "message": "Pair(USB_DP/USB_DN): no skew_ps=; intra-pair skew is not checked",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": "Pair(USB_DP/USB_DN)",
+   "severity": "warning",
+   "subject": {
+    "kind": "pair",
+    "n": "USB_DN",
+    "p": "USB_DP"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 199
+   },
+   "code": "pair.no_uncoupled",
+   "items": [],
+   "message": "Pair(USB_DP/USB_DN): no uncoupled_mm=; uncoupled length is not checked",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": "Pair(USB_DP/USB_DN)",
+   "severity": "warning",
+   "subject": {
+    "kind": "pair",
+    "n": "USB_DN",
+    "p": "USB_DP"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 204
+   },
+   "code": "rail.partial",
+   "items": [
+    "ripple_mv",
+    "step_ns"
+   ],
+   "message": "Rail(VBUS): no ripple_mv=, step_ns=; the rail's budgets they set are not checked and the decoupling and loop budgets that derive from them are not derived (its voltage, which spacing derives from, is given)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": "Rail(VBUS)",
+   "severity": "warning",
+   "subject": {
+    "kind": "rail",
+    "net": "VBUS"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 218
+   },
+   "code": "rail.partial",
+   "items": [
+    "ripple_mv",
+    "step_ns"
+   ],
+   "message": "Rail(3V3): no ripple_mv=, step_ns=; the rail's budgets they set are not checked and the decoupling and loop budgets that derive from them are not derived (its voltage, which spacing derives from, is given)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": "Rail(3V3)",
+   "severity": "warning",
+   "subject": {
+    "kind": "rail",
+    "net": "3V3"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 229
+   },
+   "code": "spec.no_source",
+   "items": [
+    "amps"
+   ],
+   "message": "Path(VBUS:J1.VBUS>U2.VIN): amps written with no source=",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": "Path(VBUS:J1.VBUS>U2.VIN)",
+   "severity": "warning",
+   "subject": {
+    "kind": "path",
+    "net": "VBUS",
+    "stations": [
+     "J1.VBUS",
+     "U2.VIN"
+    ]
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 230
+   },
+   "code": "spec.no_source",
+   "items": [
+    "amps"
+   ],
+   "message": "Path(3V3:U2.VOUT>U1.3V3): amps written with no source=",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": "Path(3V3:U2.VOUT>U1.3V3)",
+   "severity": "warning",
+   "subject": {
+    "kind": "path",
+    "net": "3V3",
+    "stations": [
+     "U2.VOUT",
+     "U1.3V3"
+    ]
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 237
+   },
+   "code": "spec.no_source",
+   "items": [
+    "watts"
+   ],
+   "message": "Thermal(U1.49): watts written with no source=",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": "Thermal(U1.49)",
+   "severity": "warning",
+   "subject": {
+    "kind": "pad",
+    "pad": "U1.49"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 237
+   },
+   "code": "thermal.no_rise",
+   "items": [],
+   "message": "Thermal(U1.49): neither rise_c= nor tj_max_c=; the land's heat has no limit to be judged against",
+   "numbers": {
+    "watts": {
+     "unit": "W",
+     "value": 0.35
+    }
+   },
+   "places": [],
+   "related": [],
+   "req": "Thermal(U1.49)",
+   "severity": "warning",
+   "subject": {
+    "kind": "pad",
+    "pad": "U1.49"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/DIODES/AP2112K-3.3TRG1/part.star",
+    "line": 3
+   },
+   "code": "part.no_3d",
+   "items": [
+    "SOT-25-5_L2.9-W1.6-P0.95-LS2.8-BL.step"
+   ],
+   "message": "AP2112K-3.3TRG1: its footprint names 3D model(s) not in the part directory: SOT-25-5_L2.9-W1.6-P0.95-LS2.8-BL.step; the board's render and assembly review have no body for it",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "library",
+    "part": "components/DIODES/AP2112K-3.3TRG1"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/Espressif/ESP32-C3-MINI-1-N4/part.star",
+    "line": 6
+   },
+   "code": "part.no_3d",
+   "items": [
+    "WIFIM-SMD_ESP32-C3-MINI-1.step"
+   ],
+   "message": "ESP32-C3-MINI-1-N4: its footprint names 3D model(s) not in the part directory: WIFIM-SMD_ESP32-C3-MINI-1.step; the board's render and assembly review have no body for it",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "library",
+    "part": "components/Espressif/ESP32-C3-MINI-1-N4"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/HRO/TYPE-C-31-M-12/part.star",
+    "line": 1
+   },
+   "code": "part.no_3d",
+   "items": [
+    "USB-C_SMD-TYPE-C-31-M-12_1.step"
+   ],
+   "message": "TYPE-C-31-M-12: its footprint names 3D model(s) not in the part directory: USB-C_SMD-TYPE-C-31-M-12_1.step; the board's render and assembly review have no body for it",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "library",
+    "part": "components/HRO/TYPE-C-31-M-12"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/KENTO/KT-0603R/part.star",
+    "line": 3
+   },
+   "code": "part.no_3d",
+   "items": [
+    "LED-SMD_L1.6-W0.8-R-RD.step"
+   ],
+   "message": "KT-0603R: its footprint names 3D model(s) not in the part directory: LED-SMD_L1.6-W0.8-R-RD.step; the board's render and assembly review have no body for it",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "library",
+    "part": "components/KENTO/KT-0603R"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/Omron/B3U-1000P/part.star",
+    "line": 1
+   },
+   "code": "part.no_3d",
+   "items": [
+    "${KICAD10_3DMODEL_DIR}/Button_Switch_SMD.3dshapes/SW_SPST_B3U-1000P.step"
+   ],
+   "message": "B3U-1000P: its footprint names 3D model(s) not in the part directory: ${KICAD10_3DMODEL_DIR}/Button_Switch_SMD.3dshapes/SW_SPST_B3U-1000P.step; the board's render and assembly review have no body for it",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "library",
+    "part": "components/Omron/B3U-1000P"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/UMW/USBLC6-2SC6/part.star",
+    "line": 3
+   },
+   "code": "part.no_3d",
+   "items": [
+    "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.step"
+   ],
+   "message": "USBLC6-2SC6: its footprint names 3D model(s) not in the part directory: SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.step; the board's render and assembly review have no body for it",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "library",
+    "part": "components/UMW/USBLC6-2SC6"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 42
+   },
+   "code": "part.registration",
+   "items": [],
+   "message": "0402WGF5101TCE (C25905): CPL rotation not registered: no JLC footprint for C25905 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C25905); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "passive:R:0402:0402WGF5101TCE:C25905:UniOhm"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 62
+   },
+   "code": "part.registration",
+   "items": [],
+   "message": "CL10A106KO8NQNC (C962136): CPL rotation not registered: no JLC footprint for C962136 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C962136); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "passive:C:0603:CL10A106KO8NQNC:C962136:Samsung"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 72
+   },
+   "code": "part.registration",
+   "items": [],
+   "message": "CL05B104KO5NNNC (C1525): CPL rotation not registered: no JLC footprint for C1525 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C1525); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "passive:C:0402:CL05B104KO5NNNC:C1525:Samsung"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 84
+   },
+   "code": "part.registration",
+   "items": [],
+   "message": "CL10A106KP8NNNC (C19702): CPL rotation not registered: no JLC footprint for C19702 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C19702); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "passive:C:0603:CL10A106KP8NNNC:C19702:Samsung"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 105
+   },
+   "code": "part.registration",
+   "items": [],
+   "message": "0402WGF1002TCE (C25744): CPL rotation not registered: no JLC footprint for C25744 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C25744); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "passive:R:0402:0402WGF1002TCE:C25744:UniOhm"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 115
+   },
+   "code": "part.registration",
+   "items": [],
+   "message": "CL05A105KA5NQNC (C52923): CPL rotation not registered: no JLC footprint for C52923 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C52923); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "passive:C:0402:CL05A105KA5NQNC:C52923:Samsung"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 172
+   },
+   "code": "part.registration",
+   "items": [],
+   "message": "0402WGF1001TCE (C11702): CPL rotation not registered: no JLC footprint for C11702 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C11702); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "passive:R:0402:0402WGF1001TCE:C11702:UniOhm"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 199
+   },
+   "code": "impedance.layers_narrowed",
+   "items": [
+    "B.Cu"
+   ],
+   "message": "Pair(USB_DP/USB_DN): no layers=, so it runs only where pcbc derives its impedance (F.Cu); left out: B.Cu (no Plane() on a copper layer next to B.Cu)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": "Pair(USB_DP/USB_DN)",
+   "severity": "note",
+   "subject": {
+    "kind": "pair",
+    "n": "USB_DN",
+    "p": "USB_DP"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/DIODES/AP2112K-3.3TRG1/part.star",
+    "line": 3
+   },
+   "code": "part.pin_roles",
+   "items": [
+    "NC"
+   ],
+   "message": "AP2112K-3.3TRG1: pin(s) NC have no role in part.star (pin_roles=) and a symbol type that states none: a net one of them may drive is bounded by AP2112K-3.3TRG1's supplies, never a number it surely reaches",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/DIODES/AP2112K-3.3TRG1"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/Espressif/ESP32-C3-MINI-1-N4/part.star",
+    "line": 6
+   },
+   "code": "part.pin_roles",
+   "items": [
+    "NC",
+    "IO2",
+    "IO3",
+    "IO0",
+    "IO1",
+    "IO10",
+    "IO4",
+    "IO5",
+    "IO6",
+    "IO7",
+    "IO8",
+    "IO9",
+    "IO18",
+    "IO19",
+    "RXD0",
+    "TXD0"
+   ],
+   "message": "ESP32-C3-MINI-1-N4: pin(s) NC, IO2, IO3, IO0, IO1, IO10, IO4, IO5, IO6, IO7, IO8, IO9, IO18, IO19, RXD0, TXD0 have no role in part.star (pin_roles=) and a symbol type that states none: a net one of them may drive is bounded by ESP32-C3-MINI-1-N4's supplies, never a number it surely reaches",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/Espressif/ESP32-C3-MINI-1-N4"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/Omron/B3U-1000P/part.star",
+    "line": 1
+   },
+   "code": "part.registration",
+   "items": [],
+   "message": "B3U-1000P (C231329): CPL rotation not registered: no JLC footprint for C231329 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C231329); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/Omron/B3U-1000P"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/UMW/USBLC6-2SC6/part.star",
+    "line": 3
+   },
+   "code": "part.pin_roles",
+   "items": [
+    "I/O1",
+    "GND",
+    "I/O2",
+    "VBUS"
+   ],
+   "message": "USBLC6-2SC6: pin(s) I/O1, GND, I/O2, VBUS have no role in part.star (pin_roles=) and a symbol type that states none: a net one of them may drive is bounded by USBLC6-2SC6's supplies, never a number it surely reaches",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/UMW/USBLC6-2SC6"
+   },
+   "trace": []
+  }
+ ],
+ "ok": false,
+ "registrations": [
+  {
+   "evidence": "the board footprint is JLC's own for C165948 (its LCSC Part)",
+   "jlc_footprint": null,
+   "lcsc": "C165948",
+   "orientation_matters": false,
+   "part": "components/HRO/TYPE-C-31-M-12",
+   "shift": [
+    0.0,
+    0.0
+   ],
+   "status": "identity",
+   "theta": 0
+  },
+  {
+   "evidence": "the board footprint is JLC's own for C51118 (its LCSC Part)",
+   "jlc_footprint": null,
+   "lcsc": "C51118",
+   "orientation_matters": true,
+   "part": "components/DIODES/AP2112K-3.3TRG1",
+   "shift": [
+    0.0,
+    0.0
+   ],
+   "status": "identity",
+   "theta": 0
+  },
+  {
+   "evidence": "the board footprint is JLC's own for C2838502 (its LCSC Part)",
+   "jlc_footprint": null,
+   "lcsc": "C2838502",
+   "orientation_matters": true,
+   "part": "components/Espressif/ESP32-C3-MINI-1-N4",
+   "shift": [
+    0.0,
+    0.0
+   ],
+   "status": "identity",
+   "theta": 0
+  },
+  {
+   "evidence": "the board footprint is JLC's own for C2687116 (its LCSC Part)",
+   "jlc_footprint": null,
+   "lcsc": "C2687116",
+   "orientation_matters": true,
+   "part": "components/UMW/USBLC6-2SC6",
+   "shift": [
+    0.0,
+    0.0
+   ],
+   "status": "identity",
+   "theta": 0
+  },
+  {
+   "evidence": "no JLC footprint for C231329 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C231329); the board footprint is not JLC's (it records no LCSC Part)",
+   "jlc_footprint": null,
+   "lcsc": "C231329",
+   "orientation_matters": false,
+   "part": "components/Omron/B3U-1000P",
+   "shift": [
+    0.0,
+    0.0
+   ],
+   "status": "not_registered",
+   "theta": null
+  },
+  {
+   "evidence": "no JLC footprint for C25905 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C25905); the board footprint is not JLC's (it records no LCSC Part)",
+   "jlc_footprint": null,
+   "lcsc": "C25905",
+   "orientation_matters": false,
+   "part": "passive:R:0402:0402WGF5101TCE:C25905:UniOhm",
+   "shift": [
+    0.0,
+    0.0
+   ],
+   "status": "not_registered",
+   "theta": null
+  },
+  {
+   "evidence": "no JLC footprint for C962136 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C962136); the board footprint is not JLC's (it records no LCSC Part)",
+   "jlc_footprint": null,
+   "lcsc": "C962136",
+   "orientation_matters": false,
+   "part": "passive:C:0603:CL10A106KO8NQNC:C962136:Samsung",
+   "shift": [
+    0.0,
+    0.0
+   ],
+   "status": "not_registered",
+   "theta": null
+  },
+  {
+   "evidence": "no JLC footprint for C1525 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C1525); the board footprint is not JLC's (it records no LCSC Part)",
+   "jlc_footprint": null,
+   "lcsc": "C1525",
+   "orientation_matters": false,
+   "part": "passive:C:0402:CL05B104KO5NNNC:C1525:Samsung",
+   "shift": [
+    0.0,
+    0.0
+   ],
+   "status": "not_registered",
+   "theta": null
+  },
+  {
+   "evidence": "no JLC footprint for C19702 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C19702); the board footprint is not JLC's (it records no LCSC Part)",
+   "jlc_footprint": null,
+   "lcsc": "C19702",
+   "orientation_matters": false,
+   "part": "passive:C:0603:CL10A106KP8NNNC:C19702:Samsung",
+   "shift": [
+    0.0,
+    0.0
+   ],
+   "status": "not_registered",
+   "theta": null
+  },
+  {
+   "evidence": "no JLC footprint for C25744 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C25744); the board footprint is not JLC's (it records no LCSC Part)",
+   "jlc_footprint": null,
+   "lcsc": "C25744",
+   "orientation_matters": false,
+   "part": "passive:R:0402:0402WGF1002TCE:C25744:UniOhm",
+   "shift": [
+    0.0,
+    0.0
+   ],
+   "status": "not_registered",
+   "theta": null
+  },
+  {
+   "evidence": "no JLC footprint for C52923 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C52923); the board footprint is not JLC's (it records no LCSC Part)",
+   "jlc_footprint": null,
+   "lcsc": "C52923",
+   "orientation_matters": false,
+   "part": "passive:C:0402:CL05A105KA5NQNC:C52923:Samsung",
+   "shift": [
+    0.0,
+    0.0
+   ],
+   "status": "not_registered",
+   "theta": null
+  },
+  {
+   "evidence": "no JLC footprint for C11702 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C11702); the board footprint is not JLC's (it records no LCSC Part)",
+   "jlc_footprint": null,
+   "lcsc": "C11702",
+   "orientation_matters": false,
+   "part": "passive:R:0402:0402WGF1001TCE:C11702:UniOhm",
+   "shift": [
+    0.0,
+    0.0
+   ],
+   "status": "not_registered",
+   "theta": null
+  },
+  {
+   "evidence": "the board footprint is JLC's own for C2286 (its LCSC Part)",
+   "jlc_footprint": null,
+   "lcsc": "C2286",
+   "orientation_matters": true,
+   "part": "components/KENTO/KT-0603R",
+   "shift": [
+    0.0,
+    0.0
+   ],
+   "status": "identity",
+   "theta": 0
+  }
+ ],
+ "requirements": [
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 199
+   },
+   "body": {
+    "Pair": {
+     "em_layers": null,
+     "gap_mm": null,
+     "layers": null,
+     "length_mm": null,
+     "reference": null,
+     "skew_ps": null,
+     "uncoupled_mm": null,
+     "vias_max": null,
+     "z_diff_ohm": {
+      "source": {
+       "cite": "Universal Serial Bus Specification Revision 2.0 (2000), chapter 7: 90 ohm +-15 % differential",
+       "kind": "written"
+      },
+      "unit": "ohm",
+      "value": 90.0
+     },
+     "z_tol_pct": {
+      "source": {
+       "cite": "Universal Serial Bus Specification Revision 2.0 (2000), chapter 7: 90 ohm +-15 % differential",
+       "kind": "written"
+      },
+      "unit": "%",
+      "value": 15.0
+     }
+    }
+   },
+   "cite": "Universal Serial Bus Specification Revision 2.0 (2000), chapter 7: 90 ohm +-15 % differential",
+   "id": "Pair(USB_DP/USB_DN)",
+   "merges": [],
+   "subject": {
+    "kind": "pair",
+    "n": "USB_DN",
+    "p": "USB_DP"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 204
+   },
+   "body": {
+    "Rail": {
+     "nominal": {
+      "source": {
+       "cite": "nominal, tol_pct, peak: Universal Serial Bus Specification Revision 2.0, section 7.2.2 as the USB 2.0 ECN 'USB 2.0 VBUS Max Limit' amends it: a high-powered port supplies 4.75 V to 5.50 V (usb.org USB 2.0 package usb_20_20250603, read 2026-10-31); step_a: the AP2112's input current steps with its output current: 3V3's step (0.35 A, the 3V3 Rail's step_a); its ground current is a figure in Diodes AP2112 datasheet DS39724 Rev. 2-2 (https://www.diodes.com/assets/Datasheets/AP2112.pdf), not a number, and is not added; transient_mv: how far VBUS may fall during the step before the AP2112 leaves regulation: VBUS's low, 4.75 V (this Rail's nominal and tol_pct), down to the AP2112-3.3's highest output plus its dropout, 3.3 V x 101.5 % + 400 mV = 3.7495 V (Diodes AP2112 datasheet DS39724 Rev. 2-2 (https://www.diodes.com/assets/Datasheets/AP2112.pdf), AP2112-3.3 Electrical Characteristics: VOUT max x101.5 %, Dropout Voltage max 400 mV at IOUT 600 mA, the row that bounds a 0.35 A step)",
+       "kind": "written"
+      },
+      "unit": "V",
+      "value": 5.0
+     },
+     "peak": {
+      "source": {
+       "cite": "nominal, tol_pct, peak: Universal Serial Bus Specification Revision 2.0, section 7.2.2 as the USB 2.0 ECN 'USB 2.0 VBUS Max Limit' amends it: a high-powered port supplies 4.75 V to 5.50 V (usb.org USB 2.0 package usb_20_20250603, read 2026-10-31); step_a: the AP2112's input current steps with its output current: 3V3's step (0.35 A, the 3V3 Rail's step_a); its ground current is a figure in Diodes AP2112 datasheet DS39724 Rev. 2-2 (https://www.diodes.com/assets/Datasheets/AP2112.pdf), not a number, and is not added; transient_mv: how far VBUS may fall during the step before the AP2112 leaves regulation: VBUS's low, 4.75 V (this Rail's nominal and tol_pct), down to the AP2112-3.3's highest output plus its dropout, 3.3 V x 101.5 % + 400 mV = 3.7495 V (Diodes AP2112 datasheet DS39724 Rev. 2-2 (https://www.diodes.com/assets/Datasheets/AP2112.pdf), AP2112-3.3 Electrical Characteristics: VOUT max x101.5 %, Dropout Voltage max 400 mV at IOUT 600 mA, the row that bounds a 0.35 A step)",
+       "kind": "written"
+      },
+      "unit": "V",
+      "value": 5.5
+     },
+     "ripple_mv": null,
+     "step_a": {
+      "source": {
+       "cite": "nominal, tol_pct, peak: Universal Serial Bus Specification Revision 2.0, section 7.2.2 as the USB 2.0 ECN 'USB 2.0 VBUS Max Limit' amends it: a high-powered port supplies 4.75 V to 5.50 V (usb.org USB 2.0 package usb_20_20250603, read 2026-10-31); step_a: the AP2112's input current steps with its output current: 3V3's step (0.35 A, the 3V3 Rail's step_a); its ground current is a figure in Diodes AP2112 datasheet DS39724 Rev. 2-2 (https://www.diodes.com/assets/Datasheets/AP2112.pdf), not a number, and is not added; transient_mv: how far VBUS may fall during the step before the AP2112 leaves regulation: VBUS's low, 4.75 V (this Rail's nominal and tol_pct), down to the AP2112-3.3's highest output plus its dropout, 3.3 V x 101.5 % + 400 mV = 3.7495 V (Diodes AP2112 datasheet DS39724 Rev. 2-2 (https://www.diodes.com/assets/Datasheets/AP2112.pdf), AP2112-3.3 Electrical Characteristics: VOUT max x101.5 %, Dropout Voltage max 400 mV at IOUT 600 mA, the row that bounds a 0.35 A step)",
+       "kind": "written"
+      },
+      "unit": "A",
+      "value": 0.35
+     },
+     "step_ns": null,
+     "tol_pct": {
+      "source": {
+       "cite": "nominal, tol_pct, peak: Universal Serial Bus Specification Revision 2.0, section 7.2.2 as the USB 2.0 ECN 'USB 2.0 VBUS Max Limit' amends it: a high-powered port supplies 4.75 V to 5.50 V (usb.org USB 2.0 package usb_20_20250603, read 2026-10-31); step_a: the AP2112's input current steps with its output current: 3V3's step (0.35 A, the 3V3 Rail's step_a); its ground current is a figure in Diodes AP2112 datasheet DS39724 Rev. 2-2 (https://www.diodes.com/assets/Datasheets/AP2112.pdf), not a number, and is not added; transient_mv: how far VBUS may fall during the step before the AP2112 leaves regulation: VBUS's low, 4.75 V (this Rail's nominal and tol_pct), down to the AP2112-3.3's highest output plus its dropout, 3.3 V x 101.5 % + 400 mV = 3.7495 V (Diodes AP2112 datasheet DS39724 Rev. 2-2 (https://www.diodes.com/assets/Datasheets/AP2112.pdf), AP2112-3.3 Electrical Characteristics: VOUT max x101.5 %, Dropout Voltage max 400 mV at IOUT 600 mA, the row that bounds a 0.35 A step)",
+       "kind": "written"
+      },
+      "unit": "%",
+      "value": 5.0
+     },
+     "transient_mv": {
+      "source": {
+       "cite": "nominal, tol_pct, peak: Universal Serial Bus Specification Revision 2.0, section 7.2.2 as the USB 2.0 ECN 'USB 2.0 VBUS Max Limit' amends it: a high-powered port supplies 4.75 V to 5.50 V (usb.org USB 2.0 package usb_20_20250603, read 2026-10-31); step_a: the AP2112's input current steps with its output current: 3V3's step (0.35 A, the 3V3 Rail's step_a); its ground current is a figure in Diodes AP2112 datasheet DS39724 Rev. 2-2 (https://www.diodes.com/assets/Datasheets/AP2112.pdf), not a number, and is not added; transient_mv: how far VBUS may fall during the step before the AP2112 leaves regulation: VBUS's low, 4.75 V (this Rail's nominal and tol_pct), down to the AP2112-3.3's highest output plus its dropout, 3.3 V x 101.5 % + 400 mV = 3.7495 V (Diodes AP2112 datasheet DS39724 Rev. 2-2 (https://www.diodes.com/assets/Datasheets/AP2112.pdf), AP2112-3.3 Electrical Characteristics: VOUT max x101.5 %, Dropout Voltage max 400 mV at IOUT 600 mA, the row that bounds a 0.35 A step)",
+       "kind": "written"
+      },
+      "unit": "mV",
+      "value": 1000.5
+     }
+    }
+   },
+   "cite": "nominal, tol_pct, peak: Universal Serial Bus Specification Revision 2.0, section 7.2.2 as the USB 2.0 ECN 'USB 2.0 VBUS Max Limit' amends it: a high-powered port supplies 4.75 V to 5.50 V (usb.org USB 2.0 package usb_20_20250603, read 2026-10-31); step_a: the AP2112's input current steps with its output current: 3V3's step (0.35 A, the 3V3 Rail's step_a); its ground current is a figure in Diodes AP2112 datasheet DS39724 Rev. 2-2 (https://www.diodes.com/assets/Datasheets/AP2112.pdf), not a number, and is not added; transient_mv: how far VBUS may fall during the step before the AP2112 leaves regulation: VBUS's low, 4.75 V (this Rail's nominal and tol_pct), down to the AP2112-3.3's highest output plus its dropout, 3.3 V x 101.5 % + 400 mV = 3.7495 V (Diodes AP2112 datasheet DS39724 Rev. 2-2 (https://www.diodes.com/assets/Datasheets/AP2112.pdf), AP2112-3.3 Electrical Characteristics: VOUT max x101.5 %, Dropout Voltage max 400 mV at IOUT 600 mA, the row that bounds a 0.35 A step)",
+   "id": "Rail(VBUS)",
+   "merges": [],
+   "subject": {
+    "kind": "rail",
+    "net": "VBUS"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 216
+   },
+   "body": {
+    "NetReq": {
+     "noise_mv": null,
+     "pf_max": null,
+     "rise_ps": null,
+     "span_mm": null,
+     "volts": {
+      "source": {
+       "cite": "Universal Serial Bus Specification Revision 2.0, Table 7-7: VOH (high, driven) and VTERM (the upstream port's pull-up voltage) at most 3.6 V",
+       "kind": "written"
+      },
+      "unit": "V",
+      "value": 3.6
+     }
+    }
+   },
+   "cite": "Universal Serial Bus Specification Revision 2.0, Table 7-7: VOH (high, driven) and VTERM (the upstream port's pull-up voltage) at most 3.6 V",
+   "id": "NetReq(USB_DP)",
+   "merges": [],
+   "subject": {
+    "kind": "net",
+    "net": "USB_DP"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 216
+   },
+   "body": {
+    "NetReq": {
+     "noise_mv": null,
+     "pf_max": null,
+     "rise_ps": null,
+     "span_mm": null,
+     "volts": {
+      "source": {
+       "cite": "Universal Serial Bus Specification Revision 2.0, Table 7-7: VOH (high, driven) and VTERM (the upstream port's pull-up voltage) at most 3.6 V",
+       "kind": "written"
+      },
+      "unit": "V",
+      "value": 3.6
+     }
+    }
+   },
+   "cite": "Universal Serial Bus Specification Revision 2.0, Table 7-7: VOH (high, driven) and VTERM (the upstream port's pull-up voltage) at most 3.6 V",
+   "id": "NetReq(USB_DN)",
+   "merges": [],
+   "subject": {
+    "kind": "net",
+    "net": "USB_DN"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 217
+   },
+   "body": {
+    "NetReq": {
+     "noise_mv": null,
+     "pf_max": null,
+     "rise_ps": null,
+     "span_mm": null,
+     "volts": {
+      "source": {
+       "cite": "USB Type-C Cable and Connector Specification Release 2.5 (March 2026), Table 4-28: a sink's 5.1 kOhm +-20 % Rd to GND, max voltage on the pin 2.18 V",
+       "kind": "written"
+      },
+      "unit": "V",
+      "value": 2.18
+     }
+    }
+   },
+   "cite": "USB Type-C Cable and Connector Specification Release 2.5 (March 2026), Table 4-28: a sink's 5.1 kOhm +-20 % Rd to GND, max voltage on the pin 2.18 V",
+   "id": "NetReq(CC1)",
+   "merges": [],
+   "subject": {
+    "kind": "net",
+    "net": "CC1"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 217
+   },
+   "body": {
+    "NetReq": {
+     "noise_mv": null,
+     "pf_max": null,
+     "rise_ps": null,
+     "span_mm": null,
+     "volts": {
+      "source": {
+       "cite": "USB Type-C Cable and Connector Specification Release 2.5 (March 2026), Table 4-28: a sink's 5.1 kOhm +-20 % Rd to GND, max voltage on the pin 2.18 V",
+       "kind": "written"
+      },
+      "unit": "V",
+      "value": 2.18
+     }
+    }
+   },
+   "cite": "USB Type-C Cable and Connector Specification Release 2.5 (March 2026), Table 4-28: a sink's 5.1 kOhm +-20 % Rd to GND, max voltage on the pin 2.18 V",
+   "id": "NetReq(CC2)",
+   "merges": [],
+   "subject": {
+    "kind": "net",
+    "net": "CC2"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 218
+   },
+   "body": {
+    "Rail": {
+     "nominal": {
+      "source": {
+       "cite": "nominal, tol_pct: Diodes AP2112 datasheet (2017-06), AP2112-3.3 Electrical Characteristics: VOUT 3.3 V, min x98.5 %, max x101.5 % (1 mA to 30 mA); step_a: the largest load step on 3V3: the ESP32-C3-MINI-1's 350 mA, the rail's one load. Espressif ESP32-C3-MINI-1 & MINI-1U Datasheet v2.2 (2026-05-06, https://documentation.espressif.com/esp32-c3-mini-1_datasheet_en.pdf), Table 6-4 Current Consumption for Wi-Fi (2.4 GHz) in Active Mode: TX 802.11b 1 Mbps @20.5 dBm, peak 350 mA (TX rated at a 100 % duty cycle); the table states no current before the burst, so the whole peak is the step; transient_mv: how far 3V3 may fall during the step before its tightest load leaves its range: the rail's low at the step, 3.3 V x 98.5 % = 3.2505 V (Diodes AP2112 datasheet DS39724 Rev. 2-2 (https://www.diodes.com/assets/Datasheets/AP2112.pdf), AP2112-3.3 Electrical Characteristics: VOUT min x98.5 %) less the load regulation's 11.55 mV (same table: Load Regulation max 1 %/A x 3.3 V x 0.35 A), down to the ESP32-C3-MINI-1's 3.0 V (Espressif ESP32-C3-MINI-1 & MINI-1U Datasheet v2.2 (2026-05-06, https://documentation.espressif.com/esp32-c3-mini-1_datasheet_en.pdf), Table 6-2 Recommended Operating Conditions: VDD33 min 3.0 V). The AP2112's own load-step droop is not subtracted: its Load Transient figure is the 1.2 V part's scope trace, with no number",
+       "kind": "written"
+      },
+      "unit": "V",
+      "value": 3.3
+     },
+     "peak": null,
+     "ripple_mv": null,
+     "step_a": {
+      "source": {
+       "cite": "nominal, tol_pct: Diodes AP2112 datasheet (2017-06), AP2112-3.3 Electrical Characteristics: VOUT 3.3 V, min x98.5 %, max x101.5 % (1 mA to 30 mA); step_a: the largest load step on 3V3: the ESP32-C3-MINI-1's 350 mA, the rail's one load. Espressif ESP32-C3-MINI-1 & MINI-1U Datasheet v2.2 (2026-05-06, https://documentation.espressif.com/esp32-c3-mini-1_datasheet_en.pdf), Table 6-4 Current Consumption for Wi-Fi (2.4 GHz) in Active Mode: TX 802.11b 1 Mbps @20.5 dBm, peak 350 mA (TX rated at a 100 % duty cycle); the table states no current before the burst, so the whole peak is the step; transient_mv: how far 3V3 may fall during the step before its tightest load leaves its range: the rail's low at the step, 3.3 V x 98.5 % = 3.2505 V (Diodes AP2112 datasheet DS39724 Rev. 2-2 (https://www.diodes.com/assets/Datasheets/AP2112.pdf), AP2112-3.3 Electrical Characteristics: VOUT min x98.5 %) less the load regulation's 11.55 mV (same table: Load Regulation max 1 %/A x 3.3 V x 0.35 A), down to the ESP32-C3-MINI-1's 3.0 V (Espressif ESP32-C3-MINI-1 & MINI-1U Datasheet v2.2 (2026-05-06, https://documentation.espressif.com/esp32-c3-mini-1_datasheet_en.pdf), Table 6-2 Recommended Operating Conditions: VDD33 min 3.0 V). The AP2112's own load-step droop is not subtracted: its Load Transient figure is the 1.2 V part's scope trace, with no number",
+       "kind": "written"
+      },
+      "unit": "A",
+      "value": 0.35
+     },
+     "step_ns": null,
+     "tol_pct": {
+      "source": {
+       "cite": "nominal, tol_pct: Diodes AP2112 datasheet (2017-06), AP2112-3.3 Electrical Characteristics: VOUT 3.3 V, min x98.5 %, max x101.5 % (1 mA to 30 mA); step_a: the largest load step on 3V3: the ESP32-C3-MINI-1's 350 mA, the rail's one load. Espressif ESP32-C3-MINI-1 & MINI-1U Datasheet v2.2 (2026-05-06, https://documentation.espressif.com/esp32-c3-mini-1_datasheet_en.pdf), Table 6-4 Current Consumption for Wi-Fi (2.4 GHz) in Active Mode: TX 802.11b 1 Mbps @20.5 dBm, peak 350 mA (TX rated at a 100 % duty cycle); the table states no current before the burst, so the whole peak is the step; transient_mv: how far 3V3 may fall during the step before its tightest load leaves its range: the rail's low at the step, 3.3 V x 98.5 % = 3.2505 V (Diodes AP2112 datasheet DS39724 Rev. 2-2 (https://www.diodes.com/assets/Datasheets/AP2112.pdf), AP2112-3.3 Electrical Characteristics: VOUT min x98.5 %) less the load regulation's 11.55 mV (same table: Load Regulation max 1 %/A x 3.3 V x 0.35 A), down to the ESP32-C3-MINI-1's 3.0 V (Espressif ESP32-C3-MINI-1 & MINI-1U Datasheet v2.2 (2026-05-06, https://documentation.espressif.com/esp32-c3-mini-1_datasheet_en.pdf), Table 6-2 Recommended Operating Conditions: VDD33 min 3.0 V). The AP2112's own load-step droop is not subtracted: its Load Transient figure is the 1.2 V part's scope trace, with no number",
+       "kind": "written"
+      },
+      "unit": "%",
+      "value": 1.5
+     },
+     "transient_mv": {
+      "source": {
+       "cite": "nominal, tol_pct: Diodes AP2112 datasheet (2017-06), AP2112-3.3 Electrical Characteristics: VOUT 3.3 V, min x98.5 %, max x101.5 % (1 mA to 30 mA); step_a: the largest load step on 3V3: the ESP32-C3-MINI-1's 350 mA, the rail's one load. Espressif ESP32-C3-MINI-1 & MINI-1U Datasheet v2.2 (2026-05-06, https://documentation.espressif.com/esp32-c3-mini-1_datasheet_en.pdf), Table 6-4 Current Consumption for Wi-Fi (2.4 GHz) in Active Mode: TX 802.11b 1 Mbps @20.5 dBm, peak 350 mA (TX rated at a 100 % duty cycle); the table states no current before the burst, so the whole peak is the step; transient_mv: how far 3V3 may fall during the step before its tightest load leaves its range: the rail's low at the step, 3.3 V x 98.5 % = 3.2505 V (Diodes AP2112 datasheet DS39724 Rev. 2-2 (https://www.diodes.com/assets/Datasheets/AP2112.pdf), AP2112-3.3 Electrical Characteristics: VOUT min x98.5 %) less the load regulation's 11.55 mV (same table: Load Regulation max 1 %/A x 3.3 V x 0.35 A), down to the ESP32-C3-MINI-1's 3.0 V (Espressif ESP32-C3-MINI-1 & MINI-1U Datasheet v2.2 (2026-05-06, https://documentation.espressif.com/esp32-c3-mini-1_datasheet_en.pdf), Table 6-2 Recommended Operating Conditions: VDD33 min 3.0 V). The AP2112's own load-step droop is not subtracted: its Load Transient figure is the 1.2 V part's scope trace, with no number",
+       "kind": "written"
+      },
+      "unit": "mV",
+      "value": 238.95
+     }
+    }
+   },
+   "cite": "nominal, tol_pct: Diodes AP2112 datasheet (2017-06), AP2112-3.3 Electrical Characteristics: VOUT 3.3 V, min x98.5 %, max x101.5 % (1 mA to 30 mA); step_a: the largest load step on 3V3: the ESP32-C3-MINI-1's 350 mA, the rail's one load. Espressif ESP32-C3-MINI-1 & MINI-1U Datasheet v2.2 (2026-05-06, https://documentation.espressif.com/esp32-c3-mini-1_datasheet_en.pdf), Table 6-4 Current Consumption for Wi-Fi (2.4 GHz) in Active Mode: TX 802.11b 1 Mbps @20.5 dBm, peak 350 mA (TX rated at a 100 % duty cycle); the table states no current before the burst, so the whole peak is the step; transient_mv: how far 3V3 may fall during the step before its tightest load leaves its range: the rail's low at the step, 3.3 V x 98.5 % = 3.2505 V (Diodes AP2112 datasheet DS39724 Rev. 2-2 (https://www.diodes.com/assets/Datasheets/AP2112.pdf), AP2112-3.3 Electrical Characteristics: VOUT min x98.5 %) less the load regulation's 11.55 mV (same table: Load Regulation max 1 %/A x 3.3 V x 0.35 A), down to the ESP32-C3-MINI-1's 3.0 V (Espressif ESP32-C3-MINI-1 & MINI-1U Datasheet v2.2 (2026-05-06, https://documentation.espressif.com/esp32-c3-mini-1_datasheet_en.pdf), Table 6-2 Recommended Operating Conditions: VDD33 min 3.0 V). The AP2112's own load-step droop is not subtracted: its Load Transient figure is the 1.2 V part's scope trace, with no number",
+   "id": "Rail(3V3)",
+   "merges": [],
+   "subject": {
+    "kind": "rail",
+    "net": "3V3"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 229
+   },
+   "body": {
+    "Path": {
+     "amps": {
+      "source": {
+       "cite": null,
+       "kind": "written"
+      },
+      "unit": "A",
+      "value": 0.5
+     },
+     "draws": [],
+     "em_layers": null,
+     "layers": null,
+     "length_mm": null,
+     "reference": null,
+     "sense": false,
+     "temp_rise_c": null,
+     "vias": null,
+     "vias_max": null,
+     "z_se_ohm": null,
+     "z_tol_pct": null
+    }
+   },
+   "cite": null,
+   "id": "Path(VBUS:J1.VBUS>U2.VIN)",
+   "merges": [],
+   "subject": {
+    "kind": "path",
+    "net": "VBUS",
+    "stations": [
+     "J1.VBUS",
+     "U2.VIN"
+    ]
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 230
+   },
+   "body": {
+    "Path": {
+     "amps": {
+      "source": {
+       "cite": null,
+       "kind": "written"
+      },
+      "unit": "A",
+      "value": 0.5
+     },
+     "draws": [],
+     "em_layers": null,
+     "layers": null,
+     "length_mm": null,
+     "reference": null,
+     "sense": false,
+     "temp_rise_c": null,
+     "vias": null,
+     "vias_max": null,
+     "z_se_ohm": null,
+     "z_tol_pct": null
+    }
+   },
+   "cite": null,
+   "id": "Path(3V3:U2.VOUT>U1.3V3)",
+   "merges": [],
+   "subject": {
+    "kind": "path",
+    "net": "3V3",
+    "stations": [
+     "U2.VOUT",
+     "U1.3V3"
+    ]
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 233
+   },
+   "body": {
+    "Path": {
+     "amps": null,
+     "draws": [],
+     "em_layers": null,
+     "layers": null,
+     "length_mm": null,
+     "reference": null,
+     "sense": false,
+     "temp_rise_c": null,
+     "vias": null,
+     "vias_max": null,
+     "z_se_ohm": null,
+     "z_tol_pct": null
+    }
+   },
+   "cite": null,
+   "id": "Path(USB_DP:J1.A6>U3.1>U1.27)",
+   "merges": [],
+   "subject": {
+    "kind": "path",
+    "net": "USB_DP",
+    "stations": [
+     "J1.A6",
+     "U3.1",
+     "U1.27"
+    ]
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 234
+   },
+   "body": {
+    "Path": {
+     "amps": null,
+     "draws": [],
+     "em_layers": null,
+     "layers": null,
+     "length_mm": null,
+     "reference": null,
+     "sense": false,
+     "temp_rise_c": null,
+     "vias": null,
+     "vias_max": null,
+     "z_se_ohm": null,
+     "z_tol_pct": null
+    }
+   },
+   "cite": null,
+   "id": "Path(USB_DN:J1.A7>U3.3>U1.26)",
+   "merges": [],
+   "subject": {
+    "kind": "path",
+    "net": "USB_DN",
+    "stations": [
+     "J1.A7",
+     "U3.3",
+     "U1.26"
+    ]
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "c3_usb.star",
+    "line": 237
+   },
+   "body": {
+    "Thermal": {
+     "rise_c": null,
+     "tj_max_c": null,
+     "watts": {
+      "source": {
+       "cite": null,
+       "kind": "written"
+      },
+      "unit": "W",
+      "value": 0.35
+     }
+    }
+   },
+   "cite": null,
+   "id": "Thermal(U1.49)",
+   "merges": [],
+   "subject": {
+    "kind": "pad",
+    "pad": "U1.49"
+   },
+   "trace": []
+  }
+ ],
+ "schema": "pcbc.compile/1",
+ "stamp": {
+  "build": "32fa2178ee25fc83",
+  "inputs": {},
+  "options": {},
+  "pcbc_version": "0.1.0",
+  "reads": {
+   "@pcbc//fab/jlcpcb.star": "d40aa3be1b500c53b15ba87d039cc4d7fdaa071da9eba85b41af53a5ff235277",
+   "@pcbc//footprints/C_0402_1005Metric.kicad_mod": "0403382fc4583ed510b461b1fa4a36dfaec6f4c0d9b1a67e6b0027837a54e1b5",
+   "@pcbc//footprints/C_0603_1608Metric.kicad_mod": "fe0dbfefbb181a0466f93a8de52d84ba7b00fcd9acdbb69575f4128a0af4e405",
+   "@pcbc//footprints/R_0402_1005Metric.kicad_mod": "e05c7605248c220836f642ed1f526133edf0374acdfd5bb2631e58b4e377acfb",
+   "@pcbc//std/usb.star": "9f3fe4b771c9a946c918d5869752649f92675ca7071d76d0f8c2bf433f58f344",
+   "@pcbc//symbols/Device_C.kicad_sym": "533df5a016c224a83701e2e66b767864f39fc44c972a2a4f821987f1fd99573e",
+   "@pcbc//symbols/Device_R.kicad_sym": "db1dd3eb60dbcc9e239d107e2d123ee253aefdd841186076e9df39444d4e11c7",
+   "c3_usb.star": "ceec874b6fc797b281ab425e7b1dd3a0767a3b08bcb158307a70c0b639fd9984",
+   "components/*.kicad_mod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/*/": "e6f03dcdca06a4b53e4137a7a609bd298a83bdde47a4ef30fa021ad12ad0fae6",
+   "components/DIODES/*.kicad_mod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/DIODES/*/": "490a94499a77be57e18b07adafd6c68ee5d9aa6f732d3bb916b0869361670d9c",
+   "components/DIODES/AP2112K-3.3TRG1/*.kicad_mod": "4951d285e86c281c72342b104109e85b775ea10bd2848c203fb39865374afa00",
+   "components/DIODES/AP2112K-3.3TRG1/*/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/DIODES/AP2112K-3.3TRG1/AP2112K-3.3TRG1.kicad_sym": "dcddc9476e370fdd6880c10a71cd39bfc4d7fb07c19ef86fa3b22baf0999f72c",
+   "components/DIODES/AP2112K-3.3TRG1/SOT-25-5_L2.9-W1.6-P0.95-LS2.8-BL.kicad_mod": "bc0693196263c990c9555dc37f1cb65c92521bcdac8f8930e4ea39b17e2cf2fb",
+   "components/DIODES/AP2112K-3.3TRG1/SOT-25-5_L2.9-W1.6-P0.95-LS2.8-BL.step?3d": "5ad38304b535c2987dbd24657c1a11b884984ff600d9f389deb0d4e634fee792",
+   "components/DIODES/AP2112K-3.3TRG1/part.star": "bee738bd2cccc75beb14ff447f1e45a91a93fae2e05d0fb80be3440b6c967438",
+   "components/Espressif/*.kicad_mod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/Espressif/*/": "d82e7085412501f175558c041a64d996dfb3bb6c4a844fbc04c099e8d928fb01",
+   "components/Espressif/ESP32-C3-MINI-1-N4/*.kicad_mod": "cc6406d588e475f4cba4de6bec724c958e0ffae1e585b153a4ee5b7eef1b2347",
+   "components/Espressif/ESP32-C3-MINI-1-N4/*/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/Espressif/ESP32-C3-MINI-1-N4/ESP32-C3-MINI-1-N4.kicad_sym": "c82fea9d64bd67f20705acf0033c97b4804b6cc2ed86ee0fd4c5156c943ff4aa",
+   "components/Espressif/ESP32-C3-MINI-1-N4/WIFIM-SMD_ESP32-C3-MINI-1.kicad_mod": "b3c6684477e22ed2bf95a4913a589e72ac038d16adcd6adca9dcca285bc81ae1",
+   "components/Espressif/ESP32-C3-MINI-1-N4/WIFIM-SMD_ESP32-C3-MINI-1.step?3d": "5ad38304b535c2987dbd24657c1a11b884984ff600d9f389deb0d4e634fee792",
+   "components/Espressif/ESP32-C3-MINI-1-N4/part.star": "572ff44540ab9ada44e29b4d3fede7b8702009e612121f774309548b5bf39015",
+   "components/HRO/*.kicad_mod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/HRO/*/": "6c3c542014613fe2af2ef278edeac077072a90e4ec6bfb610a390206b75049fb",
+   "components/HRO/TYPE-C-31-M-12/*.kicad_mod": "b02ed8fad382ed4b666e21ab7c8a2d2d169d49e2823557ae82ee09e3ae9d280c",
+   "components/HRO/TYPE-C-31-M-12/*/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/HRO/TYPE-C-31-M-12/TYPE-C-31-M-12.kicad_sym": "18998e3372b35c79305d9e7fd5f8f00e123a32feba332fe6716beb59fe12d3d2",
+   "components/HRO/TYPE-C-31-M-12/USB-C_SMD-TYPE-C-31-M-12_1.kicad_mod": "4be66ac73ddfab1c7c668e1fc4cddbab2ceb77c86fbe359a3745c457d4e1b237",
+   "components/HRO/TYPE-C-31-M-12/USB-C_SMD-TYPE-C-31-M-12_1.step?3d": "5ad38304b535c2987dbd24657c1a11b884984ff600d9f389deb0d4e634fee792",
+   "components/HRO/TYPE-C-31-M-12/part.star": "5f64b39f882d5347348bbb991b4a4d79123db8c17ffe5815004406d79e50ed9c",
+   "components/KENTO/*.kicad_mod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/KENTO/*/": "54ab79e4aa12f2fc766de1b01ea55190e095a026c1c292bc273889ba92c1fdc3",
+   "components/KENTO/KT-0603R/*.kicad_mod": "ddfe968fe533062095688a8ccc875336c7dbb614cf731727259fb16e7f3bbe38",
+   "components/KENTO/KT-0603R/*/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/KENTO/KT-0603R/KT-0603R.kicad_sym": "f5935cb4746785fb1c45fef3d73b617a9af130b4335a76a22fc40b21b7a46870",
+   "components/KENTO/KT-0603R/LED-SMD_L1.6-W0.8-R-RD.kicad_mod": "d91d61678348a488b6e4820ee6c3d7538ec1b5d47da13ebac4416a2c4b21fe1a",
+   "components/KENTO/KT-0603R/LED-SMD_L1.6-W0.8-R-RD.step?3d": "5ad38304b535c2987dbd24657c1a11b884984ff600d9f389deb0d4e634fee792",
+   "components/KENTO/KT-0603R/part.star": "18a6740fa29b3a19a08947af11566b8865dbde8a4dd72e458bf3c43b67f7b2d7",
+   "components/Omron/*.kicad_mod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/Omron/*/": "e8fd347ccfeb13c98f698bf875e70222ac5f86ef90a89cdb1633cac831a52d84",
+   "components/Omron/B3U-1000P/${KICAD10_3DMODEL_DIR}/Button_Switch_SMD.3dshapes/SW_SPST_B3U-1000P.step?3d": "5ad38304b535c2987dbd24657c1a11b884984ff600d9f389deb0d4e634fee792",
+   "components/Omron/B3U-1000P/*.kicad_mod": "2ddec6993d2815f7a9120208bb94d539e02d5259380e40d76857f4417b921cc8",
+   "components/Omron/B3U-1000P/*/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/Omron/B3U-1000P/B3U-1000P.kicad_sym": "e4a6061a4246fe8bfbf62c80091277926d421f59c5e654709e96ba9ec9ce96ea",
+   "components/Omron/B3U-1000P/SW_SPST_B3U-1000P.kicad_mod": "d24fc396b98fa262d6010f2ad81156242d03adfd5f80dfb1eff19093e59bc2ea",
+   "components/Omron/B3U-1000P/part.star": "42fd94d8505c9ca5977d03a2fad1be061b0c14d315b5aa96fef4597334afe943",
+   "components/UMW/*.kicad_mod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/UMW/*/": "bbe3b69728c0581d106c5b8ae754ac1669843a49a529170a123fdc7bc5496b98",
+   "components/UMW/USBLC6-2SC6/*.kicad_mod": "19dfeb7b20d84a0ac63777b1f09999811be87d9d267a598738543453d6cbf9ba",
+   "components/UMW/USBLC6-2SC6/*/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "components/UMW/USBLC6-2SC6/SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.kicad_mod": "05a643f8fcd27e97b7c2709636a126e4283cf265fd1b0cde636f5356b324f6a8",
+   "components/UMW/USBLC6-2SC6/SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.step?3d": "5ad38304b535c2987dbd24657c1a11b884984ff600d9f389deb0d4e634fee792",
+   "components/UMW/USBLC6-2SC6/USBLC6-2SC6.kicad_sym": "4db26793c8fdf097ed54d8abcbe7cb9c17465693fce89c68ef8eed233b6dd406",
+   "components/UMW/USBLC6-2SC6/part.star": "0acdb07c63f17ecfd5c428eb96ad436f8c13cb14df49bb3d9a15b555ebf23117"
+  },
+  "sha": "2300926e8c15ffbd3c3146b75b2ad367b3bdd45859867da840e2869bb0dc03ea",
+  "stage": "compile",
+  "tools": {}
+ },
+ "summary": {
+  "errors": 6,
+  "instances": 19,
+  "nets": 11,
+  "notes": 12,
+  "parts": 13,
+  "requirements": 12,
+  "warnings": 15
+ },
+ "verdicts": [
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "c3_usb.star",
+     "line": 199
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "impedance",
+   "reason": "not derived: missing gap_mm= (a pair's width and gap are two unknowns of one impedance)",
+   "req": "Pair(USB_DP/USB_DN)",
+   "stage": "compile",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "c3_usb.star",
+     "line": 199
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "skew",
+   "reason": "not judged: [pair.no_skew] Pair(USB_DP/USB_DN): no skew_ps=; intra-pair skew is not checked",
+   "req": "Pair(USB_DP/USB_DN)",
+   "stage": "spec",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "c3_usb.star",
+     "line": 199
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "uncoupled",
+   "reason": "not judged: [pair.no_uncoupled] Pair(USB_DP/USB_DN): no uncoupled_mm=; uncoupled length is not checked",
+   "req": "Pair(USB_DP/USB_DN)",
+   "stage": "spec",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "c3_usb.star",
+     "line": 204
+    }
+   ],
+   "checker": null,
+   "evidence": [
+    {
+     "at": null,
+     "hi": null,
+     "items": [],
+     "keep": "at_least",
+     "limit": {
+      "unit": "mm",
+      "value": 0.1
+     },
+     "lo": null,
+     "measured": null,
+     "name": "largest clearance to another net, external copper"
+    }
+   ],
+   "property": "clearance",
+   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
+   "req": "Rail(VBUS)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "c3_usb.star",
+     "line": 204
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "tolerance",
+   "reason": "judged at verify by ngspice (IR drop); check runs before placement",
+   "req": "Rail(VBUS)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "c3_usb.star",
+     "line": 216
+    }
+   ],
+   "checker": null,
+   "evidence": [
+    {
+     "at": null,
+     "hi": null,
+     "items": [],
+     "keep": "at_least",
+     "limit": {
+      "unit": "mm",
+      "value": 0.1
+     },
+     "lo": null,
+     "measured": null,
+     "name": "largest clearance to another net, external copper"
+    }
+   ],
+   "property": "clearance",
+   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
+   "req": "NetReq(USB_DP)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "c3_usb.star",
+     "line": 216
+    }
+   ],
+   "checker": null,
+   "evidence": [
+    {
+     "at": null,
+     "hi": null,
+     "items": [],
+     "keep": "at_least",
+     "limit": {
+      "unit": "mm",
+      "value": 0.1
+     },
+     "lo": null,
+     "measured": null,
+     "name": "largest clearance to another net, external copper"
+    }
+   ],
+   "property": "clearance",
+   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
+   "req": "NetReq(USB_DN)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "c3_usb.star",
+     "line": 217
+    }
+   ],
+   "checker": null,
+   "evidence": [
+    {
+     "at": null,
+     "hi": null,
+     "items": [],
+     "keep": "at_least",
+     "limit": {
+      "unit": "mm",
+      "value": 0.1
+     },
+     "lo": null,
+     "measured": null,
+     "name": "largest clearance to another net, external copper"
+    }
+   ],
+   "property": "clearance",
+   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
+   "req": "NetReq(CC1)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "c3_usb.star",
+     "line": 217
+    }
+   ],
+   "checker": null,
+   "evidence": [
+    {
+     "at": null,
+     "hi": null,
+     "items": [],
+     "keep": "at_least",
+     "limit": {
+      "unit": "mm",
+      "value": 0.1
+     },
+     "lo": null,
+     "measured": null,
+     "name": "largest clearance to another net, external copper"
+    }
+   ],
+   "property": "clearance",
+   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
+   "req": "NetReq(CC2)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "c3_usb.star",
+     "line": 218
+    }
+   ],
+   "checker": null,
+   "evidence": [
+    {
+     "at": null,
+     "hi": null,
+     "items": [],
+     "keep": "at_least",
+     "limit": {
+      "unit": "mm",
+      "value": 0.1
+     },
+     "lo": null,
+     "measured": null,
+     "name": "largest clearance to another net, external copper"
+    }
+   ],
+   "property": "clearance",
+   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
+   "req": "Rail(3V3)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "c3_usb.star",
+     "line": 218
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "tolerance",
+   "reason": "judged at verify by ngspice (IR drop); check runs before placement",
+   "req": "Rail(3V3)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "c3_usb.star",
+     "line": 229
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "topology",
+   "reason": "judged at verify by pcbc judge (station order, junction rules); check runs before placement",
+   "req": "Path(VBUS:J1.VBUS>U2.VIN)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "c3_usb.star",
+     "line": 229
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "current",
+   "reason": "not judged: [path.no_temp_rise] Path(VBUS:J1.VBUS>U2.VIN): amps=0.5 sizes copper, and no temp_rise_c= says how hot that copper may run",
+   "req": "Path(VBUS:J1.VBUS>U2.VIN)",
+   "stage": "spec",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "c3_usb.star",
+     "line": 230
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "topology",
+   "reason": "judged at verify by pcbc judge (station order, junction rules); check runs before placement",
+   "req": "Path(3V3:U2.VOUT>U1.3V3)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "c3_usb.star",
+     "line": 230
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "current",
+   "reason": "not judged: [path.no_temp_rise] Path(3V3:U2.VOUT>U1.3V3): amps=0.5 sizes copper, and no temp_rise_c= says how hot that copper may run",
+   "req": "Path(3V3:U2.VOUT>U1.3V3)",
+   "stage": "spec",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "c3_usb.star",
+     "line": 233
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "topology",
+   "reason": "judged at verify by pcbc judge (station order, junction rules); check runs before placement",
+   "req": "Path(USB_DP:J1.A6>U3.1>U1.27)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "c3_usb.star",
+     "line": 234
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "topology",
+   "reason": "judged at verify by pcbc judge (station order, junction rules); check runs before placement",
+   "req": "Path(USB_DN:J1.A7>U3.3>U1.26)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "c3_usb.star",
+     "line": 237
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "thermal",
+   "reason": "not judged: [thermal.no_rise] Thermal(U1.49): neither rise_c= nor tj_max_c=; the land's heat has no limit to be judged against",
+   "req": "Thermal(U1.49)",
+   "stage": "spec",
+   "status": "not_checked"
+  }
+ ]
+}

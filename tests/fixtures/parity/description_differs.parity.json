@@ -1,0 +1,13 @@
+[
+ {
+  "type": "footprint_symbol_field_mismatch",
+  "severity": "warning",
+  "description": "Field 'Description' differs (PCB: 'other', Schematic: '100k 1% 0402')",
+  "items": [
+   {
+    "description": "Footprint R_EN",
+    "uuid": "2785a193-0287-4b93-9202-fa150256f3ad"
+   }
+  ]
+ }
+]

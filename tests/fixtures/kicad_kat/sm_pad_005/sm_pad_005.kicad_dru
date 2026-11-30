@@ -1,0 +1,6 @@
+(version 1)
+
+(rule "sm"
+	(constraint silk_clearance (min 0.05mm))
+	(condition "A.Layer == 'F.SilkS' && B.Type == 'Pad'")
+)

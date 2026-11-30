@@ -40,21 +40,34 @@ def _route(result: dict) -> dict:
 
 
 @pytest.mark.kicad
-def test_an_unrouted_net_has_no_generated_copper_in_layout_gen():
-    """Refuted before: c3_usb's VBUS was reported unrouted with 13 `Seg`s of it in `layout.gen.py`
-    (router links that did route, and fanout escapes). Now every generated piece of an unfinished net
-    is dropped, the route stage says how many, and one move line says so."""
-    final, result = routed_result("c3_usb", EXAMPLES / "c3_usb" / "c3_usb.py")
-    unrouted = result.get("unrouted") or []
+def test_an_unrouted_net_keeps_the_links_that_routed_and_reports_each_open_one():
+    """Refuted before (D1): c3_usb's VBUS was reported unrouted with 13 `Seg`s of it in `layout.gen.py` and
+    no line saying so. Then every generated piece of an unfinished net was dropped. Since 2026-10-16 the
+    links that routed stay (one failed link no longer opens its whole net; the waist board's V3V3, V5 and
+    VCM were 108 of 139 unconnected items that way): `layout.gen.py` holds them, KiCad counts exactly the
+    open links, there is one error per open link and one closing line per net saying both."""
+    # The first board that stops with a net of more than one link unfinished. Round 4 (2026-10-19): c3_usb's one open
+    # net is CC2, a single link (0 of 1), node and the pre-migration buck finish, and the declared buck leaves VIN's
+    # C_IN2.1 -> C_IN1.1 open with three of its four links routed.
+    from conftest import declared_examples
+
+    for name, board in (("c3_usb", EXAMPLES / "c3_usb" / "c3_usb.py"), ("node", EXAMPLES / "node" / "node.py"), ("buck_declared", declared_examples() / "buck" / "buck.py")):
+        final, result = routed_result(name, board)
+        route0 = _route(result)
+        unrouted = [n for n in result.get("unrouted") or [] if route0["links"][n][1] > 1]
+        if unrouted:
+            break
     if not unrouted:
-        pytest.skip("c3_usb finishes now; D1 needs an unfinished board")
+        pytest.skip("no board here leaves a net of several links unfinished; D1 needs one")
     gen = (final.parent / "layout.gen.py").read_text()
     for net in unrouted:
-        assert not re.search(rf'^(Seg|Arc|Via|Pour)\("{re.escape(net)}"', gen, flags=re.M), net
-        assert not [c for c in decompile(final.read_text()).copper if c.net == net and c.kind in ("seg", "arc", "via")], net
-    dropped = _route(result)["route_stats"]["unfinished_dropped"]
-    assert set(dropped) == set(unrouted) and all(sum(v.values()) > 0 for v in dropped.values()), dropped
-    assert any(m.startswith(f"{unrouted[0]}: unfinished, so none of its generated copper") for m in result["moves"]), result["moves"]
+        done = route0["links"][net][0]
+        assert done > 0, (net, route0["links"])
+        assert [c for c in decompile(final.read_text()).copper if c.net == net and c.kind in ("seg", "arc", "via")], net
+        assert re.search(rf'^Seg\("{re.escape(net)}"', gen, flags=re.M) or re.search(rf'net="{re.escape(net)}"', gen), net
+    assert "unfinished_dropped" not in route0["route_stats"]
+    assert any(m.startswith(f"{unrouted[0]}: unfinished: ") for m in result["moves"]), result["moves"]
+    assert route0["open_links"]["router"] == route0["open_links"]["kicad"], route0["open_links"]
     # One move per missing link, not per pair of components (the refuters counted 3 moves for 2 links on node).
     route = _route(result)
     missing = sum(t - d for d, t in route["links"].values())
@@ -198,7 +211,11 @@ def test_a_gen_line_locked_verbatim_survives_a_placement_edit(tmp_path: Path):
     result = build_job(board, upto="fab", force=True)
     assert result.get("error") is None, result.get("error")
     route = _route(result)
-    assert route["locked"] == [re.search(r', id="([^"]+)"', line).group(1)], route["lock_passes"]
+    # Locked (the router draws it differently now) or adopted (it draws this very piece again): since the grid rules
+    # (r2/r3-grid) the escape leaves J_OUT straight along its axis, and moving U1 2 mm leaves it as it was, so the build
+    # reproduces and adopts it (`lock_passes` "reproduced"). Either way the lock stands and the route continues from it.
+    lid = re.search(r', id="([^"]+)"', line).group(1)
+    assert route["locked"] == [lid] or route["adopted"] == [lid], route["lock_passes"]
     got = decompile((board.parent / "layout" / "buck" / "routed" / "layout.kicad_pcb").read_text())
     free = lock.b if on_pad(lock.a) else lock.a
     assert [c for c in got.copper if c.net == "5V" and c.source != "core" and c.uuid != lock.uuid and _touches(c, free, 1e-3)], free

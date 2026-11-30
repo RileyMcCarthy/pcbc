@@ -1,0 +1,13 @@
+[
+ {
+  "type": "footprint_symbol_field_mismatch",
+  "severity": "warning",
+  "description": "Field 'Description' differs (PCB: '~', Schematic: '')",
+  "items": [
+   {
+    "description": "Footprint J_IN",
+    "uuid": "5312850d-f99a-4737-9ed0-34cc9c883103"
+   }
+  ]
+ }
+]

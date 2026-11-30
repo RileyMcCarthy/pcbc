@@ -1,0 +1,4366 @@
+{
+ "circuit": {
+  "cached": true,
+  "kicad": "10.99.0-6353-g0ef63a79e8",
+  "nets": 7,
+  "parts": 12,
+  "record": "equal",
+  "sheets": [
+   {
+    "file": "buck.kicad_sch",
+    "sha": "fecd9a40a736ef57b88e00fd2b59b794a5f93da56c9cf64a5c2d470cf99b8121"
+   }
+  ]
+ },
+ "closure": {
+  "files": [
+   "@pcbc//footprints/C_0402_1005Metric.kicad_mod",
+   "@pcbc//footprints/C_0603_1608Metric.kicad_mod",
+   "@pcbc//footprints/C_0805_2012Metric.kicad_mod",
+   "@pcbc//footprints/R_0402_1005Metric.kicad_mod",
+   "@pcbc//symbols/Device_C.kicad_sym",
+   "@pcbc//symbols/Device_R.kicad_sym",
+   "buck.physics.star",
+   "components/*.kicad_mod",
+   "components/*/",
+   "components/Changjiang/*.kicad_mod",
+   "components/Changjiang/*/",
+   "components/Changjiang/FXL0630-150-M/*.kicad_mod",
+   "components/Changjiang/FXL0630-150-M/*/",
+   "components/Changjiang/FXL0630-150-M/FXL0630-150-M.kicad_sym",
+   "components/Changjiang/FXL0630-150-M/IND-SMD_L7.0-W6.6_FXL0630.kicad_mod",
+   "components/Changjiang/FXL0630-150-M/IND-SMD_L7.0-W6.6_FXL0630.step?3d",
+   "components/Changjiang/FXL0630-150-M/part.star",
+   "components/DIODES/*.kicad_mod",
+   "components/DIODES/*/",
+   "components/DIODES/AP2112K-3.3TRG1/*.kicad_mod",
+   "components/DIODES/AP2112K-3.3TRG1/*/",
+   "components/DIODES/AP2112K-3.3TRG1/AP2112K-3.3TRG1.kicad_sym",
+   "components/DIODES/AP2112K-3.3TRG1/SOT-25-5_L2.9-W1.6-P0.95-LS2.8-BL.kicad_mod",
+   "components/DIODES/AP2112K-3.3TRG1/SOT-25-5_L2.9-W1.6-P0.95-LS2.8-BL.step?3d",
+   "components/DIODES/AP2112K-3.3TRG1/part.star",
+   "components/Espressif/*.kicad_mod",
+   "components/Espressif/*/",
+   "components/Espressif/ESP32-C3-MINI-1-N4/*.kicad_mod",
+   "components/Espressif/ESP32-C3-MINI-1-N4/*/",
+   "components/Espressif/ESP32-C3-MINI-1-N4/ESP32-C3-MINI-1-N4.kicad_sym",
+   "components/Espressif/ESP32-C3-MINI-1-N4/WIFIM-SMD_ESP32-C3-MINI-1.kicad_mod",
+   "components/Espressif/ESP32-C3-MINI-1-N4/WIFIM-SMD_ESP32-C3-MINI-1.step?3d",
+   "components/Espressif/ESP32-C3-MINI-1-N4/part.star",
+   "components/HRO/*.kicad_mod",
+   "components/HRO/*/",
+   "components/HRO/TYPE-C-31-M-12-KiCad/${KICAD10_3DMODEL_DIR}/Connector_USB.3dshapes/USB_C_Receptacle_HRO_TYPE-C-31-M-12.step?3d",
+   "components/HRO/TYPE-C-31-M-12-KiCad/*.kicad_mod",
+   "components/HRO/TYPE-C-31-M-12-KiCad/*/",
+   "components/HRO/TYPE-C-31-M-12-KiCad/USB_C_Receptacle_HRO_TYPE-C-31-M-12.kicad_mod",
+   "components/HRO/TYPE-C-31-M-12-KiCad/USB_C_Receptacle_USB2.0_16P.kicad_sym",
+   "components/HRO/TYPE-C-31-M-12-KiCad/part.star",
+   "components/HRO/TYPE-C-31-M-12/*.kicad_mod",
+   "components/HRO/TYPE-C-31-M-12/*/",
+   "components/HRO/TYPE-C-31-M-12/TYPE-C-31-M-12.kicad_sym",
+   "components/HRO/TYPE-C-31-M-12/USB-C_SMD-TYPE-C-31-M-12_1.kicad_mod",
+   "components/HRO/TYPE-C-31-M-12/USB-C_SMD-TYPE-C-31-M-12_1.step?3d",
+   "components/HRO/TYPE-C-31-M-12/part.star",
+   "components/JST/*.kicad_mod",
+   "components/JST/*/",
+   "components/JST/B2B-XH-A/*.kicad_mod",
+   "components/JST/B2B-XH-A/*/",
+   "components/JST/B2B-XH-A/B2B-XH-A.kicad_sym",
+   "components/JST/B2B-XH-A/CONN-TH_B2B-XH-A-LF-SN.kicad_mod",
+   "components/JST/B2B-XH-A/CONN-TH_B2B-XH-A-LF-SN.step?3d",
+   "components/JST/B2B-XH-A/part.star",
+   "components/KENTO/*.kicad_mod",
+   "components/KENTO/*/",
+   "components/KENTO/KT-0603R/*.kicad_mod",
+   "components/KENTO/KT-0603R/*/",
+   "components/KENTO/KT-0603R/KT-0603R.kicad_sym",
+   "components/KENTO/KT-0603R/LED-SMD_L1.6-W0.8-R-RD.kicad_mod",
+   "components/KENTO/KT-0603R/LED-SMD_L1.6-W0.8-R-RD.step?3d",
+   "components/KENTO/KT-0603R/part.star",
+   "components/Omron/*.kicad_mod",
+   "components/Omron/*/",
+   "components/Omron/B3U-1000P/${KICAD10_3DMODEL_DIR}/Button_Switch_SMD.3dshapes/SW_SPST_B3U-1000P.step?3d",
+   "components/Omron/B3U-1000P/*.kicad_mod",
+   "components/Omron/B3U-1000P/*/",
+   "components/Omron/B3U-1000P/B3U-1000P.kicad_sym",
+   "components/Omron/B3U-1000P/SW_SPST_B3U-1000P.kicad_mod",
+   "components/Omron/B3U-1000P/part.star",
+   "components/Samsung/*.kicad_mod",
+   "components/Samsung/*/",
+   "components/Samsung/CL05A105KA5NQNC/*.kicad_mod",
+   "components/Samsung/CL05A105KA5NQNC/*/",
+   "components/Samsung/CL05A105KA5NQNC/part.star",
+   "components/Samsung/CL05B104KO5NNNC/*.kicad_mod",
+   "components/Samsung/CL05B104KO5NNNC/*/",
+   "components/Samsung/CL05B104KO5NNNC/part.star",
+   "components/Samsung/CL10A106KO8NQNC/*.kicad_mod",
+   "components/Samsung/CL10A106KO8NQNC/*/",
+   "components/Samsung/CL10A106KO8NQNC/part.star",
+   "components/Samsung/CL10A106KP8NNNC/*.kicad_mod",
+   "components/Samsung/CL10A106KP8NNNC/*/",
+   "components/Samsung/CL10A106KP8NNNC/part.star",
+   "components/Samsung/CL21A226MAQNNNE/*.kicad_mod",
+   "components/Samsung/CL21A226MAQNNNE/*/",
+   "components/Samsung/CL21A226MAQNNNE/part.star",
+   "components/TI/*.kicad_mod",
+   "components/TI/*/",
+   "components/TI/TPS54202DDCR/*.kicad_mod",
+   "components/TI/TPS54202DDCR/*/",
+   "components/TI/TPS54202DDCR/SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.kicad_mod",
+   "components/TI/TPS54202DDCR/SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.step?3d",
+   "components/TI/TPS54202DDCR/TPS54202DDCR.kicad_sym",
+   "components/TI/TPS54202DDCR/part.star",
+   "components/UMW/*.kicad_mod",
+   "components/UMW/*/",
+   "components/UMW/USBLC6-2SC6/*.kicad_mod",
+   "components/UMW/USBLC6-2SC6/*/",
+   "components/UMW/USBLC6-2SC6/SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.kicad_mod",
+   "components/UMW/USBLC6-2SC6/SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.step?3d",
+   "components/UMW/USBLC6-2SC6/USBLC6-2SC6.kicad_sym",
+   "components/UMW/USBLC6-2SC6/part.star",
+   "components/UniOhm/*.kicad_mod",
+   "components/UniOhm/*/",
+   "components/UniOhm/0402WGF1001TCE/*.kicad_mod",
+   "components/UniOhm/0402WGF1001TCE/*/",
+   "components/UniOhm/0402WGF1001TCE/part.star",
+   "components/UniOhm/0402WGF1002TCE/*.kicad_mod",
+   "components/UniOhm/0402WGF1002TCE/*/",
+   "components/UniOhm/0402WGF1002TCE/part.star",
+   "components/UniOhm/0402WGF1003TCE/*.kicad_mod",
+   "components/UniOhm/0402WGF1003TCE/*/",
+   "components/UniOhm/0402WGF1003TCE/part.star",
+   "components/UniOhm/0402WGF1053TCE/*.kicad_mod",
+   "components/UniOhm/0402WGF1053TCE/*/",
+   "components/UniOhm/0402WGF1053TCE/part.star",
+   "components/UniOhm/0402WGF1332TCE/*.kicad_mod",
+   "components/UniOhm/0402WGF1332TCE/*/",
+   "components/UniOhm/0402WGF1332TCE/part.star",
+   "components/UniOhm/0402WGF5101TCE/*.kicad_mod",
+   "components/UniOhm/0402WGF5101TCE/*/",
+   "components/UniOhm/0402WGF5101TCE/part.star",
+   "components/UniOhm/0402WGF5113TCE/*.kicad_mod",
+   "components/UniOhm/0402WGF5113TCE/*/",
+   "components/UniOhm/0402WGF5113TCE/part.star",
+   "h2h_2026_11.star"
+  ],
+  "sha": "ad03cfbebbb0755a76c7a5c2f30d406fa5f71acc91ee8189172cf198f6c5e372"
+ },
+ "command": "show",
+ "editable": {
+  "fields": 95,
+  "of": 95
+ },
+ "facts": [
+  {
+   "at": null,
+   "code": "sch.field_name",
+   "items": [
+    "LCSC Part"
+   ],
+   "limit_source": null,
+   "message": "C_BOOT: field \"LCSC Part\" (read as LCSC only if spelt so) is not read: the BOM fields are spelt MPN, LCSC and Manufacturer",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": null,
+     "file": "buck.kicad_sch",
+     "item": "Symbol C_BOOT",
+     "layer": null,
+     "line": null,
+     "uuid": "57958ac0-86fc-5186-8ca1-53f95f3362f0"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "part",
+    "reference": "C_BOOT"
+   },
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "sch.field_name",
+   "items": [
+    "LCSC Part"
+   ],
+   "limit_source": null,
+   "message": "C_IN1: field \"LCSC Part\" (read as LCSC only if spelt so) is not read: the BOM fields are spelt MPN, LCSC and Manufacturer",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": null,
+     "file": "buck.kicad_sch",
+     "item": "Symbol C_IN1",
+     "layer": null,
+     "line": null,
+     "uuid": "ea488819-7cbd-5e56-ae46-ea3bca7c2fc5"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "part",
+    "reference": "C_IN1"
+   },
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "sch.field_name",
+   "items": [
+    "LCSC Part"
+   ],
+   "limit_source": null,
+   "message": "C_IN2: field \"LCSC Part\" (read as LCSC only if spelt so) is not read: the BOM fields are spelt MPN, LCSC and Manufacturer",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": null,
+     "file": "buck.kicad_sch",
+     "item": "Symbol C_IN2",
+     "layer": null,
+     "line": null,
+     "uuid": "f56782d6-2212-560d-975c-e6f3872884d4"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "part",
+    "reference": "C_IN2"
+   },
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "sch.field_name",
+   "items": [
+    "LCSC Part"
+   ],
+   "limit_source": null,
+   "message": "C_OUT1: field \"LCSC Part\" (read as LCSC only if spelt so) is not read: the BOM fields are spelt MPN, LCSC and Manufacturer",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": null,
+     "file": "buck.kicad_sch",
+     "item": "Symbol C_OUT1",
+     "layer": null,
+     "line": null,
+     "uuid": "14895d57-2a79-5ead-a326-98435253d135"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "part",
+    "reference": "C_OUT1"
+   },
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "sch.field_name",
+   "items": [
+    "LCSC Part"
+   ],
+   "limit_source": null,
+   "message": "C_OUT2: field \"LCSC Part\" (read as LCSC only if spelt so) is not read: the BOM fields are spelt MPN, LCSC and Manufacturer",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": null,
+     "file": "buck.kicad_sch",
+     "item": "Symbol C_OUT2",
+     "layer": null,
+     "line": null,
+     "uuid": "8d6999fa-5fe7-5909-bb30-b6fd42790347"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "part",
+    "reference": "C_OUT2"
+   },
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "sch.field_name",
+   "items": [
+    "LCSC Part"
+   ],
+   "limit_source": null,
+   "message": "J_IN: field \"LCSC Part\" (read as LCSC only if spelt so) is not read: the BOM fields are spelt MPN, LCSC and Manufacturer",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": null,
+     "file": "buck.kicad_sch",
+     "item": "Symbol J_IN",
+     "layer": null,
+     "line": null,
+     "uuid": "ac7fe1de-67d6-5fe5-a6b6-68e0ad608dee"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "part",
+    "reference": "J_IN"
+   },
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "sch.field_name",
+   "items": [
+    "LCSC Part"
+   ],
+   "limit_source": null,
+   "message": "J_OUT: field \"LCSC Part\" (read as LCSC only if spelt so) is not read: the BOM fields are spelt MPN, LCSC and Manufacturer",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": null,
+     "file": "buck.kicad_sch",
+     "item": "Symbol J_OUT",
+     "layer": null,
+     "line": null,
+     "uuid": "7228019a-da4d-5112-92af-cf02b79cf660"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "part",
+    "reference": "J_OUT"
+   },
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "sch.field_name",
+   "items": [
+    "LCSC Part"
+   ],
+   "limit_source": null,
+   "message": "L1: field \"LCSC Part\" (read as LCSC only if spelt so) is not read: the BOM fields are spelt MPN, LCSC and Manufacturer",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": null,
+     "file": "buck.kicad_sch",
+     "item": "Symbol L1",
+     "layer": null,
+     "line": null,
+     "uuid": "3a24df8a-83fb-5568-abd4-aa56bb4f831e"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "part",
+    "reference": "L1"
+   },
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "sch.field_name",
+   "items": [
+    "LCSC Part"
+   ],
+   "limit_source": null,
+   "message": "R_EN: field \"LCSC Part\" (read as LCSC only if spelt so) is not read: the BOM fields are spelt MPN, LCSC and Manufacturer",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": null,
+     "file": "buck.kicad_sch",
+     "item": "Symbol R_EN",
+     "layer": null,
+     "line": null,
+     "uuid": "5f01ee1d-391f-5ac4-bc1f-71134c8d2fca"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "part",
+    "reference": "R_EN"
+   },
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "sch.field_name",
+   "items": [
+    "LCSC Part"
+   ],
+   "limit_source": null,
+   "message": "R_FB_BOT: field \"LCSC Part\" (read as LCSC only if spelt so) is not read: the BOM fields are spelt MPN, LCSC and Manufacturer",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": null,
+     "file": "buck.kicad_sch",
+     "item": "Symbol R_FB_BOT",
+     "layer": null,
+     "line": null,
+     "uuid": "c53e8ed9-7f18-580d-8d48-981103346a87"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "part",
+    "reference": "R_FB_BOT"
+   },
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "sch.field_name",
+   "items": [
+    "LCSC Part"
+   ],
+   "limit_source": null,
+   "message": "R_FB_TOP: field \"LCSC Part\" (read as LCSC only if spelt so) is not read: the BOM fields are spelt MPN, LCSC and Manufacturer",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": null,
+     "file": "buck.kicad_sch",
+     "item": "Symbol R_FB_TOP",
+     "layer": null,
+     "line": null,
+     "uuid": "8dbb1cfc-eecd-5a5a-9486-bb6bead37564"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "part",
+    "reference": "R_FB_TOP"
+   },
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "sch.field_name",
+   "items": [
+    "LCSC Part"
+   ],
+   "limit_source": null,
+   "message": "U1: field \"LCSC Part\" (read as LCSC only if spelt so) is not read: the BOM fields are spelt MPN, LCSC and Manufacturer",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": null,
+     "file": "buck.kicad_sch",
+     "item": "Symbol U1",
+     "layer": null,
+     "line": null,
+     "uuid": "b021b9d6-78bf-5f25-9cee-efa45e1c57ba"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "part",
+    "reference": "U1"
+   },
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "sch.kicad_said",
+   "items": [
+    "Warning: schematic has annotation errors, please use the schematic editor to fix them"
+   ],
+   "limit_source": null,
+   "message": "KiCad's netlist export of buck.kicad_sch succeeded and said: Warning: schematic has annotation errors, please use the schematic editor to fix them",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "buck.physics.star",
+    "line": 14
+   },
+   "code": "rail.partial",
+   "items": [
+    "ripple_mv",
+    "transient_mv",
+    "step_a",
+    "step_ns"
+   ],
+   "limit_source": null,
+   "message": "Rail(VIN): no ripple_mv=, transient_mv=, step_a=, step_ns=; the rail's budgets they set are not checked and the decoupling and loop budgets that derive from them are not derived (its voltage, which spacing derives from, is given)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": "Rail(VIN)",
+   "severity": "warning",
+   "subject": {
+    "kind": "rail",
+    "net": "VIN"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "buck.physics.star",
+    "line": 15
+   },
+   "code": "rail.partial",
+   "items": [
+    "ripple_mv",
+    "transient_mv",
+    "step_a",
+    "step_ns"
+   ],
+   "limit_source": null,
+   "message": "Rail(5V): no ripple_mv=, transient_mv=, step_a=, step_ns=; the rail's budgets they set are not checked and the decoupling and loop budgets that derive from them are not derived (its voltage, which spacing derives from, is given)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": "Rail(5V)",
+   "severity": "warning",
+   "subject": {
+    "kind": "rail",
+    "net": "5V"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "buck.physics.star",
+    "line": 16
+   },
+   "code": "switch.no_input",
+   "items": [
+    "rise_ps"
+   ],
+   "limit_source": null,
+   "message": "switch node SW: no Net(rise_ps=); its hot-loop and coupling budgets need its edge and are not checked",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "net",
+    "net": "SW"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "buck.physics.star",
+    "line": 24
+   },
+   "code": "analog.no_noise",
+   "items": [],
+   "limit_source": null,
+   "message": "analog net FB: no Net(noise_mv=); its pickup and keep-away budgets are not checked",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "net",
+    "net": "FB"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/Changjiang/FXL0630-150-M/part.star",
+    "line": 2
+   },
+   "code": "part.no_3d",
+   "items": [
+    "IND-SMD_L7.0-W6.6_FXL0630.step"
+   ],
+   "limit_source": null,
+   "message": "FXL0630-150-M: its footprint names 3D model(s) not in the part directory: IND-SMD_L7.0-W6.6_FXL0630.step; the board's render and assembly review have no body for it",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "library",
+    "part": "components/Changjiang/FXL0630-150-M"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/DIODES/AP2112K-3.3TRG1/part.star",
+    "line": 3
+   },
+   "code": "part.no_3d",
+   "items": [
+    "SOT-25-5_L2.9-W1.6-P0.95-LS2.8-BL.step"
+   ],
+   "limit_source": null,
+   "message": "AP2112K-3.3TRG1: its footprint names 3D model(s) not in the part directory: SOT-25-5_L2.9-W1.6-P0.95-LS2.8-BL.step; the board's render and assembly review have no body for it",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "library",
+    "part": "components/DIODES/AP2112K-3.3TRG1"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/Espressif/ESP32-C3-MINI-1-N4/part.star",
+    "line": 6
+   },
+   "code": "part.no_3d",
+   "items": [
+    "WIFIM-SMD_ESP32-C3-MINI-1.step"
+   ],
+   "limit_source": null,
+   "message": "ESP32-C3-MINI-1-N4: its footprint names 3D model(s) not in the part directory: WIFIM-SMD_ESP32-C3-MINI-1.step; the board's render and assembly review have no body for it",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "library",
+    "part": "components/Espressif/ESP32-C3-MINI-1-N4"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/HRO/TYPE-C-31-M-12-KiCad/part.star",
+    "line": 8
+   },
+   "code": "part.no_3d",
+   "items": [
+    "${KICAD10_3DMODEL_DIR}/Connector_USB.3dshapes/USB_C_Receptacle_HRO_TYPE-C-31-M-12.step"
+   ],
+   "limit_source": null,
+   "message": "TYPE-C-31-M-12: its footprint names 3D model(s) not in the part directory: ${KICAD10_3DMODEL_DIR}/Connector_USB.3dshapes/USB_C_Receptacle_HRO_TYPE-C-31-M-12.step; the board's render and assembly review have no body for it",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "library",
+    "part": "components/HRO/TYPE-C-31-M-12-KiCad"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/HRO/TYPE-C-31-M-12/part.star",
+    "line": 1
+   },
+   "code": "part.no_3d",
+   "items": [
+    "USB-C_SMD-TYPE-C-31-M-12_1.step"
+   ],
+   "limit_source": null,
+   "message": "TYPE-C-31-M-12: its footprint names 3D model(s) not in the part directory: USB-C_SMD-TYPE-C-31-M-12_1.step; the board's render and assembly review have no body for it",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "library",
+    "part": "components/HRO/TYPE-C-31-M-12"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/JST/B2B-XH-A/part.star",
+    "line": 2
+   },
+   "code": "part.no_3d",
+   "items": [
+    "CONN-TH_B2B-XH-A-LF-SN.step"
+   ],
+   "limit_source": null,
+   "message": "B2B-XH-A: its footprint names 3D model(s) not in the part directory: CONN-TH_B2B-XH-A-LF-SN.step; the board's render and assembly review have no body for it",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "library",
+    "part": "components/JST/B2B-XH-A"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/KENTO/KT-0603R/part.star",
+    "line": 3
+   },
+   "code": "part.no_3d",
+   "items": [
+    "LED-SMD_L1.6-W0.8-R-RD.step"
+   ],
+   "limit_source": null,
+   "message": "KT-0603R: its footprint names 3D model(s) not in the part directory: LED-SMD_L1.6-W0.8-R-RD.step; the board's render and assembly review have no body for it",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "library",
+    "part": "components/KENTO/KT-0603R"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/Omron/B3U-1000P/part.star",
+    "line": 1
+   },
+   "code": "part.no_3d",
+   "items": [
+    "${KICAD10_3DMODEL_DIR}/Button_Switch_SMD.3dshapes/SW_SPST_B3U-1000P.step"
+   ],
+   "limit_source": null,
+   "message": "B3U-1000P: its footprint names 3D model(s) not in the part directory: ${KICAD10_3DMODEL_DIR}/Button_Switch_SMD.3dshapes/SW_SPST_B3U-1000P.step; the board's render and assembly review have no body for it",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "library",
+    "part": "components/Omron/B3U-1000P"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/TI/TPS54202DDCR/part.star",
+    "line": 2
+   },
+   "code": "part.no_3d",
+   "items": [
+    "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.step"
+   ],
+   "limit_source": null,
+   "message": "TPS54202DDCR: its footprint names 3D model(s) not in the part directory: SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.step; the board's render and assembly review have no body for it",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "library",
+    "part": "components/TI/TPS54202DDCR"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/UMW/USBLC6-2SC6/part.star",
+    "line": 3
+   },
+   "code": "part.no_3d",
+   "items": [
+    "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.step"
+   ],
+   "limit_source": null,
+   "message": "USBLC6-2SC6: its footprint names 3D model(s) not in the part directory: SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.step; the board's render and assembly review have no body for it",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "library",
+    "part": "components/UMW/USBLC6-2SC6"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/DIODES/AP2112K-3.3TRG1/part.star",
+    "line": 3
+   },
+   "code": "part.pin_roles",
+   "items": [
+    "NC"
+   ],
+   "limit_source": null,
+   "message": "AP2112K-3.3TRG1: pin(s) NC have no role in part.star (pin_roles=) and a symbol type that states none: a net one of them may drive is bounded by AP2112K-3.3TRG1's supplies, never a number it surely reaches",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/DIODES/AP2112K-3.3TRG1"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/Espressif/ESP32-C3-MINI-1-N4/part.star",
+    "line": 6
+   },
+   "code": "part.pin_roles",
+   "items": [
+    "NC",
+    "IO2",
+    "IO3",
+    "IO0",
+    "IO1",
+    "IO10",
+    "IO4",
+    "IO5",
+    "IO6",
+    "IO7",
+    "IO8",
+    "IO9",
+    "IO18",
+    "IO19",
+    "RXD0",
+    "TXD0"
+   ],
+   "limit_source": null,
+   "message": "ESP32-C3-MINI-1-N4: pin(s) NC, IO2, IO3, IO0, IO1, IO10, IO4, IO5, IO6, IO7, IO8, IO9, IO18, IO19, RXD0, TXD0 have no role in part.star (pin_roles=) and a symbol type that states none: a net one of them may drive is bounded by ESP32-C3-MINI-1-N4's supplies, never a number it surely reaches",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/Espressif/ESP32-C3-MINI-1-N4"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/Omron/B3U-1000P/part.star",
+    "line": 1
+   },
+   "code": "part.registration",
+   "items": [],
+   "limit_source": null,
+   "message": "B3U-1000P (C231329): CPL rotation not registered: no JLC footprint for C231329 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C231329); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/Omron/B3U-1000P"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/Samsung/CL05A105KA5NQNC/part.star",
+    "line": 3
+   },
+   "code": "part.registration",
+   "items": [],
+   "limit_source": null,
+   "message": "CL05A105KA5NQNC (C52923): CPL rotation not registered: no JLC footprint for C52923 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C52923); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/Samsung/CL05A105KA5NQNC"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/Samsung/CL05B104KO5NNNC/part.star",
+    "line": 3
+   },
+   "code": "part.registration",
+   "items": [],
+   "limit_source": null,
+   "message": "CL05B104KO5NNNC (C1525): CPL rotation not registered: no JLC footprint for C1525 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C1525); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/Samsung/CL05B104KO5NNNC"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/Samsung/CL10A106KO8NQNC/part.star",
+    "line": 3
+   },
+   "code": "part.registration",
+   "items": [],
+   "limit_source": null,
+   "message": "CL10A106KO8NQNC (C962136): CPL rotation not registered: no JLC footprint for C962136 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C962136); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/Samsung/CL10A106KO8NQNC"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/Samsung/CL10A106KP8NNNC/part.star",
+    "line": 3
+   },
+   "code": "part.registration",
+   "items": [],
+   "limit_source": null,
+   "message": "CL10A106KP8NNNC (C19702): CPL rotation not registered: no JLC footprint for C19702 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C19702); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/Samsung/CL10A106KP8NNNC"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/Samsung/CL21A226MAQNNNE/part.star",
+    "line": 3
+   },
+   "code": "part.registration",
+   "items": [],
+   "limit_source": null,
+   "message": "CL21A226MAQNNNE (C45783): CPL rotation not registered: no JLC footprint for C45783 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C45783); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/Samsung/CL21A226MAQNNNE"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/UMW/USBLC6-2SC6/part.star",
+    "line": 3
+   },
+   "code": "part.pin_roles",
+   "items": [
+    "I/O1",
+    "GND",
+    "I/O2",
+    "VBUS"
+   ],
+   "limit_source": null,
+   "message": "USBLC6-2SC6: pin(s) I/O1, GND, I/O2, VBUS have no role in part.star (pin_roles=) and a symbol type that states none: a net one of them may drive is bounded by USBLC6-2SC6's supplies, never a number it surely reaches",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/UMW/USBLC6-2SC6"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/UniOhm/0402WGF1001TCE/part.star",
+    "line": 3
+   },
+   "code": "part.registration",
+   "items": [],
+   "limit_source": null,
+   "message": "0402WGF1001TCE (C11702): CPL rotation not registered: no JLC footprint for C11702 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C11702); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/UniOhm/0402WGF1001TCE"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/UniOhm/0402WGF1002TCE/part.star",
+    "line": 3
+   },
+   "code": "part.registration",
+   "items": [],
+   "limit_source": null,
+   "message": "0402WGF1002TCE (C25744): CPL rotation not registered: no JLC footprint for C25744 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C25744); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/UniOhm/0402WGF1002TCE"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/UniOhm/0402WGF1003TCE/part.star",
+    "line": 3
+   },
+   "code": "part.registration",
+   "items": [],
+   "limit_source": null,
+   "message": "0402WGF1003TCE (C25741): CPL rotation not registered: no JLC footprint for C25741 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C25741); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/UniOhm/0402WGF1003TCE"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/UniOhm/0402WGF1053TCE/part.star",
+    "line": 3
+   },
+   "code": "part.registration",
+   "items": [],
+   "limit_source": null,
+   "message": "0402WGF1053TCE (C25742): CPL rotation not registered: no JLC footprint for C25742 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C25742); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/UniOhm/0402WGF1053TCE"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/UniOhm/0402WGF1332TCE/part.star",
+    "line": 3
+   },
+   "code": "part.registration",
+   "items": [],
+   "limit_source": null,
+   "message": "0402WGF1332TCE (C25879): CPL rotation not registered: no JLC footprint for C25879 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C25879); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/UniOhm/0402WGF1332TCE"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/UniOhm/0402WGF5101TCE/part.star",
+    "line": 3
+   },
+   "code": "part.registration",
+   "items": [],
+   "limit_source": null,
+   "message": "0402WGF5101TCE (C25905): CPL rotation not registered: no JLC footprint for C25905 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C25905); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/UniOhm/0402WGF5101TCE"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/UniOhm/0402WGF5113TCE/part.star",
+    "line": 3
+   },
+   "code": "part.registration",
+   "items": [],
+   "limit_source": null,
+   "message": "0402WGF5113TCE (C64042): CPL rotation not registered: no JLC footprint for C64042 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C64042); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "components/UniOhm/0402WGF5113TCE"
+   },
+   "trace": []
+  }
+ ],
+ "kicad_rules": {
+  "physics": null,
+  "state": "absent"
+ },
+ "ok": true,
+ "physics": "<work>/flat/buck/buck.physics.star",
+ "project": "<work>/flat/buck",
+ "reads": [
+  "<work>/flat/buck/.pcbc/verify/fast.json",
+  "<work>/flat/buck/.pcbc/verify/full.json",
+  "<work>/flat/buck/.pcbc/verify/live/fast.json",
+  "<work>/flat/buck/.pcbc/verify/live/full.json",
+  "<work>/flat/buck/buck.kicad_dru",
+  "<work>/flat/buck/buck.kicad_pcb",
+  "<work>/flat/buck/buck.kicad_pro",
+  "<work>/flat/buck/buck.kicad_sch",
+  "<work>/flat/buck/buck.physics.star",
+  "<work>/flat/buck/components",
+  "<work>/flat/buck/components/Changjiang",
+  "<work>/flat/buck/components/Changjiang/FXL0630-150-M",
+  "<work>/flat/buck/components/Changjiang/FXL0630-150-M/FXL0630-150-M.kicad_sym",
+  "<work>/flat/buck/components/Changjiang/FXL0630-150-M/IND-SMD_L7.0-W6.6_FXL0630.kicad_mod",
+  "<work>/flat/buck/components/Changjiang/FXL0630-150-M/IND-SMD_L7.0-W6.6_FXL0630.step",
+  "<work>/flat/buck/components/Changjiang/FXL0630-150-M/part.star",
+  "<work>/flat/buck/components/DIODES",
+  "<work>/flat/buck/components/DIODES/AP2112K-3.3TRG1",
+  "<work>/flat/buck/components/DIODES/AP2112K-3.3TRG1/AP2112K-3.3TRG1.kicad_sym",
+  "<work>/flat/buck/components/DIODES/AP2112K-3.3TRG1/SOT-25-5_L2.9-W1.6-P0.95-LS2.8-BL.kicad_mod",
+  "<work>/flat/buck/components/DIODES/AP2112K-3.3TRG1/SOT-25-5_L2.9-W1.6-P0.95-LS2.8-BL.step",
+  "<work>/flat/buck/components/DIODES/AP2112K-3.3TRG1/part.star",
+  "<work>/flat/buck/components/Espressif",
+  "<work>/flat/buck/components/Espressif/ESP32-C3-MINI-1-N4",
+  "<work>/flat/buck/components/Espressif/ESP32-C3-MINI-1-N4/ESP32-C3-MINI-1-N4.kicad_sym",
+  "<work>/flat/buck/components/Espressif/ESP32-C3-MINI-1-N4/WIFIM-SMD_ESP32-C3-MINI-1.kicad_mod",
+  "<work>/flat/buck/components/Espressif/ESP32-C3-MINI-1-N4/WIFIM-SMD_ESP32-C3-MINI-1.step",
+  "<work>/flat/buck/components/Espressif/ESP32-C3-MINI-1-N4/part.star",
+  "<work>/flat/buck/components/HRO",
+  "<work>/flat/buck/components/HRO/TYPE-C-31-M-12",
+  "<work>/flat/buck/components/HRO/TYPE-C-31-M-12-KiCad",
+  "<work>/flat/buck/components/HRO/TYPE-C-31-M-12-KiCad/${KICAD10_3DMODEL_DIR}/Connector_USB.3dshapes/USB_C_Receptacle_HRO_TYPE-C-31-M-12.step",
+  "<work>/flat/buck/components/HRO/TYPE-C-31-M-12-KiCad/USB_C_Receptacle_HRO_TYPE-C-31-M-12.kicad_mod",
+  "<work>/flat/buck/components/HRO/TYPE-C-31-M-12-KiCad/USB_C_Receptacle_USB2.0_16P.kicad_sym",
+  "<work>/flat/buck/components/HRO/TYPE-C-31-M-12-KiCad/part.star",
+  "<work>/flat/buck/components/HRO/TYPE-C-31-M-12/TYPE-C-31-M-12.kicad_sym",
+  "<work>/flat/buck/components/HRO/TYPE-C-31-M-12/USB-C_SMD-TYPE-C-31-M-12_1.kicad_mod",
+  "<work>/flat/buck/components/HRO/TYPE-C-31-M-12/USB-C_SMD-TYPE-C-31-M-12_1.step",
+  "<work>/flat/buck/components/HRO/TYPE-C-31-M-12/part.star",
+  "<work>/flat/buck/components/JST",
+  "<work>/flat/buck/components/JST/B2B-XH-A",
+  "<work>/flat/buck/components/JST/B2B-XH-A/B2B-XH-A.kicad_sym",
+  "<work>/flat/buck/components/JST/B2B-XH-A/CONN-TH_B2B-XH-A-LF-SN.kicad_mod",
+  "<work>/flat/buck/components/JST/B2B-XH-A/CONN-TH_B2B-XH-A-LF-SN.step",
+  "<work>/flat/buck/components/JST/B2B-XH-A/part.star",
+  "<work>/flat/buck/components/KENTO",
+  "<work>/flat/buck/components/KENTO/KT-0603R",
+  "<work>/flat/buck/components/KENTO/KT-0603R/KT-0603R.kicad_sym",
+  "<work>/flat/buck/components/KENTO/KT-0603R/LED-SMD_L1.6-W0.8-R-RD.kicad_mod",
+  "<work>/flat/buck/components/KENTO/KT-0603R/LED-SMD_L1.6-W0.8-R-RD.step",
+  "<work>/flat/buck/components/KENTO/KT-0603R/part.star",
+  "<work>/flat/buck/components/Omron",
+  "<work>/flat/buck/components/Omron/B3U-1000P",
+  "<work>/flat/buck/components/Omron/B3U-1000P/${KICAD10_3DMODEL_DIR}/Button_Switch_SMD.3dshapes/SW_SPST_B3U-1000P.step",
+  "<work>/flat/buck/components/Omron/B3U-1000P/B3U-1000P.kicad_sym",
+  "<work>/flat/buck/components/Omron/B3U-1000P/SW_SPST_B3U-1000P.kicad_mod",
+  "<work>/flat/buck/components/Omron/B3U-1000P/part.star",
+  "<work>/flat/buck/components/Samsung",
+  "<work>/flat/buck/components/Samsung/CL05A105KA5NQNC",
+  "<work>/flat/buck/components/Samsung/CL05A105KA5NQNC/part.star",
+  "<work>/flat/buck/components/Samsung/CL05B104KO5NNNC",
+  "<work>/flat/buck/components/Samsung/CL05B104KO5NNNC/part.star",
+  "<work>/flat/buck/components/Samsung/CL10A106KO8NQNC",
+  "<work>/flat/buck/components/Samsung/CL10A106KO8NQNC/part.star",
+  "<work>/flat/buck/components/Samsung/CL10A106KP8NNNC",
+  "<work>/flat/buck/components/Samsung/CL10A106KP8NNNC/part.star",
+  "<work>/flat/buck/components/Samsung/CL21A226MAQNNNE",
+  "<work>/flat/buck/components/Samsung/CL21A226MAQNNNE/part.star",
+  "<work>/flat/buck/components/TI",
+  "<work>/flat/buck/components/TI/TPS54202DDCR",
+  "<work>/flat/buck/components/TI/TPS54202DDCR/SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.kicad_mod",
+  "<work>/flat/buck/components/TI/TPS54202DDCR/SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.step",
+  "<work>/flat/buck/components/TI/TPS54202DDCR/TPS54202DDCR.kicad_sym",
+  "<work>/flat/buck/components/TI/TPS54202DDCR/part.star",
+  "<work>/flat/buck/components/UMW",
+  "<work>/flat/buck/components/UMW/USBLC6-2SC6",
+  "<work>/flat/buck/components/UMW/USBLC6-2SC6/SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.kicad_mod",
+  "<work>/flat/buck/components/UMW/USBLC6-2SC6/SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL.step",
+  "<work>/flat/buck/components/UMW/USBLC6-2SC6/USBLC6-2SC6.kicad_sym",
+  "<work>/flat/buck/components/UMW/USBLC6-2SC6/part.star",
+  "<work>/flat/buck/components/UniOhm",
+  "<work>/flat/buck/components/UniOhm/0402WGF1001TCE",
+  "<work>/flat/buck/components/UniOhm/0402WGF1001TCE/part.star",
+  "<work>/flat/buck/components/UniOhm/0402WGF1002TCE",
+  "<work>/flat/buck/components/UniOhm/0402WGF1002TCE/part.star",
+  "<work>/flat/buck/components/UniOhm/0402WGF1003TCE",
+  "<work>/flat/buck/components/UniOhm/0402WGF1003TCE/part.star",
+  "<work>/flat/buck/components/UniOhm/0402WGF1053TCE",
+  "<work>/flat/buck/components/UniOhm/0402WGF1053TCE/part.star",
+  "<work>/flat/buck/components/UniOhm/0402WGF1332TCE",
+  "<work>/flat/buck/components/UniOhm/0402WGF1332TCE/part.star",
+  "<work>/flat/buck/components/UniOhm/0402WGF5101TCE",
+  "<work>/flat/buck/components/UniOhm/0402WGF5101TCE/part.star",
+  "<work>/flat/buck/components/UniOhm/0402WGF5113TCE",
+  "<work>/flat/buck/components/UniOhm/0402WGF5113TCE/part.star",
+  "<work>/flat/buck/h2h_2026_11.star"
+ ],
+ "schema": "pcbc.spec/1",
+ "scope": {
+  "absent": {
+   "nets": [],
+   "pads": [],
+   "parts": []
+  },
+  "nets": [],
+  "pads": [],
+  "pair": null,
+  "parts": []
+ },
+ "statements": [
+  {
+   "at": "buck.physics.star:11",
+   "editable": true,
+   "facts": [],
+   "fields": [
+    {
+     "absent": null,
+     "doc": "the fab profile (load(\"@pcbc//fab/jlcpcb.star\", ...); `pcbc lang` lists them)",
+     "editable": true,
+     "name": "fab",
+     "no_source": false,
+     "read_only": null,
+     "required": true,
+     "schema": {
+      "kind": "fab"
+     },
+     "source": {
+      "from": "none",
+      "superseded": [],
+      "text": null
+     },
+     "state": "set",
+     "text": "h2h_2026_11",
+     "type": "Fab() profile",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "the hottest air the board runs in",
+     "editable": true,
+     "name": "ambient_c",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": null,
+      "min_exclusive": false,
+      "unit": "C"
+     },
+     "source": {
+      "from": "none",
+      "superseded": [],
+      "text": null
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (C)",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "IEC 60664-1 pollution degree (needed at creepage voltages)",
+     "editable": true,
+     "name": "pollution_degree",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "integer",
+      "max": 4,
+      "min": 1
+     },
+     "source": {
+      "from": "none",
+      "superseded": [],
+      "text": null
+     },
+     "state": "absent",
+     "text": null,
+     "type": "whole number 1 to 4",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "IEC 60664-1 overvoltage category, I to IV written 1 to 4",
+     "editable": true,
+     "name": "overvoltage_category",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "integer",
+      "max": 4,
+      "min": 1
+     },
+     "source": {
+      "from": "none",
+      "superseded": [],
+      "text": null
+     },
+     "state": "absent",
+     "text": null,
+     "type": "whole number 1 to 4",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "operating altitude",
+     "editable": true,
+     "name": "altitude_m",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": null,
+      "min_exclusive": false,
+      "unit": "m"
+     },
+     "source": {
+      "from": "none",
+      "superseded": [],
+      "text": null
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (m)",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "conformal coating over the assembly (IPC-2221C columns B5 and A6); absent: no coating is relied on",
+     "editable": true,
+     "name": "coated",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "bool"
+     },
+     "source": {
+      "from": "none",
+      "superseded": [],
+      "text": null
+     },
+     "state": "absent",
+     "text": null,
+     "type": "True or False",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "what sizes a current's width on this board, over the fab profile's (direction \u00a70.4b: the profile or Board() names it); its source is source=",
+     "editable": true,
+     "name": "width_standard",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "enum": [
+       "ipc2221",
+       "ipc2152",
+       "max"
+      ],
+      "kind": "string"
+     },
+     "source": {
+      "from": "none",
+      "superseded": [],
+      "text": null
+     },
+     "state": "absent",
+     "text": null,
+     "type": "one of ipc2221, ipc2152, max",
+     "value": null
+    }
+   ],
+   "ids": [
+    "Board"
+   ],
+   "names": {
+    "nets": [],
+    "pads": [],
+    "parts": []
+   },
+   "read_only": null,
+   "source": {
+    "statement": null,
+    "text": null
+   },
+   "statement": "Board",
+   "trace": [],
+   "verdicts": {
+    "mode": "fast",
+    "of": [],
+    "record": "live",
+    "stale": false
+   }
+  },
+  {
+   "at": "buck.physics.star:13",
+   "editable": true,
+   "facts": [],
+   "fields": [],
+   "ids": [
+    "Ground(GND)"
+   ],
+   "names": {
+    "nets": [
+     "GND"
+    ],
+    "pads": [],
+    "parts": []
+   },
+   "read_only": null,
+   "source": {
+    "statement": null,
+    "text": null
+   },
+   "statement": "Ground",
+   "trace": [],
+   "verdicts": {
+    "mode": "fast",
+    "of": [],
+    "record": "live",
+    "stale": false
+   }
+  },
+  {
+   "at": "buck.physics.star:14",
+   "editable": true,
+   "facts": [],
+   "fields": [
+    {
+     "absent": null,
+     "doc": "the rail's nominal voltage against its ground, signed",
+     "editable": true,
+     "name": "nominal",
+     "no_source": false,
+     "read_only": null,
+     "required": true,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": null,
+      "min_exclusive": false,
+      "unit": "V"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 2 (line 40): 'a power net at 12 V'"
+     },
+     "state": "set",
+     "text": "12",
+     "type": "number (V)",
+     "value": {
+      "unit": "V",
+      "value": 12.0
+     }
+    },
+    {
+     "absent": null,
+     "doc": "allowed deviation from nominal (the IR-drop budget, and the top of the rail's range); 0 reads the nominal as the rail's top",
+     "editable": true,
+     "name": "tol_pct",
+     "no_source": false,
+     "read_only": null,
+     "required": true,
+     "schema": {
+      "kind": "number",
+      "max": 100.0,
+      "min": 0.0,
+      "min_exclusive": false,
+      "unit": "%"
+     },
+     "source": {
+      "from": "own",
+      "superseded": [],
+      "text": "the gate reads the SPEC's 'a power net at N V' as at most N V (docs/rust-architecture.md \u00a725.14.1, \u00a732.19 question 10), so tol_pct = 0"
+     },
+     "state": "set",
+     "text": "0",
+     "type": "number (%) >= 0 and <= 100",
+     "value": {
+      "unit": "%",
+      "value": 0.0
+     }
+    },
+    {
+     "absent": null,
+     "doc": "a peak the rail reaches above nominal plus tolerance (an AC line, a ringing input), as a magnitude",
+     "editable": true,
+     "name": "peak",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "V"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 2 (line 40): 'a power net at 12 V'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (V) > 0",
+     "value": null
+    },
+    {
+     "absent": {
+      "fact": "rail.partial",
+      "severity": "warning",
+      "when": "always"
+     },
+     "doc": "allowed ripple, peak to peak (steady state)",
+     "editable": true,
+     "name": "ripple_mv",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "mV"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 2 (line 40): 'a power net at 12 V'"
+     },
+     "state": "owed",
+     "text": null,
+     "type": "number (mV) > 0",
+     "value": null
+    },
+    {
+     "absent": {
+      "fact": "rail.partial",
+      "severity": "warning",
+      "when": "always"
+     },
+     "doc": "allowed one-sided excursion while step_a= arrives in step_ns= (the decoupling-loop budget spends it: L <= transient_mv x step_ns / step_a)",
+     "editable": true,
+     "name": "transient_mv",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "mV"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 2 (line 40): 'a power net at 12 V'"
+     },
+     "state": "owed",
+     "text": null,
+     "type": "number (mV) > 0",
+     "value": null
+    },
+    {
+     "absent": {
+      "fact": "rail.partial",
+      "severity": "warning",
+      "when": "always"
+     },
+     "doc": "load step the rail must hold through",
+     "editable": true,
+     "name": "step_a",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "A"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 2 (line 40): 'a power net at 12 V'"
+     },
+     "state": "owed",
+     "text": null,
+     "type": "number (A) > 0",
+     "value": null
+    },
+    {
+     "absent": {
+      "fact": "rail.partial",
+      "severity": "warning",
+      "when": "step_a= is given"
+     },
+     "doc": "the step's edge",
+     "editable": true,
+     "name": "step_ns",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "ns"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 2 (line 40): 'a power net at 12 V'"
+     },
+     "state": "owed",
+     "text": null,
+     "type": "number (ns) > 0",
+     "value": null
+    }
+   ],
+   "ids": [
+    "Rail(VIN)"
+   ],
+   "names": {
+    "nets": [
+     "VIN"
+    ],
+    "pads": [],
+    "parts": []
+   },
+   "read_only": null,
+   "source": {
+    "statement": "SPEC-buck item 2 (line 40): 'a power net at 12 V'",
+    "text": "SPEC-buck item 2 (line 40): 'a power net at 12 V'; tol_pct: the gate reads the SPEC's 'a power net at N V' as at most N V (docs/rust-architecture.md \u00a725.14.1, \u00a732.19 question 10), so tol_pct = 0"
+   },
+   "statement": "Rail",
+   "trace": [],
+   "verdicts": {
+    "mode": "fast",
+    "of": [
+     {
+      "property": "clearance",
+      "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
+      "req": "Rail(VIN)",
+      "status": "not_checked"
+     },
+     {
+      "property": "tolerance",
+      "reason": "judged at verify by ngspice (IR drop); check runs before placement",
+      "req": "Rail(VIN)",
+      "status": "not_checked"
+     }
+    ],
+    "record": "live",
+    "stale": false
+   }
+  },
+  {
+   "at": "buck.physics.star:15",
+   "editable": true,
+   "facts": [],
+   "fields": [
+    {
+     "absent": null,
+     "doc": "the rail's nominal voltage against its ground, signed",
+     "editable": true,
+     "name": "nominal",
+     "no_source": false,
+     "read_only": null,
+     "required": true,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": null,
+      "min_exclusive": false,
+      "unit": "V"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 4 (line 42): 'a power net at 5 V'"
+     },
+     "state": "set",
+     "text": "5",
+     "type": "number (V)",
+     "value": {
+      "unit": "V",
+      "value": 5.0
+     }
+    },
+    {
+     "absent": null,
+     "doc": "allowed deviation from nominal (the IR-drop budget, and the top of the rail's range); 0 reads the nominal as the rail's top",
+     "editable": true,
+     "name": "tol_pct",
+     "no_source": false,
+     "read_only": null,
+     "required": true,
+     "schema": {
+      "kind": "number",
+      "max": 100.0,
+      "min": 0.0,
+      "min_exclusive": false,
+      "unit": "%"
+     },
+     "source": {
+      "from": "own",
+      "superseded": [],
+      "text": "the gate reads the SPEC's 'a power net at N V' as at most N V (docs/rust-architecture.md \u00a725.14.1, \u00a732.19 question 10), so tol_pct = 0"
+     },
+     "state": "set",
+     "text": "0",
+     "type": "number (%) >= 0 and <= 100",
+     "value": {
+      "unit": "%",
+      "value": 0.0
+     }
+    },
+    {
+     "absent": null,
+     "doc": "a peak the rail reaches above nominal plus tolerance (an AC line, a ringing input), as a magnitude",
+     "editable": true,
+     "name": "peak",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "V"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 4 (line 42): 'a power net at 5 V'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (V) > 0",
+     "value": null
+    },
+    {
+     "absent": {
+      "fact": "rail.partial",
+      "severity": "warning",
+      "when": "always"
+     },
+     "doc": "allowed ripple, peak to peak (steady state)",
+     "editable": true,
+     "name": "ripple_mv",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "mV"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 4 (line 42): 'a power net at 5 V'"
+     },
+     "state": "owed",
+     "text": null,
+     "type": "number (mV) > 0",
+     "value": null
+    },
+    {
+     "absent": {
+      "fact": "rail.partial",
+      "severity": "warning",
+      "when": "always"
+     },
+     "doc": "allowed one-sided excursion while step_a= arrives in step_ns= (the decoupling-loop budget spends it: L <= transient_mv x step_ns / step_a)",
+     "editable": true,
+     "name": "transient_mv",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "mV"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 4 (line 42): 'a power net at 5 V'"
+     },
+     "state": "owed",
+     "text": null,
+     "type": "number (mV) > 0",
+     "value": null
+    },
+    {
+     "absent": {
+      "fact": "rail.partial",
+      "severity": "warning",
+      "when": "always"
+     },
+     "doc": "load step the rail must hold through",
+     "editable": true,
+     "name": "step_a",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "A"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 4 (line 42): 'a power net at 5 V'"
+     },
+     "state": "owed",
+     "text": null,
+     "type": "number (A) > 0",
+     "value": null
+    },
+    {
+     "absent": {
+      "fact": "rail.partial",
+      "severity": "warning",
+      "when": "step_a= is given"
+     },
+     "doc": "the step's edge",
+     "editable": true,
+     "name": "step_ns",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "ns"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 4 (line 42): 'a power net at 5 V'"
+     },
+     "state": "owed",
+     "text": null,
+     "type": "number (ns) > 0",
+     "value": null
+    }
+   ],
+   "ids": [
+    "Rail(5V)"
+   ],
+   "names": {
+    "nets": [
+     "5V"
+    ],
+    "pads": [],
+    "parts": []
+   },
+   "read_only": null,
+   "source": {
+    "statement": "SPEC-buck item 4 (line 42): 'a power net at 5 V'",
+    "text": "SPEC-buck item 4 (line 42): 'a power net at 5 V'; tol_pct: the gate reads the SPEC's 'a power net at N V' as at most N V (docs/rust-architecture.md \u00a725.14.1, \u00a732.19 question 10), so tol_pct = 0"
+   },
+   "statement": "Rail",
+   "trace": [],
+   "verdicts": {
+    "mode": "fast",
+    "of": [
+     {
+      "property": "clearance",
+      "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
+      "req": "Rail(5V)",
+      "status": "not_checked"
+     },
+     {
+      "property": "tolerance",
+      "reason": "judged at verify by ngspice (IR drop); check runs before placement",
+      "req": "Rail(5V)",
+      "status": "not_checked"
+     }
+    ],
+    "record": "live",
+    "stale": false
+   }
+  },
+  {
+   "at": "buck.physics.star:16",
+   "editable": true,
+   "facts": [
+    {
+     "at": {
+      "col": 1,
+      "file": "buck.physics.star",
+      "line": 16
+     },
+     "code": "switch.no_input",
+     "items": [
+      "rise_ps"
+     ],
+     "limit_source": null,
+     "message": "switch node SW: no Net(rise_ps=); its hot-loop and coupling budgets need its edge and are not checked",
+     "numbers": {},
+     "places": [],
+     "related": [],
+     "req": null,
+     "severity": "warning",
+     "subject": {
+      "kind": "net",
+      "net": "SW"
+     },
+     "trace": []
+    }
+   ],
+   "fields": [
+    {
+     "absent": null,
+     "doc": "signal, switch or analog",
+     "editable": true,
+     "name": "kind",
+     "no_source": false,
+     "read_only": null,
+     "required": true,
+     "schema": {
+      "enum": [
+       "signal",
+       "switch",
+       "analog"
+      ],
+      "kind": "string"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 5 (line 43): span_mm, 'a placement budget on how far apart SW's pads may sit (pad-to-pad, straight line)'"
+     },
+     "state": "set",
+     "text": "\"switch\"",
+     "type": "one of signal, switch, analog",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "the highest voltage the node reaches against its ground, signed (DC, AC or switching peak); overrides the voltage derived from the parts that drive it; a supply's is its Rail()",
+     "editable": true,
+     "name": "volts",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": null,
+      "min_exclusive": false,
+      "unit": "V"
+     },
+     "source": {
+      "from": "own",
+      "superseded": [],
+      "text": "a synchronous buck's switch node stands at its input while the high-side switch conducts (TI TPS54202 SLVSD26C Table 4-1: SW, the switch node), and the input is item 2's 12 V"
+     },
+     "state": "set",
+     "text": "12",
+     "type": "number (V)",
+     "value": {
+      "unit": "V",
+      "value": 12.0
+     }
+    },
+    {
+     "absent": null,
+     "doc": "fastest edge on the node",
+     "editable": true,
+     "name": "rise_ps",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "ps"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 5 (line 43): span_mm, 'a placement budget on how far apart SW's pads may sit (pad-to-pad, straight line)'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (ps) > 0",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "the node's capacitance budget",
+     "editable": true,
+     "name": "pf_max",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "pF"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 5 (line 43): span_mm, 'a placement budget on how far apart SW's pads may sit (pad-to-pad, straight line)'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (pF) > 0",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "the farthest two pads of the node may be apart",
+     "editable": true,
+     "name": "span_mm",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "mm"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 5 (line 43): span_mm, 'a placement budget on how far apart SW's pads may sit (pad-to-pad, straight line)'"
+     },
+     "state": "set",
+     "text": "6",
+     "type": "number (mm) > 0",
+     "value": {
+      "unit": "mm",
+      "value": 6.0
+     }
+    },
+    {
+     "absent": null,
+     "doc": "noise the node tolerates (keep-away and pickup budgets)",
+     "editable": true,
+     "name": "noise_mv",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "mV"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 5 (line 43): span_mm, 'a placement budget on how far apart SW's pads may sit (pad-to-pad, straight line)'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (mV) > 0",
+     "value": null
+    }
+   ],
+   "ids": [
+    "Net(SW)"
+   ],
+   "names": {
+    "nets": [
+     "SW"
+    ],
+    "pads": [],
+    "parts": []
+   },
+   "read_only": null,
+   "source": {
+    "statement": "SPEC-buck item 5 (line 43): span_mm, 'a placement budget on how far apart SW's pads may sit (pad-to-pad, straight line)'",
+    "text": "SPEC-buck item 5 (line 43): span_mm, 'a placement budget on how far apart SW's pads may sit (pad-to-pad, straight line)'; volts: a synchronous buck's switch node stands at its input while the high-side switch conducts (TI TPS54202 SLVSD26C Table 4-1: SW, the switch node), and the input is item 2's 12 V"
+   },
+   "statement": "Net",
+   "trace": [],
+   "verdicts": {
+    "mode": "fast",
+    "of": [
+     {
+      "property": "clearance",
+      "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
+      "req": "Net(SW)",
+      "status": "not_checked"
+     },
+     {
+      "property": "span",
+      "reason": "SW's pads L1.1 and C_BOOT.2 are 5.647 mm apart, centre to centre; SW's span is 6 mm",
+      "req": "Net(SW)",
+      "status": "pass"
+     }
+    ],
+    "record": "live",
+    "stale": false
+   }
+  },
+  {
+   "at": "buck.physics.star:24",
+   "editable": true,
+   "facts": [
+    {
+     "at": {
+      "col": 1,
+      "file": "buck.physics.star",
+      "line": 24
+     },
+     "code": "analog.no_noise",
+     "items": [],
+     "limit_source": null,
+     "message": "analog net FB: no Net(noise_mv=); its pickup and keep-away budgets are not checked",
+     "numbers": {},
+     "places": [],
+     "related": [],
+     "req": null,
+     "severity": "warning",
+     "subject": {
+      "kind": "net",
+      "net": "FB"
+     },
+     "trace": []
+    }
+   ],
+   "fields": [
+    {
+     "absent": null,
+     "doc": "signal, switch or analog",
+     "editable": true,
+     "name": "kind",
+     "no_source": false,
+     "read_only": null,
+     "required": true,
+     "schema": {
+      "enum": [
+       "signal",
+       "switch",
+       "analog"
+      ],
+      "kind": "string"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 6 (line 44): 'an analog net (the feedback node)'"
+     },
+     "state": "set",
+     "text": "\"analog\"",
+     "type": "one of signal, switch, analog",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "the highest voltage the node reaches against its ground, signed (DC, AC or switching peak); overrides the voltage derived from the parts that drive it; a supply's is its Rail()",
+     "editable": true,
+     "name": "volts",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": null,
+      "min_exclusive": false,
+      "unit": "V"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 6 (line 44): 'an analog net (the feedback node)'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (V)",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "fastest edge on the node",
+     "editable": true,
+     "name": "rise_ps",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "ps"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 6 (line 44): 'an analog net (the feedback node)'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (ps) > 0",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "the node's capacitance budget",
+     "editable": true,
+     "name": "pf_max",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "pF"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 6 (line 44): 'an analog net (the feedback node)'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (pF) > 0",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "the farthest two pads of the node may be apart",
+     "editable": true,
+     "name": "span_mm",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "mm"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 6 (line 44): 'an analog net (the feedback node)'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (mm) > 0",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "noise the node tolerates (keep-away and pickup budgets)",
+     "editable": true,
+     "name": "noise_mv",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "mV"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 6 (line 44): 'an analog net (the feedback node)'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (mV) > 0",
+     "value": null
+    }
+   ],
+   "ids": [
+    "Net(FB)"
+   ],
+   "names": {
+    "nets": [
+     "FB"
+    ],
+    "pads": [],
+    "parts": []
+   },
+   "read_only": null,
+   "source": {
+    "statement": "SPEC-buck item 6 (line 44): 'an analog net (the feedback node)'",
+    "text": "SPEC-buck item 6 (line 44): 'an analog net (the feedback node)'"
+   },
+   "statement": "Net",
+   "trace": [],
+   "verdicts": {
+    "mode": "fast",
+    "of": [],
+    "record": "live",
+    "stale": false
+   }
+  },
+  {
+   "at": "buck.physics.star:25",
+   "editable": true,
+   "facts": [],
+   "fields": [
+    {
+     "absent": null,
+     "doc": "signal, switch or analog",
+     "editable": true,
+     "name": "kind",
+     "no_source": false,
+     "read_only": null,
+     "required": true,
+     "schema": {
+      "enum": [
+       "signal",
+       "switch",
+       "analog"
+      ],
+      "kind": "string"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "TI TPS54202 SLVSD26C \u00a75.1 Absolute Maximum Ratings: BOOT is rated against SW, at most 7 V above it, so BOOT is at most SW's 12 V plus 7 V"
+     },
+     "state": "set",
+     "text": "\"signal\"",
+     "type": "one of signal, switch, analog",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "the highest voltage the node reaches against its ground, signed (DC, AC or switching peak); overrides the voltage derived from the parts that drive it; a supply's is its Rail()",
+     "editable": true,
+     "name": "volts",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": null,
+      "min_exclusive": false,
+      "unit": "V"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "TI TPS54202 SLVSD26C \u00a75.1 Absolute Maximum Ratings: BOOT is rated against SW, at most 7 V above it, so BOOT is at most SW's 12 V plus 7 V"
+     },
+     "state": "set",
+     "text": "19",
+     "type": "number (V)",
+     "value": {
+      "unit": "V",
+      "value": 19.0
+     }
+    },
+    {
+     "absent": null,
+     "doc": "fastest edge on the node",
+     "editable": true,
+     "name": "rise_ps",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "ps"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "TI TPS54202 SLVSD26C \u00a75.1 Absolute Maximum Ratings: BOOT is rated against SW, at most 7 V above it, so BOOT is at most SW's 12 V plus 7 V"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (ps) > 0",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "the node's capacitance budget",
+     "editable": true,
+     "name": "pf_max",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "pF"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "TI TPS54202 SLVSD26C \u00a75.1 Absolute Maximum Ratings: BOOT is rated against SW, at most 7 V above it, so BOOT is at most SW's 12 V plus 7 V"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (pF) > 0",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "the farthest two pads of the node may be apart",
+     "editable": true,
+     "name": "span_mm",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "mm"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "TI TPS54202 SLVSD26C \u00a75.1 Absolute Maximum Ratings: BOOT is rated against SW, at most 7 V above it, so BOOT is at most SW's 12 V plus 7 V"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (mm) > 0",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "noise the node tolerates (keep-away and pickup budgets)",
+     "editable": true,
+     "name": "noise_mv",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "mV"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "TI TPS54202 SLVSD26C \u00a75.1 Absolute Maximum Ratings: BOOT is rated against SW, at most 7 V above it, so BOOT is at most SW's 12 V plus 7 V"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (mV) > 0",
+     "value": null
+    }
+   ],
+   "ids": [
+    "Net(BOOT)"
+   ],
+   "names": {
+    "nets": [
+     "BOOT"
+    ],
+    "pads": [],
+    "parts": []
+   },
+   "read_only": null,
+   "source": {
+    "statement": "TI TPS54202 SLVSD26C \u00a75.1 Absolute Maximum Ratings: BOOT is rated against SW, at most 7 V above it, so BOOT is at most SW's 12 V plus 7 V",
+    "text": "TI TPS54202 SLVSD26C \u00a75.1 Absolute Maximum Ratings: BOOT is rated against SW, at most 7 V above it, so BOOT is at most SW's 12 V plus 7 V"
+   },
+   "statement": "Net",
+   "trace": [],
+   "verdicts": {
+    "mode": "fast",
+    "of": [
+     {
+      "property": "clearance",
+      "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
+      "req": "Net(BOOT)",
+      "status": "not_checked"
+     }
+    ],
+    "record": "live",
+    "stale": false
+   }
+  },
+  {
+   "at": "buck.physics.star:26",
+   "editable": true,
+   "facts": [],
+   "fields": [
+    {
+     "absent": null,
+     "doc": "signal, switch or analog",
+     "editable": true,
+     "name": "kind",
+     "no_source": false,
+     "read_only": null,
+     "required": true,
+     "schema": {
+      "enum": [
+       "signal",
+       "switch",
+       "analog"
+      ],
+      "kind": "string"
+     },
+     "source": {
+      "from": "none",
+      "superseded": [],
+      "text": null
+     },
+     "state": "set",
+     "text": "\"signal\"",
+     "type": "one of signal, switch, analog",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "the highest voltage the node reaches against its ground, signed (DC, AC or switching peak); overrides the voltage derived from the parts that drive it; a supply's is its Rail()",
+     "editable": true,
+     "name": "volts",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": null,
+      "min_exclusive": false,
+      "unit": "V"
+     },
+     "source": {
+      "from": "none",
+      "superseded": [],
+      "text": null
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (V)",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "fastest edge on the node",
+     "editable": true,
+     "name": "rise_ps",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "ps"
+     },
+     "source": {
+      "from": "none",
+      "superseded": [],
+      "text": null
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (ps) > 0",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "the node's capacitance budget",
+     "editable": true,
+     "name": "pf_max",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "pF"
+     },
+     "source": {
+      "from": "none",
+      "superseded": [],
+      "text": null
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (pF) > 0",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "the farthest two pads of the node may be apart",
+     "editable": true,
+     "name": "span_mm",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "mm"
+     },
+     "source": {
+      "from": "none",
+      "superseded": [],
+      "text": null
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (mm) > 0",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "noise the node tolerates (keep-away and pickup budgets)",
+     "editable": true,
+     "name": "noise_mv",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "mV"
+     },
+     "source": {
+      "from": "none",
+      "superseded": [],
+      "text": null
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (mV) > 0",
+     "value": null
+    }
+   ],
+   "ids": [
+    "Net(EN)"
+   ],
+   "names": {
+    "nets": [
+     "EN"
+    ],
+    "pads": [],
+    "parts": []
+   },
+   "read_only": null,
+   "source": {
+    "statement": null,
+    "text": null
+   },
+   "statement": "Net",
+   "trace": [],
+   "verdicts": {
+    "mode": "fast",
+    "of": [],
+    "record": "live",
+    "stale": false
+   }
+  },
+  {
+   "at": "buck.physics.star:28",
+   "editable": true,
+   "facts": [],
+   "fields": [
+    {
+     "absent": null,
+     "doc": "current through the path, or each station's draw (not the first station's)",
+     "editable": true,
+     "name": "amps",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "amps_or_draws",
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "A"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 7 (line 46): '2 A on SW from U1.SW (pad 2) to L1.1'"
+     },
+     "state": "set",
+     "text": "2",
+     "type": "amps, or {\"REF.PIN\": amps} draws",
+     "value": {
+      "unit": "A",
+      "value": 2.0
+     }
+    },
+    {
+     "absent": {
+      "fact": "path.no_temp_rise",
+      "severity": "error",
+      "when": "amps= is given"
+     },
+     "doc": "copper temperature rise the current may cause",
+     "editable": true,
+     "name": "temp_rise_c",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "C"
+     },
+     "source": {
+      "from": "own",
+      "superseded": [],
+      "text": "owner preference for the gate (docs/rust-architecture.md \u00a725.20 question 4): a 10 \u00b0C rise over ambient"
+     },
+     "state": "set",
+     "text": "10",
+     "type": "number (C) > 0",
+     "value": {
+      "unit": "C",
+      "value": 10.0
+     }
+    },
+    {
+     "absent": null,
+     "doc": "whether the copper may change layer",
+     "editable": true,
+     "name": "vias",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "bool"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 7 (line 46): '2 A on SW from U1.SW (pad 2) to L1.1'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "True or False",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "via budget",
+     "editable": true,
+     "name": "vias_max",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "integer",
+      "max": 4294967295,
+      "min": 0
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 7 (line 46): '2 A on SW from U1.SW (pad 2) to L1.1'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "whole number >= 0",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "copper layers it may run on",
+     "editable": true,
+     "name": "layers",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "list",
+      "of": {
+       "kind": "string"
+      }
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 7 (line 46): '2 A on SW from U1.SW (pad 2) to L1.1'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "list of strings",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "with z_se_ohm=: layers it may also run on whose impedance pcbc has no closed form for; each requires the openEMS check at validation (without it, such a layer is refused: impedance.no_form)",
+     "editable": true,
+     "name": "em_layers",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "list",
+      "of": {
+       "kind": "string"
+      }
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 7 (line 46): '2 A on SW from U1.SW (pad 2) to L1.1'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "list of strings",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "the plane net it is referenced to",
+     "editable": true,
+     "name": "reference",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "net"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 7 (line 46): '2 A on SW from U1.SW (pad 2) to L1.1'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "net name",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "single-ended impedance",
+     "editable": true,
+     "name": "z_se_ohm",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "ohm"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 7 (line 46): '2 A on SW from U1.SW (pad 2) to L1.1'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (ohm) > 0",
+     "value": null
+    },
+    {
+     "absent": {
+      "fact": "path.no_tolerance",
+      "severity": "warning",
+      "when": "z_se_ohm= is given"
+     },
+     "doc": "impedance tolerance",
+     "editable": true,
+     "name": "z_tol_pct",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": 100.0,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "%"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 7 (line 46): '2 A on SW from U1.SW (pad 2) to L1.1'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (%) > 0 and <= 100",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "routed length budget",
+     "editable": true,
+     "name": "length_mm",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "mm"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 7 (line 46): '2 A on SW from U1.SW (pad 2) to L1.1'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (mm) > 0",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "Kelvin: meets its net only inside its first station's pad",
+     "editable": true,
+     "name": "sense",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "bool"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 7 (line 46): '2 A on SW from U1.SW (pad 2) to L1.1'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "True or False",
+     "value": null
+    }
+   ],
+   "ids": [
+    "Path(SW:U1.SW>L1.1)"
+   ],
+   "names": {
+    "nets": [
+     "SW"
+    ],
+    "pads": [
+     "U1.2",
+     "L1.1"
+    ],
+    "parts": [
+     "U1",
+     "L1"
+    ]
+   },
+   "read_only": null,
+   "source": {
+    "statement": "SPEC-buck item 7 (line 46): '2 A on SW from U1.SW (pad 2) to L1.1'",
+    "text": "SPEC-buck item 7 (line 46): '2 A on SW from U1.SW (pad 2) to L1.1'; temp_rise_c: owner preference for the gate (docs/rust-architecture.md \u00a725.20 question 4): a 10 \u00b0C rise over ambient"
+   },
+   "statement": "Path",
+   "trace": [],
+   "verdicts": {
+    "mode": "fast",
+    "of": [
+     {
+      "property": "topology",
+      "reason": "every link joins its stations, and no order, tee or junction rule breaks",
+      "req": "Path(SW:U1.SW>L1.1)",
+      "status": "pass"
+     },
+     {
+      "property": "current",
+      "reason": "U1.2->L1.1 fail: 0.5 mm narrowest against 0.781437 mm",
+      "req": "Path(SW:U1.SW>L1.1)",
+      "status": "fail"
+     }
+    ],
+    "record": "live",
+    "stale": false
+   }
+  },
+  {
+   "at": "buck.physics.star:29",
+   "editable": true,
+   "facts": [],
+   "fields": [
+    {
+     "absent": null,
+     "doc": "current through the path, or each station's draw (not the first station's)",
+     "editable": true,
+     "name": "amps",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "amps_or_draws",
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "A"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 8 (line 48): '2 A on 5V from L1.2, through C_OUT1.1, to J_OUT.1, in that order'"
+     },
+     "state": "set",
+     "text": "2",
+     "type": "amps, or {\"REF.PIN\": amps} draws",
+     "value": {
+      "unit": "A",
+      "value": 2.0
+     }
+    },
+    {
+     "absent": {
+      "fact": "path.no_temp_rise",
+      "severity": "error",
+      "when": "amps= is given"
+     },
+     "doc": "copper temperature rise the current may cause",
+     "editable": true,
+     "name": "temp_rise_c",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "C"
+     },
+     "source": {
+      "from": "own",
+      "superseded": [],
+      "text": "owner preference for the gate (docs/rust-architecture.md \u00a725.20 question 4): a 10 \u00b0C rise over ambient"
+     },
+     "state": "set",
+     "text": "10",
+     "type": "number (C) > 0",
+     "value": {
+      "unit": "C",
+      "value": 10.0
+     }
+    },
+    {
+     "absent": null,
+     "doc": "whether the copper may change layer",
+     "editable": true,
+     "name": "vias",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "bool"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 8 (line 48): '2 A on 5V from L1.2, through C_OUT1.1, to J_OUT.1, in that order'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "True or False",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "via budget",
+     "editable": true,
+     "name": "vias_max",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "integer",
+      "max": 4294967295,
+      "min": 0
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 8 (line 48): '2 A on 5V from L1.2, through C_OUT1.1, to J_OUT.1, in that order'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "whole number >= 0",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "copper layers it may run on",
+     "editable": true,
+     "name": "layers",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "list",
+      "of": {
+       "kind": "string"
+      }
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 8 (line 48): '2 A on 5V from L1.2, through C_OUT1.1, to J_OUT.1, in that order'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "list of strings",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "with z_se_ohm=: layers it may also run on whose impedance pcbc has no closed form for; each requires the openEMS check at validation (without it, such a layer is refused: impedance.no_form)",
+     "editable": true,
+     "name": "em_layers",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "list",
+      "of": {
+       "kind": "string"
+      }
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 8 (line 48): '2 A on 5V from L1.2, through C_OUT1.1, to J_OUT.1, in that order'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "list of strings",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "the plane net it is referenced to",
+     "editable": true,
+     "name": "reference",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "net"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 8 (line 48): '2 A on 5V from L1.2, through C_OUT1.1, to J_OUT.1, in that order'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "net name",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "single-ended impedance",
+     "editable": true,
+     "name": "z_se_ohm",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "ohm"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 8 (line 48): '2 A on 5V from L1.2, through C_OUT1.1, to J_OUT.1, in that order'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (ohm) > 0",
+     "value": null
+    },
+    {
+     "absent": {
+      "fact": "path.no_tolerance",
+      "severity": "warning",
+      "when": "z_se_ohm= is given"
+     },
+     "doc": "impedance tolerance",
+     "editable": true,
+     "name": "z_tol_pct",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": 100.0,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "%"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 8 (line 48): '2 A on 5V from L1.2, through C_OUT1.1, to J_OUT.1, in that order'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (%) > 0 and <= 100",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "routed length budget",
+     "editable": true,
+     "name": "length_mm",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "mm"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 8 (line 48): '2 A on 5V from L1.2, through C_OUT1.1, to J_OUT.1, in that order'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (mm) > 0",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "Kelvin: meets its net only inside its first station's pad",
+     "editable": true,
+     "name": "sense",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "bool"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 8 (line 48): '2 A on 5V from L1.2, through C_OUT1.1, to J_OUT.1, in that order'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "True or False",
+     "value": null
+    }
+   ],
+   "ids": [
+    "Path(5V:L1.2>C_OUT1.1>J_OUT.1)"
+   ],
+   "names": {
+    "nets": [
+     "5V"
+    ],
+    "pads": [
+     "L1.2",
+     "C_OUT1.1",
+     "J_OUT.1"
+    ],
+    "parts": [
+     "L1",
+     "C_OUT1",
+     "J_OUT"
+    ]
+   },
+   "read_only": null,
+   "source": {
+    "statement": "SPEC-buck item 8 (line 48): '2 A on 5V from L1.2, through C_OUT1.1, to J_OUT.1, in that order'",
+    "text": "SPEC-buck item 8 (line 48): '2 A on 5V from L1.2, through C_OUT1.1, to J_OUT.1, in that order'; temp_rise_c: owner preference for the gate (docs/rust-architecture.md \u00a725.20 question 4): a 10 \u00b0C rise over ambient"
+   },
+   "statement": "Path",
+   "trace": [],
+   "verdicts": {
+    "mode": "fast",
+    "of": [
+     {
+      "property": "topology",
+      "reason": "8f93f3f0-4144-4749-9cf1-965b748b1f9d leg 1 (C_OUT1.1->J_OUT.1) meets C_OUT2.1 (copper of no link) outside C_OUT1.1, J_OUT.1: one current per link, and a Kelvin sense path carries none (direction \u00a75b)",
+      "req": "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+      "status": "fail"
+     },
+     {
+      "property": "current",
+      "reason": "L1.2->C_OUT1.1 pass: 1 mm narrowest against 0.781437 mm; C_OUT1.1->J_OUT.1 pass: 1 mm narrowest against 0.781437 mm",
+      "req": "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+      "status": "pass"
+     }
+    ],
+    "record": "live",
+    "stale": false
+   }
+  },
+  {
+   "at": "buck.physics.star:30",
+   "editable": true,
+   "facts": [],
+   "fields": [
+    {
+     "absent": null,
+     "doc": "current through the path, or each station's draw (not the first station's)",
+     "editable": true,
+     "name": "amps",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "amps_or_draws",
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "A"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 9 (line 50): the divider's top fed from 5V at C_OUT1.1, a feedback (sense) connection carrying no stated current"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "amps, or {\"REF.PIN\": amps} draws",
+     "value": null
+    },
+    {
+     "absent": {
+      "fact": "path.no_temp_rise",
+      "severity": "error",
+      "when": "amps= is given"
+     },
+     "doc": "copper temperature rise the current may cause",
+     "editable": true,
+     "name": "temp_rise_c",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "C"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 9 (line 50): the divider's top fed from 5V at C_OUT1.1, a feedback (sense) connection carrying no stated current"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (C) > 0",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "whether the copper may change layer",
+     "editable": true,
+     "name": "vias",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "bool"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 9 (line 50): the divider's top fed from 5V at C_OUT1.1, a feedback (sense) connection carrying no stated current"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "True or False",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "via budget",
+     "editable": true,
+     "name": "vias_max",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "integer",
+      "max": 4294967295,
+      "min": 0
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 9 (line 50): the divider's top fed from 5V at C_OUT1.1, a feedback (sense) connection carrying no stated current"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "whole number >= 0",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "copper layers it may run on",
+     "editable": true,
+     "name": "layers",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "list",
+      "of": {
+       "kind": "string"
+      }
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 9 (line 50): the divider's top fed from 5V at C_OUT1.1, a feedback (sense) connection carrying no stated current"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "list of strings",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "with z_se_ohm=: layers it may also run on whose impedance pcbc has no closed form for; each requires the openEMS check at validation (without it, such a layer is refused: impedance.no_form)",
+     "editable": true,
+     "name": "em_layers",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "list",
+      "of": {
+       "kind": "string"
+      }
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 9 (line 50): the divider's top fed from 5V at C_OUT1.1, a feedback (sense) connection carrying no stated current"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "list of strings",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "the plane net it is referenced to",
+     "editable": true,
+     "name": "reference",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "net"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 9 (line 50): the divider's top fed from 5V at C_OUT1.1, a feedback (sense) connection carrying no stated current"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "net name",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "single-ended impedance",
+     "editable": true,
+     "name": "z_se_ohm",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "ohm"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 9 (line 50): the divider's top fed from 5V at C_OUT1.1, a feedback (sense) connection carrying no stated current"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (ohm) > 0",
+     "value": null
+    },
+    {
+     "absent": {
+      "fact": "path.no_tolerance",
+      "severity": "warning",
+      "when": "z_se_ohm= is given"
+     },
+     "doc": "impedance tolerance",
+     "editable": true,
+     "name": "z_tol_pct",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": 100.0,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "%"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 9 (line 50): the divider's top fed from 5V at C_OUT1.1, a feedback (sense) connection carrying no stated current"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (%) > 0 and <= 100",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "routed length budget",
+     "editable": true,
+     "name": "length_mm",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "mm"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 9 (line 50): the divider's top fed from 5V at C_OUT1.1, a feedback (sense) connection carrying no stated current"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (mm) > 0",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "Kelvin: meets its net only inside its first station's pad",
+     "editable": true,
+     "name": "sense",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "bool"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 9 (line 50): the divider's top fed from 5V at C_OUT1.1, a feedback (sense) connection carrying no stated current"
+     },
+     "state": "set",
+     "text": "True",
+     "type": "True or False",
+     "value": null
+    }
+   ],
+   "ids": [
+    "Path(5V:C_OUT1.1>R_FB_TOP.1)"
+   ],
+   "names": {
+    "nets": [
+     "5V"
+    ],
+    "pads": [
+     "C_OUT1.1",
+     "R_FB_TOP.1"
+    ],
+    "parts": [
+     "C_OUT1",
+     "R_FB_TOP"
+    ]
+   },
+   "read_only": null,
+   "source": {
+    "statement": "SPEC-buck item 9 (line 50): the divider's top fed from 5V at C_OUT1.1, a feedback (sense) connection carrying no stated current",
+    "text": "SPEC-buck item 9 (line 50): the divider's top fed from 5V at C_OUT1.1, a feedback (sense) connection carrying no stated current"
+   },
+   "statement": "Path",
+   "trace": [],
+   "verdicts": {
+    "mode": "fast",
+    "of": [
+     {
+      "property": "topology",
+      "reason": "every link joins its stations, and no order, tee or junction rule breaks",
+      "req": "Path(5V:C_OUT1.1>R_FB_TOP.1)",
+      "status": "pass"
+     }
+    ],
+    "record": "live",
+    "stale": false
+   }
+  },
+  {
+   "at": "buck.physics.star:31",
+   "editable": true,
+   "facts": [],
+   "fields": [
+    {
+     "absent": null,
+     "doc": "current through the path, or each station's draw (not the first station's)",
+     "editable": true,
+     "name": "amps",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "amps_or_draws",
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "A"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 10 (line 53): '1.36 A on VIN from J_IN.1, through C_IN2.1, then C_IN1.1, to U1.VIN (pad 3), in that order'"
+     },
+     "state": "set",
+     "text": "1.36",
+     "type": "amps, or {\"REF.PIN\": amps} draws",
+     "value": {
+      "unit": "A",
+      "value": 1.36
+     }
+    },
+    {
+     "absent": {
+      "fact": "path.no_temp_rise",
+      "severity": "error",
+      "when": "amps= is given"
+     },
+     "doc": "copper temperature rise the current may cause",
+     "editable": true,
+     "name": "temp_rise_c",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "C"
+     },
+     "source": {
+      "from": "own",
+      "superseded": [],
+      "text": "owner preference for the gate (docs/rust-architecture.md \u00a725.20 question 4): a 10 \u00b0C rise over ambient"
+     },
+     "state": "set",
+     "text": "10",
+     "type": "number (C) > 0",
+     "value": {
+      "unit": "C",
+      "value": 10.0
+     }
+    },
+    {
+     "absent": null,
+     "doc": "whether the copper may change layer",
+     "editable": true,
+     "name": "vias",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "bool"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 10 (line 53): '1.36 A on VIN from J_IN.1, through C_IN2.1, then C_IN1.1, to U1.VIN (pad 3), in that order'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "True or False",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "via budget",
+     "editable": true,
+     "name": "vias_max",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "integer",
+      "max": 4294967295,
+      "min": 0
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 10 (line 53): '1.36 A on VIN from J_IN.1, through C_IN2.1, then C_IN1.1, to U1.VIN (pad 3), in that order'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "whole number >= 0",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "copper layers it may run on",
+     "editable": true,
+     "name": "layers",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "list",
+      "of": {
+       "kind": "string"
+      }
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 10 (line 53): '1.36 A on VIN from J_IN.1, through C_IN2.1, then C_IN1.1, to U1.VIN (pad 3), in that order'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "list of strings",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "with z_se_ohm=: layers it may also run on whose impedance pcbc has no closed form for; each requires the openEMS check at validation (without it, such a layer is refused: impedance.no_form)",
+     "editable": true,
+     "name": "em_layers",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "list",
+      "of": {
+       "kind": "string"
+      }
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 10 (line 53): '1.36 A on VIN from J_IN.1, through C_IN2.1, then C_IN1.1, to U1.VIN (pad 3), in that order'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "list of strings",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "the plane net it is referenced to",
+     "editable": true,
+     "name": "reference",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "net"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 10 (line 53): '1.36 A on VIN from J_IN.1, through C_IN2.1, then C_IN1.1, to U1.VIN (pad 3), in that order'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "net name",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "single-ended impedance",
+     "editable": true,
+     "name": "z_se_ohm",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "ohm"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 10 (line 53): '1.36 A on VIN from J_IN.1, through C_IN2.1, then C_IN1.1, to U1.VIN (pad 3), in that order'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (ohm) > 0",
+     "value": null
+    },
+    {
+     "absent": {
+      "fact": "path.no_tolerance",
+      "severity": "warning",
+      "when": "z_se_ohm= is given"
+     },
+     "doc": "impedance tolerance",
+     "editable": true,
+     "name": "z_tol_pct",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": 100.0,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "%"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 10 (line 53): '1.36 A on VIN from J_IN.1, through C_IN2.1, then C_IN1.1, to U1.VIN (pad 3), in that order'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (%) > 0 and <= 100",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "routed length budget",
+     "editable": true,
+     "name": "length_mm",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "mm"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 10 (line 53): '1.36 A on VIN from J_IN.1, through C_IN2.1, then C_IN1.1, to U1.VIN (pad 3), in that order'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "number (mm) > 0",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "Kelvin: meets its net only inside its first station's pad",
+     "editable": true,
+     "name": "sense",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "bool"
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "SPEC-buck item 10 (line 53): '1.36 A on VIN from J_IN.1, through C_IN2.1, then C_IN1.1, to U1.VIN (pad 3), in that order'"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "True or False",
+     "value": null
+    }
+   ],
+   "ids": [
+    "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)"
+   ],
+   "names": {
+    "nets": [
+     "VIN"
+    ],
+    "pads": [
+     "J_IN.1",
+     "C_IN2.1",
+     "C_IN1.1",
+     "U1.3"
+    ],
+    "parts": [
+     "J_IN",
+     "C_IN2",
+     "C_IN1",
+     "U1"
+    ]
+   },
+   "read_only": null,
+   "source": {
+    "statement": "SPEC-buck item 10 (line 53): '1.36 A on VIN from J_IN.1, through C_IN2.1, then C_IN1.1, to U1.VIN (pad 3), in that order'",
+    "text": "SPEC-buck item 10 (line 53): '1.36 A on VIN from J_IN.1, through C_IN2.1, then C_IN1.1, to U1.VIN (pad 3), in that order'; temp_rise_c: owner preference for the gate (docs/rust-architecture.md \u00a725.20 question 4): a 10 \u00b0C rise over ambient"
+   },
+   "statement": "Path",
+   "trace": [],
+   "verdicts": {
+    "mode": "fast",
+    "of": [
+     {
+      "property": "topology",
+      "reason": "2177950c-d418-4496-a7af-f39008963690 leg 5 (J_IN.1->C_IN2.1) meets 3ebf4486-c486-4fa7-bee2-a580fd00f05f leg 1 (copper of no link) outside J_IN.1, C_IN2.1: one current per link, and a Kelvin sense path carries none (direction \u00a75b)",
+      "req": "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+      "status": "fail"
+     },
+     {
+      "property": "current",
+      "reason": "J_IN.1->C_IN2.1 pass: 1 mm narrowest against 0.459063 mm; C_IN2.1->C_IN1.1 pass: 1 mm narrowest against 0.459063 mm; C_IN1.1->U1.3 pass: 0.5 mm narrowest against 0.459063 mm",
+      "req": "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+      "status": "pass"
+     }
+    ],
+    "record": "live",
+    "stale": false
+   }
+  },
+  {
+   "at": "buck.physics.star:33",
+   "editable": true,
+   "facts": [],
+   "fields": [
+    {
+     "absent": {
+      "fact": "loop.no_budget",
+      "severity": "warning",
+      "when": "always"
+     },
+     "doc": "loop inductance budget",
+     "editable": true,
+     "name": "max_nh",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "number",
+      "max": null,
+      "min": 0.0,
+      "min_exclusive": true,
+      "unit": "nH"
+     },
+     "source": {
+      "from": "own",
+      "superseded": [],
+      "text": "owner preference for the gate (docs/rust-architecture.md \u00a725.20 question 11): 1.2 x buck limits-r1's 1.979 nH, the least of the h2h-2026-11 corpus (\u00a725.8.1), rounded down; TI gives the TPS54202 no edge time, so no physics budget derives"
+     },
+     "state": "set",
+     "text": "2.37",
+     "type": "number (nH) > 0",
+     "value": {
+      "unit": "nH",
+      "value": 2.37
+     }
+    }
+   ],
+   "ids": [
+    "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)"
+   ],
+   "names": {
+    "nets": [
+     "VIN",
+     "GND"
+    ],
+    "pads": [
+     "C_IN1.1",
+     "U1.3",
+     "U1.1",
+     "C_IN1.2"
+    ],
+    "parts": [
+     "C_IN1",
+     "U1"
+    ]
+   },
+   "read_only": null,
+   "source": {
+    "statement": "SPEC-buck item 11 (line 52): the input hot loop",
+    "text": "SPEC-buck item 11 (line 52): the input hot loop; max_nh: owner preference for the gate (docs/rust-architecture.md \u00a725.20 question 11): 1.2 x buck limits-r1's 1.979 nH, the least of the h2h-2026-11 corpus (\u00a725.8.1), rounded down; TI gives the TPS54202 no edge time, so no physics budget derives"
+   },
+   "statement": "Loop",
+   "trace": [],
+   "verdicts": {
+    "mode": "fast",
+    "of": [
+     {
+      "property": "inductance",
+      "reason": "at most 2.134 nH (at least 1.793) against 2.37 nH; area 3.040 mm\u00b2",
+      "req": "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
+      "status": "pass"
+     }
+    ],
+    "record": "live",
+    "stale": false
+   }
+  },
+  {
+   "at": "buck.physics.star:40",
+   "editable": true,
+   "facts": [],
+   "fields": [
+    {
+     "absent": null,
+     "doc": "the nets whose copper may not run there (absent: every net)",
+     "editable": true,
+     "name": "nets",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "list",
+      "of": {
+       "kind": "string"
+      }
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "TI TPS54202 SLVSD26C \u00a77.4.1 Layout Guidelines: switching current must not flow under the device (SW and the input hot loop, docs/rust-architecture.md \u00a725.20 question 6)"
+     },
+     "state": "set",
+     "text": "[\"SW\"]",
+     "type": "list of strings",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "declared Loops whose routes may not run there, each by its pads in order joined by > (the Loop's key: \"C_IN1.1>U1.VIN>U1.GND>C_IN1.2\")",
+     "editable": true,
+     "name": "routes",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "list",
+      "of": {
+       "kind": "string"
+      }
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "TI TPS54202 SLVSD26C \u00a77.4.1 Layout Guidelines: switching current must not flow under the device (SW and the input hot loop, docs/rust-architecture.md \u00a725.20 question 6)"
+     },
+     "state": "set",
+     "text": "[\"C_IN1.1>U1.VIN>U1.GND>C_IN1.2\"]",
+     "type": "list of strings",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "\"all\", or the copper layers it holds on (absent: every copper layer)",
+     "editable": true,
+     "name": "layers",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "layers",
+      "one_of": [
+       "\"all\"",
+       {
+        "kind": "list",
+        "of": {
+         "kind": "string"
+        }
+       }
+      ]
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "TI TPS54202 SLVSD26C \u00a77.4.1 Layout Guidelines: switching current must not flow under the device (SW and the input hot loop, docs/rust-architecture.md \u00a725.20 question 6)"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "\"all\", or a list of copper layer names",
+     "value": null
+    },
+    {
+     "absent": {
+      "fact": "under.no_body",
+      "severity": "warning",
+      "when": "region= is not given"
+     },
+     "doc": "the part's package outline at the datasheet's maximum dimensions, its corners in the footprint frame mm, in order",
+     "editable": true,
+     "name": "body",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "list",
+      "min_len": 3,
+      "of": {
+       "kind": "tuple",
+       "len": 2,
+       "of": {
+        "kind": "number",
+        "unit": "mm"
+       }
+      }
+     },
+     "source": {
+      "from": "own",
+      "superseded": [],
+      "text": "the package outline 2.9 x 1.6 mm, the part's body_mm=(2.9, 1.6) and its footprint SOT-23-6_L2.9-W1.6"
+     },
+     "state": "set",
+     "text": "[(-1.45, -0.8), (1.45, -0.8), (1.45, 0.8), (-1.45, 0.8)]",
+     "type": "list of three or more (x, y) in mm",
+     "value": null
+    },
+    {
+     "absent": null,
+     "doc": "a region of the part's own (an antenna's keep-out), its corners in the footprint frame mm, in order",
+     "editable": true,
+     "name": "region",
+     "no_source": false,
+     "read_only": null,
+     "required": false,
+     "schema": {
+      "kind": "list",
+      "min_len": 3,
+      "of": {
+       "kind": "tuple",
+       "len": 2,
+       "of": {
+        "kind": "number",
+        "unit": "mm"
+       }
+      }
+     },
+     "source": {
+      "from": "statement",
+      "superseded": [],
+      "text": "TI TPS54202 SLVSD26C \u00a77.4.1 Layout Guidelines: switching current must not flow under the device (SW and the input hot loop, docs/rust-architecture.md \u00a725.20 question 6)"
+     },
+     "state": "absent",
+     "text": null,
+     "type": "list of three or more (x, y) in mm",
+     "value": null
+    }
+   ],
+   "ids": [
+    "Under(U1)"
+   ],
+   "names": {
+    "nets": [
+     "SW"
+    ],
+    "pads": [],
+    "parts": [
+     "U1"
+    ]
+   },
+   "read_only": null,
+   "source": {
+    "statement": "TI TPS54202 SLVSD26C \u00a77.4.1 Layout Guidelines: switching current must not flow under the device (SW and the input hot loop, docs/rust-architecture.md \u00a725.20 question 6)",
+    "text": "TI TPS54202 SLVSD26C \u00a77.4.1 Layout Guidelines: switching current must not flow under the device (SW and the input hot loop, docs/rust-architecture.md \u00a725.20 question 6); body: the package outline 2.9 x 1.6 mm, the part's body_mm=(2.9, 1.6) and its footprint SOT-23-6_L2.9-W1.6"
+   },
+   "statement": "Under",
+   "trace": [],
+   "verdicts": {
+    "mode": "fast",
+    "of": [
+     {
+      "property": "under",
+      "reason": "under U1: SW 1.814 mm on F.Cu",
+      "req": "Under(U1)",
+      "status": "fail"
+     }
+    ],
+    "record": "live",
+    "stale": false
+   }
+  }
+ ],
+ "summary": {
+  "errors": 0,
+  "notes": 16,
+  "warnings": 27
+ },
+ "unbound": [],
+ "verdicts": {
+  "board": {
+   "file": ".pcbc/live/buck.kicad_pcb",
+   "sha": "acf44f9b68e7e8de2c174d753040858824329726a047f7d79fa3a85132932576"
+  },
+  "closure": "ad03cfbebbb0755a76c7a5c2f30d406fa5f71acc91ee8189172cf198f6c5e372",
+  "file": ".pcbc/verify/live/fast.json",
+  "mode": "fast",
+  "record": "live",
+  "stale": false
+ }
+}

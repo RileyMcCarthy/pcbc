@@ -1,0 +1,6 @@
+(version 1)
+
+(rule "len_grp"
+	(constraint length (max 29mm))
+	(condition "A.memberOfGroup('pcbc:path:U1.1')")
+)

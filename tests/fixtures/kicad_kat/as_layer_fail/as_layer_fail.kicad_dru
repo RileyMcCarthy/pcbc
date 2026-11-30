@@ -1,0 +1,6 @@
+(version 1)
+
+(rule "lay"
+	(constraint assertion "A.Layer == 'F.Cu'")
+	(condition "A.Type == 'Track'")
+)

@@ -432,7 +432,7 @@ def test_a_lock_against_the_auto_layouts_direction_does_not_close_a_loop(tmp_pat
     # placed from what the line names; the auto-layout's own attaches start from the rest, never from the locked part.
     from conftest import write_split
 
-    shutil.copytree(EXAMPLES / "buck" / "components", tmp_path / "components")
+    shutil.copytree(EXAMPLES / "buck" / "components", tmp_path / "components", dirs_exist_ok=True)
     board = tmp_path / "buck.py"
     write_split(board, (EXAMPLES / "buck" / "buck.py").read_text())
     (tmp_path / "schematic.core.py").write_text(lock + "\n")
@@ -622,6 +622,26 @@ def test_gen_lines_pasted_into_core_change_nothing_on_the_sheet(tmp_path: Path, 
     assert again == first
     after = [ln.split("  #")[0] for ln in gen_text(load_board(board), rep2, name).splitlines()]
     assert all(ln.split("  #")[0] in after for ln in picked)
+
+
+def test_a_sheet_that_poses_every_part_is_drawn_there_without_the_search(tmp_path: Path, monkeypatch):
+    """Every part posed with SchPlace(at=) is the sheet. Copying gen's poses for all of them still reproduces the
+    sheet; the stripped search (one placement per posed part) does not run. A core that leaves a part unposed still
+    uses that search (`test_a_pose_lock_equal_to_the_layout_is_recorded_as_a_lock_and_one_that_differs_is_applied`)."""
+    board = _copy(tmp_path, "blinky")
+    text, rep = _emit(board)
+    gen = gen_text(load_board(board), rep, "blinky").splitlines()
+    keep = [ln.split("  #")[0] for ln in gen if ln.startswith(("SchSheet(", "SchRegion(", "SchPlace(", "SchLabel(", "SchPower(", "SchText(", "SchNet("))]
+    (board.parent / "schematic.core.py").write_text("\n".join(keep) + "\n")
+    import pcbc.sch_emit as se
+
+    def boom(*_a, **_k):
+        raise AssertionError("a fully posed sheet ran the stripped search")
+
+    monkeypatch.setattr(se, "_run", boom)
+    again, rep2 = _emit(board)
+    assert rep2["readability"]["hard"] == 0, rep2["readability"].get("detail")
+    assert again == text
 
 
 def test_a_pose_lock_equal_to_the_layout_is_recorded_as_a_lock_and_one_that_differs_is_applied(tmp_path: Path):

@@ -1,0 +1,6 @@
+Outline(width=50, height=36)
+Place("J1", position="absolute", left=3, top=4, reason="a ground pin on the west")
+Place("J2", position="absolute", left=38, top=4, reason="a ground pin on the east, 35 mm from J1's")
+Place("J3", position="absolute", left=20, top=26, reason="a ground pin on the south")
+Place("R1", position="absolute", left=22, top=6, reason="joins A to B across the top")
+Place("C1", position="absolute", left=30, top=27, reason="3V3 decoupling beside J3, its GND pad tapped to the plane")

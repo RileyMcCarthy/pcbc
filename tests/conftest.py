@@ -49,6 +49,12 @@ def _copy_core(board: Path, work: Path) -> None:
         core = Path(board).parent / name
         if core.exists():
             (work / name).write_text(core.read_text())
+    # The parts it loads (docs/direction.md §4d: an example's LED and chips are LCSC/EasyEDA pairs under its components/).
+    lib = Path(board).parent / "components"
+    if lib.is_dir() and not (Path(work) / "components").exists():
+        import shutil
+
+        shutil.copytree(lib, Path(work) / "components")
 
 
 def write_board(dir: Path, name: str = "board.py", *, board: str, core: str | None = None, sch: str | None = None) -> Path:
@@ -435,14 +441,46 @@ def _key(name: str, board: Path) -> tuple[tuple[str, str], str]:
     return (name, src), f"{name}-{hashlib.sha256(src.encode()).hexdigest()[:8]}"
 
 
+# r5 (refute r4 sch-marks-review): the cached tree is shared by every test that asks for the board, so one that writes
+# into it changes what the next one reads. test_silk ran `kicad-cli pcb drc` on the cached placed board, which wrote
+# placed/layout.kicad_prl beside it; the review tests copy the cached tree whole, so after it they found the place stage
+# stale and failed, and in the default order (test_review before test_silk) they passed. Each tree is now fingerprinted
+# when it is placed and kept as a pristine copy, and a tree that differs from its fingerprint is restored from that copy
+# before it is handed out again: what a test reads is what `pcb_job` wrote, whatever ran before it.
+_PRISTINE: dict[tuple[str, str], tuple[Path, Path, dict]] = {}
+
+
+def _fingerprint(root: Path) -> dict[str, tuple[int, int]]:
+    """Every file under `root`, by relative path: its size and modification time (a write, a new file or a deleted
+    one changes it)."""
+    out = {}
+    for p in sorted(Path(root).rglob("*")):
+        if p.is_file() or p.is_symlink():
+            st = p.lstat()
+            out[p.relative_to(root).as_posix()] = (st.st_size, st.st_mtime_ns)
+    return out
+
+
+def _restored(key: tuple[str, str]) -> None:
+    """The cached tree for `key` as `pcb_job` left it: restored from its pristine copy when anything in it changed."""
+    work, pristine, was = _PRISTINE[key]
+    if _fingerprint(work) == was:
+        return
+    _shutil.rmtree(work, ignore_errors=True)
+    _shutil.copytree(pristine, work, symlinks=True)
+    _PRISTINE[key] = (work, pristine, _fingerprint(work))
+
+
 def placed_board(name: str, board: Path) -> Path:
-    """The placed layout for `name`, generated from its `board.py` and cached for the session."""
+    """The placed layout for `name`, generated from its `board.py` and cached for the session; what `pcb_job` wrote,
+    restored from a pristine copy when a test wrote into the shared tree (`_restored`)."""
     from pcbc.build import pcb_job
 
     global _ROOT
 
     key, dirname = _key(name, board)
-    if key in _PLACED and _PLACED[key].exists():
+    if key in _PLACED and key in _PRISTINE:
+        _restored(key)
         return _PLACED[key]
     if _ROOT is None:
         _ROOT = Path(tempfile.mkdtemp(prefix="pcbc-placed-"))
@@ -458,6 +496,10 @@ def placed_board(name: str, board: Path) -> Path:
     if result.get("error"):
         raise RuntimeError(f"placing {name}: {result['error']}")
     _PLACED[key] = Path(result["placed"])
+    pristine = _ROOT / ".pristine" / dirname
+    _shutil.rmtree(pristine, ignore_errors=True)
+    _shutil.copytree(work, pristine, symlinks=True)
+    _PRISTINE[key] = (work, pristine, _fingerprint(work))
     return _PLACED[key]
 
 
@@ -467,7 +509,7 @@ _ROUTED: dict[tuple[str, str], tuple[Path, dict]] = {}
 def routed_result(name: str, board: Path) -> tuple[Path, dict]:
     """(the emitted board, the build result) for `name`, built natively from its `board.py` to the route
     stage and cached for the session. The board is returned **also when the only error is unrouted
-    nets** (N0: the native router may leave a net open; the build still emits, fills and runs every
+    nets, or a pair that is not coupled** (N0: the native router may leave a net open; the build still emits, fills and runs every
     gate on what it wrote). Any other error raises. Five boards cost five builds however many tests ask.
 
     Why generated and not read from `examples/**/layout/`: that directory is gitignored build output;
@@ -489,7 +531,10 @@ def routed_result(name: str, board: Path) -> tuple[Path, dict]:
         if (board.parent / extra).exists() and not (work / extra).exists():
             _shutil.copytree(board.parent / extra, work / extra)
     result = build_job(src, upto="route", force=True)
-    if result.get("error") and not str(result["error"]).startswith("unrouted:"):
+    # Round 3 (2026-10-18): c3_usb and node route every link and stop at the route stage's gates on the USB pair's
+    # coupling, which they failed beside their open links before; the emitted board is the same kind of fact.
+    stopped = ("unrouted:", "a differential pair is not coupled: ")
+    if result.get("error") and not str(result["error"]).startswith(stopped):
         raise RuntimeError(f"routing {name}: {result['error']}")
     out = work / "layout" / src.stem / "routed" / "layout.kicad_pcb"
     if not out.exists():
@@ -546,7 +591,14 @@ def ds2_dir() -> Path:
     text = ds2_migrate(text)
     if not (root / "layout.core.py").exists():
         text = ds2_part_a(text, root)
-    if not (root / SCH_CORE).exists():
+    # The suite's DS2 sheet is DS2_SCH_CORE (three regions, R3/R4/R5 in edge). Once the owner's file has moved its Sch*
+    # lines out, his schematic.core.py is his own work: on 2026-10-16 it attaches seven adc parts (C4, C5, C6, R10, R3,
+    # R4, R5) and raises three nets' wire limits, and `pcbc sch` on dev refuses it (hard 5). The temp copy gets
+    # DS2_SCH_CORE whatever his says, or every DS2 sheet test would grade his edits (three cases of
+    # test_one_gen_pose_copied_over_its_core_lines... failed at d732d5d and on dev for that reason alone).
+    if not any(ln.startswith(("SchPlace(", "SchRegion(")) for ln in text.splitlines()):
+        (root / SCH_CORE).write_text(DS2_SCH_CORE)
+    elif not (root / SCH_CORE).exists():
         text = ds2_sch(text, root)
     board.write_text(text)
     _DS2_COPY = root

@@ -1,0 +1,18 @@
+[package]
+name = "pcbc-check"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pcbc-model.workspace = true
+pcbc-kicad.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+pcbc-lang.workspace = true
+pcbc-kicad = { workspace = true, features = ["testkit"] }
+serde_json.workspace = true
+
+[lints]
+workspace = true

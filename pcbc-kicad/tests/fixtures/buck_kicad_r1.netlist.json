@@ -1,0 +1,408 @@
+{
+ "document": {
+  "project": {
+   "name": "buck",
+   "path": "<work>/flat/buck/"
+  },
+  "type": "DOCTYPE_SCHEMATIC"
+ },
+ "nets": [
+  {
+   "name": "5V",
+   "sheets": [
+    {
+     "items": [
+      {
+       "value": "19ff810b-fd04-5fca-96fd-c513d6cbea00"
+      },
+      {
+       "value": "28800211-13e5-56a6-a939-9aa549eb14c5"
+      },
+      {
+       "value": "3b9b4996-9c9f-50d5-b538-e8aff6ee1118"
+      },
+      {
+       "value": "4a614584-0544-59c4-8f10-ae8631cc7265"
+      },
+      {
+       "value": "65cc7f1d-d86f-508a-8666-7feae04a417d"
+      },
+      {
+       "value": "66565c79-6860-5596-8d87-d9ba36cc1eb8"
+      },
+      {
+       "value": "6b9cafb3-d7fa-5bf8-be7f-b9eb60c1ce45"
+      },
+      {
+       "value": "71923157-7feb-559a-b08f-d14d7ef1a3af"
+      },
+      {
+       "value": "735e7df8-b0f1-5084-9f5a-b633d7bc1186"
+      },
+      {
+       "value": "744c34dc-2735-5310-be51-85704db849b7"
+      },
+      {
+       "value": "8586569e-6ce7-5a34-947f-60e89894d28f"
+      },
+      {
+       "value": "964a561d-0502-555f-abe4-28600c6d2dce"
+      },
+      {
+       "value": "a9f100a3-c95d-549e-9b4d-7212e8c81f79"
+      },
+      {
+       "value": "ba0e2021-6751-54a9-8c62-3a954572a48b"
+      },
+      {
+       "value": "e948d2a5-3a1e-52b2-a012-71a4df08db1b"
+      },
+      {
+       "value": "edd4baad-aa62-56dd-b255-f57a27f0f229"
+      },
+      {
+       "value": "f8c0a957-d2bf-518c-a6af-5eb9ff225bed"
+      }
+     ],
+     "path": {
+      "path": [
+       {
+        "value": "31bd662c-aea4-5ac7-adae-fff32c4e6eab"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "BOOT",
+   "sheets": [
+    {
+     "items": [
+      {
+       "value": "1dcd8113-a376-51ab-aba0-7344ef891b9f"
+      },
+      {
+       "value": "69f47d06-43ef-5344-9829-bc89b5eaf41e"
+      },
+      {
+       "value": "731e3da1-9450-528e-b701-1b842fb5637a"
+      },
+      {
+       "value": "9a87de62-de0d-5687-bd99-7efc05971484"
+      },
+      {
+       "value": "ce599d9f-9e96-56f0-8a5f-9260d8bca26d"
+      }
+     ],
+     "path": {
+      "path": [
+       {
+        "value": "31bd662c-aea4-5ac7-adae-fff32c4e6eab"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "EN",
+   "sheets": [
+    {
+     "items": [
+      {
+       "value": "114bc8d6-ba6c-5f71-a975-912d9d3524cf"
+      },
+      {
+       "value": "16b7006d-108e-53c0-878a-b20fba3c0fce"
+      },
+      {
+       "value": "2d8bc5bf-c580-5371-ad6b-82cb71b83a57"
+      },
+      {
+       "value": "502e3590-fc6d-5c08-94a7-a07c542593e9"
+      },
+      {
+       "value": "59d7b307-7a2a-5914-85bd-d11663fbe75d"
+      },
+      {
+       "value": "8db843a3-e2d7-5a06-b391-a694f5c22550"
+      },
+      {
+       "value": "f831c9d9-5279-57e3-ae8b-77d94ca02010"
+      }
+     ],
+     "path": {
+      "path": [
+       {
+        "value": "31bd662c-aea4-5ac7-adae-fff32c4e6eab"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "FB",
+   "sheets": [
+    {
+     "items": [
+      {
+       "value": "03990151-d14d-516f-aff8-ad5c229e6be3"
+      },
+      {
+       "value": "098fb224-bad7-5179-939b-3631b98a829f"
+      },
+      {
+       "value": "1ad3bb95-22b3-5966-9301-3f1c2bf66b2d"
+      },
+      {
+       "value": "1d18f19c-e1ed-5478-af62-85bd19aeb53b"
+      },
+      {
+       "value": "72d7a8f5-bb0f-50e8-b454-0f20ec4a2c0f"
+      },
+      {
+       "value": "85a24c11-aff1-5109-aa85-0238363bd738"
+      },
+      {
+       "value": "88f0679a-0d7d-512d-8306-cd0f87529f45"
+      },
+      {
+       "value": "8bd93149-3355-5adf-8c8d-6903e8f2c3d4"
+      },
+      {
+       "value": "dd743279-5b5b-5af9-89e4-5c1c39ff746f"
+      },
+      {
+       "value": "e3e3a14e-4d08-5f2d-a251-65c557fcabf6"
+      },
+      {
+       "value": "efe5917e-f36e-5dda-9946-1cce8a845022"
+      }
+     ],
+     "path": {
+      "path": [
+       {
+        "value": "31bd662c-aea4-5ac7-adae-fff32c4e6eab"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "GND",
+   "sheets": [
+    {
+     "items": [
+      {
+       "value": "02442cdd-d04c-5af7-88a8-fceb6bf005e8"
+      },
+      {
+       "value": "05eabc7b-5ece-529f-b85c-960c9ab21764"
+      },
+      {
+       "value": "0a0d5df6-bdd6-54a3-9b0a-d2e022924a5d"
+      },
+      {
+       "value": "12dd7276-dc92-5b25-a6e5-3642f44e991c"
+      },
+      {
+       "value": "13f32f35-3477-58bb-a69b-fca967951ca5"
+      },
+      {
+       "value": "23597d53-7005-51dd-b57e-293836062987"
+      },
+      {
+       "value": "285aecc5-3f0e-5129-b3ca-d86ea0c76e45"
+      },
+      {
+       "value": "29d55d05-9235-5baf-bdae-8f2419fed34a"
+      },
+      {
+       "value": "2b9ed5f9-2f10-5065-a914-833a0b281947"
+      },
+      {
+       "value": "2c3f2240-f2bd-50ed-841b-acde69ccf442"
+      },
+      {
+       "value": "3a400a76-d574-54cc-b6de-33213ad7e41b"
+      },
+      {
+       "value": "3cf7b5f7-fe35-5641-a838-4de06cef8cc2"
+      },
+      {
+       "value": "3d2238c2-f8f4-569a-a769-83cf2ed227bc"
+      },
+      {
+       "value": "42179a44-98cc-5a1f-97bd-5ff2670368fe"
+      },
+      {
+       "value": "44a63587-48ce-5da0-b4ff-8d739cc8a79e"
+      },
+      {
+       "value": "469540b6-7c89-5b4c-b3ec-9e51f550cd3a"
+      },
+      {
+       "value": "5db06052-6b8d-55d6-9738-2eec34b6e266"
+      },
+      {
+       "value": "5e09abbb-217b-59c1-a980-62ff26384160"
+      },
+      {
+       "value": "7146a3d3-eb48-5b61-846b-8a0964fada90"
+      },
+      {
+       "value": "8ee31c9e-3933-50f9-a48b-1d61659a9331"
+      },
+      {
+       "value": "a70f99e6-925a-5138-a467-74cc2b9f834f"
+      },
+      {
+       "value": "ac0fee8c-5ba3-5108-b825-c7327628631a"
+      },
+      {
+       "value": "be9c4488-19d0-58a2-82fa-706b202d69ce"
+      },
+      {
+       "value": "bf477f5f-8083-5356-a0eb-8340a136f6d0"
+      },
+      {
+       "value": "c4fea510-3abd-5e0e-9d2d-33dcedb60850"
+      },
+      {
+       "value": "cc3ee216-7181-5563-8bff-9758d0e79868"
+      },
+      {
+       "value": "e4085c5b-60cb-5a1f-939b-fc6a0c4e492d"
+      },
+      {
+       "value": "e54be6ee-e339-53da-9ca3-f3f781dc7b1b"
+      },
+      {
+       "value": "f011581e-88cd-5926-b9d9-bfda01639189"
+      }
+     ],
+     "path": {
+      "path": [
+       {
+        "value": "31bd662c-aea4-5ac7-adae-fff32c4e6eab"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "SW",
+   "sheets": [
+    {
+     "items": [
+      {
+       "value": "017c7d3e-58e8-59ae-81af-c78100825de0"
+      },
+      {
+       "value": "22467e8c-3436-525f-9851-98267706e7e9"
+      },
+      {
+       "value": "558d83c0-e7e3-57e0-9b2a-d5bc238c7d68"
+      },
+      {
+       "value": "5c487d42-2976-531e-92c8-9d7206bcfa53"
+      },
+      {
+       "value": "65241a77-5852-5eaf-923f-c49485acf1b6"
+      },
+      {
+       "value": "74017f24-eb53-5d44-9ac4-6d20eadfb08f"
+      },
+      {
+       "value": "992c580b-7011-5a03-9c92-77c541ac6567"
+      },
+      {
+       "value": "9a31c59e-111a-52fd-acdd-f54c8109d82c"
+      },
+      {
+       "value": "cccc84c7-89a4-5f3d-9267-958db43eec84"
+      },
+      {
+       "value": "f660bbda-a6bf-506f-9574-21fb75e2a636"
+      }
+     ],
+     "path": {
+      "path": [
+       {
+        "value": "31bd662c-aea4-5ac7-adae-fff32c4e6eab"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "VIN",
+   "sheets": [
+    {
+     "items": [
+      {
+       "value": "245b994e-548c-5e2f-b416-160e125112af"
+      },
+      {
+       "value": "2cc905ac-610d-5a44-9b0f-1aacab720423"
+      },
+      {
+       "value": "37676357-5361-5033-b616-6e662d7a915d"
+      },
+      {
+       "value": "5015db4a-5fcf-5600-b9e2-21097bb835fd"
+      },
+      {
+       "value": "5d296532-e3a2-5b5d-b427-f51bc705b541"
+      },
+      {
+       "value": "6dfbdbc9-dde7-57c8-b52d-33228edeb945"
+      },
+      {
+       "value": "72566f52-d18b-5d1d-9056-ee9cb9bd8da6"
+      },
+      {
+       "value": "786b4666-93e5-5357-92a8-fd0be556f94d"
+      },
+      {
+       "value": "84cfede9-7d4d-572f-be90-1d31c1a403fe"
+      },
+      {
+       "value": "861bf1aa-f6e3-5373-810e-1ee4deacd253"
+      },
+      {
+       "value": "91629643-1550-5112-9096-b8956cf18f3b"
+      },
+      {
+       "value": "a0d74381-e5b8-5f20-8bad-c13f3ca73c8b"
+      },
+      {
+       "value": "ab665fad-6d2f-50d1-bd6d-750f5bfd38c2"
+      },
+      {
+       "value": "c3104695-fe99-5664-a19e-b6a330a263a7"
+      },
+      {
+       "value": "c8338c4a-81c9-53fa-8cb4-3a017865da1e"
+      },
+      {
+       "value": "cc3e9bd6-98c5-57cb-9d48-a1fe78b4c363"
+      }
+     ],
+     "path": {
+      "path": [
+       {
+        "value": "31bd662c-aea4-5ac7-adae-fff32c4e6eab"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

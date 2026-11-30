@@ -214,7 +214,7 @@ def _copy_example(tmp_path: Path, name: str) -> Path:
         if (EXAMPLES / name / f).exists():
             shutil.copy(EXAMPLES / name / f, dst / f)
     if (EXAMPLES / name / "components").exists():
-        shutil.copytree(EXAMPLES / name / "components", dst / "components")
+        shutil.copytree(EXAMPLES / name / "components", dst / "components", dirs_exist_ok=True)
     return dst / f"{name}.py"
 
 
@@ -375,17 +375,24 @@ def test_an_attribute_board_py_adds_to_the_board_spec_is_refused(tmp_path: Path)
 @pytest.mark.kicad
 def test_pcbc_sch_exits_non_zero_and_states_the_refusal_on_a_sheet_with_a_hard_finding(tmp_path: Path, capsys):
     """refute:tests (major, 2026-10-08): `pcbc sch` threw the stage's error away and exited 0 on a sheet the build
-    refuses (DS2 with no core: 2 hard findings). It now prints the same error `pcbc build` stops on and exits 1."""
+    refuses (DS2 with no core: 2 hard findings). It now prints the same error `pcbc build` stops on and exits 1. The
+    hard findings here are two parts off the A4 paper (a region locked near its right edge); two locked regions whose
+    frames overlap, the sheet this test drew until 2026-10-16, are now refused before the sheet is scored, naming both
+    lines (`sch_emit._refuse_locked_frames`), and exit 1 the same way."""
     from pcbc.cli import main
 
-    sch = 'SchRegion("a", title="A", members=("R1",), at=(12.7, 12.7))\nSchRegion("b", title="B", members=("R2",), at=(27.94, 12.7))\n'
+    sch = 'SchSheet(paper="A4")\nSchRegion("a", title="A", members=("R1", "R2"), at=(280.67, 12.7))\n'
     board = _board(tmp_path, sch=sch)
     assert main(["sch", str(board)]) == 1
     err = capsys.readouterr().err
-    assert "schematic is not readable (" in err and "region_frames: region a overlaps region b" in err, err
+    assert "schematic is not readable (" in err and "parts_off_paper: R1's body is" in err, err
     assert main(["sch", str(board), "--json"]) == 1
     out = json.loads(capsys.readouterr().out)
     assert out["error"].startswith("schematic is not readable ("), out["error"]
+    stacked = 'SchRegion("a", title="A", members=("R1",), at=(12.7, 12.7))\nSchRegion("b", title="B", members=("R2",), at=(27.94, 12.7))\n'
+    assert main(["sch", str(_board(tmp_path / "stacked", sch=stacked))]) == 1
+    err = capsys.readouterr().err
+    assert "schematic.core.py:1 and schematic.core.py:2: SchRegion('a') is locked at (12.7, 12.7) and SchRegion('b') at (27.94, 12.7), and their frames overlap by " in err, err
     assert main(["sch", str(_board(tmp_path / "ok"))]) == 0
 
 

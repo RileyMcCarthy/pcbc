@@ -322,6 +322,11 @@ hunts and text with nowhere to go. That is why §2.6 scores those.
 - Today's 4-pass loop stays: when a net name does not fit on its wire, the downstream part slides 2.54 mm,
   up to 5.08 mm. It moves attach-locked parts along their axis and never a pose-locked part (§3.3).
 - The pass count goes up to 8.
+- A hard finding involves parts, and the loop flips them (their next pose) and then pushes them out. A wire's
+  finding involves the parts that wire piece joins, never every part on its net: a rail drawn with power symbols has
+  pieces in other regions (2026-10-17: c3_usb's `R_EN` locked to U1.3V3 flipped pwr's caps). A power symbol in a
+  finding also involves the parts hung off its own part within 15.24 mm, and those are pushed out along their attach,
+  not flipped: a flip stands them in the same spot (2026-10-17: R5 boxing in U1's 3V3 and VDDA symbols on DS2).
 - The loop keeps the best pass by the order in §2.6. **Ties keep the later pass**, and the loop stops at
   the first pass that is worse than the one before, both as today (`best` uses `<=`).
 
@@ -597,7 +602,9 @@ rotation and mirror).
 1. Locks resolve first, in file order (an attach line equal to the auto-layout's own spec is no lock here: it is
    met, and its part is placed in the auto-layout's order, §3.3; placing it first moved the parts after it, refute:lock
    2026-10-09):
-   1. pose locks and region anchors;
+   1. pose locks and region anchors (a posed part waits for every member of its region that a core attach line
+      places and that shares a net other than ground with it, unless that member's attach chain runs through a posed
+      part: where the pose line stands in the file never changes its turn, 2026-10-16);
    2. `below=`;
    3. attaches whose target is placed. A target may be an unlocked part: the auto-layout places it first.
 2. The auto-layout then places every unlocked part into its region, declared or inferred.
@@ -626,6 +633,57 @@ and never the drawn box.
 `SchStyle` is refused from PR 1 in any file: `…: SchStyle() is now SchSheet(), in schematic.core.py`
 (the `Chain()` precedent, `direction.md` §5b). `SchSheet` and `SchNet` arrive in PR 1, so the wire limits
 `test_sch.py:192,195` set have a home from the start.
+
+### 3.7 Parts of more than one unit (2026-10-24)
+
+A part whose `.kicad_sym` has more than one unit (a dual op-amp: sub-symbols `NAME_<unit>_<style>`, unit 1 and up) is
+drawn as **one sheet symbol per unit**. Every unit carries the part's one Reference and its own `(unit N)`, so KiCad
+shows `U1A`, `U1B`; the library symbol is written once, with every unit. kicad-cli merges the units of a reference into
+one component, so its netlist is `board.py`'s pad for pad, and the board has one footprint per part: the BOM and the CPL
+list the part once.
+
+**What a unit draws.** `load_part` reads `Part.units`: the unit letter, then the pin names (what `board.py` binds) that
+unit draws. A pin of unit 0 is drawn on every unit, listed under each and wired on each; body style 2 (De Morgan) is
+not drawn. Libraries put a dual op-amp's supply pins one of three ways, and each is a fixture of `tests/test_multiunit.py`:
+
+| Where the supply pins are | Example | `Part.units` |
+|---|---|---|
+| on unit A | EasyEDA's TLV9062IDR (LCSC C398355), as `pcbc fetch` writes it | `A: OUTA INA- INA+ VEE/GND VCC`, `B: INB+ INB- OUTB` |
+| a unit of their own | KiCad's TL072 (unit C) | `A: OUTA INA- INA+`, `B: OUTB INB- INB+`, `C: V+ V-` |
+| unit 0, shared | a library that draws them on every unit | `A: OUTA INA- INA+ V+ V-`, `B: OUTB INB- INB+ V+ V-` |
+
+`board.py` is unchanged: a pin is bound by its name on the part (`TLV("U1", OUTA=..., OUTB=...)`). A name two units
+draw on different pads (KiCad's TL072 names both units' inputs `+` and `-`) would make those pads one node, so
+`pcbc score` fails it, naming the pads. `pcbc fetch` writes each unit into the `part.py` comment
+(`# Unit B (REF:B in schematic.core.py): INB+ INB- OUTB`).
+
+**A unit in `schematic.core.py`** is the part's reference, a colon and the unit's letter, as KiCad letters units
+(1 is A, 26 is Z, 27 is AA): `"U1:B"`. A pin is still the part's: its name says which unit draws it.
+
+| Line | What names the unit | A bare reference (`"U1"`) |
+|---|---|---|
+| `SchPlace("U1:B", ...)` and its `pin=` | the key | refused: `U1 is drawn as 2 symbols (U1:A, U1:B); a SchPlace names one, as REF:UNIT` |
+| `below="U1:A"` | the key | refused, the same fact |
+| `SchText("U1:B", "Reference", ...)` | the key | refused, the same fact |
+| `to=`, `along=`, `align=`, and a `SchLabel`'s or `SchPower`'s `pin=` | `"U1.OUTB"`: the unit that draws the pin (a unit 0 pin: unit A); `"U1:B.OUTB"` says the same | a pin is on one unit already |
+| `SchRegion(members=)` | `"U2:C"`: that unit alone | every unit of the part that no other region names (`members=("U2",)` beside `members=("U2:C",)` is U2:A and U2:B) |
+
+Also refused, naming the line: a unit of a one-unit part (`R1 is one symbol (its part has one unit), and 'R1:A' names
+unit A`); a letter the part does not have (`U2 has units A, B, C, and no unit D`); a pin of another unit
+(`unit A of U1 does not draw pin OUTB; unit B does`); a bare reference in `members` whose every unit another region
+names. Once checked, the loaded lines are rewritten into unit keys (`sch_units.canonicalize`), so nothing after the load
+reads a part's reference for a unit's.
+
+gen writes every unit under its key (`SchPlace("U1:B", at=...)`, `SchLabel("OUT2", pin="U1:B.OUTB", ...)`, an
+inferred region `auto-U1:B` titled `U1B TLV9062IDR`), so a gen line pasted into the core is a lock, and every gen line
+pasted gives the same sheet (§4's fixed point, pinned on the fixture).
+
+**The auto-layout** treats each unit as a part: its box is its own sub-symbols' drawing (not the whole symbol's), and an
+op-amp unit is an anchor like any IC, so two units of one part may sit in two regions, as two halves of a dual op-amp
+usually serve two circuits. A unit whose pins are all on power nets (the TL072's unit C) has no signal to cluster on: it
+goes to the region of one of its part's other units (`sch_auto._infer`), not to whichever IC its rails reach first.
+`pcbc score` judges stacked and crowded pins unit by unit (pins 1 and 7 of a dual op-amp share a spot, each on its own
+symbol) and sizes the symbol by its largest unit.
 
 ## 4. What gen contains
 
@@ -672,7 +730,9 @@ How gen is written:
   - **Drawn values are compared, not imposed** (`sch_emit._settle`): the sheet is laid out with every lock of a drawn
     value (the paper, a region's `at=`, a `SchPlace(at=)`, `SchLabel`, `SchPower`, `SchText`) left out; a lock equal to
     the result is met, and gen names its line. Otherwise the locks that differ, of the earliest stage (paper and
-    origins, poses, names and symbols, texts), are applied, and the rest compared again.
+    origins, poses, names and symbols, texts), are applied, and the rest compared again. A core that poses every part
+    with `SchPlace(at=)` is drawn at those poses in one pass (`_fully_posed`): the stripped search places the board
+    once per posed part, and the poses are already the sheet.
   - **Of the poses that differ, the causes first** (`sch_emit._causal_poses`): in each region one is tried alone,
     the one whose pose put in place makes most of the region's other differing poses come out as locked (placement
     alone, with the pass's pushes; one `resolve` each), then one its part's own spec cannot reach, then placement order.
@@ -731,8 +791,17 @@ numbers. None proposes a value or a rewritten line.
 - **Unknown keyword** on any object: refused, naming the keyword and the keywords the object takes (§3).
 - **Unknown objects**, naming the line: a ref, a net or a region that does not exist; a pin a part does
   not have, listed with the pins it does have; a declared region name starting with `auto-`.
+- **Units** (§3.7), naming the line: a bare reference of a part of several units where one symbol is meant
+  (`SchPlace`, `below=`, `SchText`); a unit of a one-unit part, or a letter the part does not have; a `REF:UNIT.PIN`
+  or a unit's `pin=` naming a pin another unit draws, and which unit draws it; a bare reference in `members=` whose
+  every unit another region names, and where.
 - **Connectivity.** `SchLabel` or `SchPower` on a pin that is not on that net, or on the wrong kind of
-  net (§3.4). There is no wire, junction or no-connect vocabulary at all.
+  net (§3.4). There is no wire, junction or no-connect vocabulary at all. A `to=` attach to a pin of a net
+  its part has no pin on, with no `pin=`, is refused naming the line, the net and the part's pins with
+  their nets (2026-10-16; it used to crash the layout). With `pin=` the named pin must be on the target's net, and a
+  `to=` or `along=` target must be on a net: a `pin=` naming a pin of another net, or a no-connect target, is refused
+  naming the line, both nets and the part's pins (2026-10-17; it was accepted, the part hung elsewhere, and gen tagged
+  that pose with the line).
 - **One home per fact**, naming both lines: two lines with one key (§3.1: `SchPlace` per ref, `SchRegion`
   per name, `SchText` per (ref, field), `SchLabel`/`SchPower` per (net, pin), `SchNet` per net, two
   `SchSheet`); a part in two regions' `members`; two region anchors in one region.
@@ -751,8 +820,15 @@ numbers. None proposes a value or a rewritten line.
 
 - A pose-locked part outside the paper, which can only be known once its region is placed, is a build
   error naming the line, the paper and the distance outside.
+- Two regions whose origins are locked (`SchRegion(at=)`) and whose frames overlap on the kept sheet are a
+  build error naming both lines, both origins, the overlap in mm and both frames (2026-10-16; drawn one
+  over the other, their wires met and the sheet failed as a netlist mismatch that named no line).
 - A non-zero hard number (§2.6) on a sheet with or without core is a build error from PR 5, naming the
-  two objects and the overlap in mm (or the wire and the text). PR 4 enforces hard 0 only on the bench's
+  two objects and the overlap in mm (or the wire and the text). It also names the locks of schematic.core.py the
+  findings come from: a pose or other drawn value that differs from the sheet laid out without it (2026-10-09), and
+  an attach line the auto-layout would not write, a region anchor's rotate/mirror, or the `SchNet` limit of a net a
+  finding's wire is on, each one that, left out alone, takes one of the findings off the sheet (2026-10-17;
+  `sch_emit.relation_causes`). When none does alone, all are named together if leaving them all out does. PR 4 enforces hard 0 only on the bench's
   auto pictures, because DS2's verbatim PR 1 core fails it (§2.7).
 - Before that, the lint messages that carry advice are rewritten as facts (PR 2):
   `"lengthen the pins or hide numbers"` (also removed from the score, §2.6) and
@@ -1320,3 +1396,162 @@ worse than hand from `schsets/tools/table.py`:
 the room); c3_usb wrong way up 1 > 0, upside-down power 4 > 2, wire 337.8 > 309.9, tight pairs 5 > 4 (core), area 1.20 x
 (auto); node wrong way up 1 > 0, wire 523.2 / 532.1 > 476.3, area 1.30 x (auto); DS2 label partner 197.4 / 208.7 > 158.6,
 wire 415.3 > 407.7 (core), area 1.42 x on both.
+
+## Status 2026-10-16 (fifth round: file order, wrong-net attaches, stacked origins, names across a rail)
+
+An independent check (`verify/sch-locks/`, real copies, real `pcbc sch`) broke the fourth round's invariant in two of
+200 sets and two of 142 order cases, and found three more defects.
+
+**Fixed.**
+
+1. **Where a pose line stands in the file never changes the sheet** (§3.5). node's and c3_usb's C_MCU_HF gen pose
+   written above C_MCU's attach line (or at the top of the file) was placed before C_MCU, explained off U1.3V3, and
+   moved eight objects (exit 0, hard 0); the same pose at the top with gen's `SchPower("3V3", pin="R_EN.1", ...)` line
+   was refused (hard 1). A posed part now waits for every member of its region that a core attach line places and
+   that shares a net other than ground with it (`sch_auto._place_region`, `wait_for`), unless that member's attach
+   chain runs through a posed part: the first form waited in a cycle (node-auto's C_3V3_HF and C_BME poses with gen's
+   attach lines for C_MCU and C_OPA, refused as "waits on a part that is never placed"; found by this round's own
+   sets run, 1 of 70).
+2. **A `to=` attach to a pin of a net its part is not on is refused naming the line** (§5): node's
+   `SchPlace("R_SDA", to="U4.SCK")` and c3_usb's `SchPlace("R_EN", to="U1.IO9")` crashed with an AttributeError in
+   `region_specs`. With `pin=` the line is accepted, as before.
+3. **Two locked region origins whose frames overlap are refused naming both lines** (§5): node's pwr and mcu both at
+   (217.17, 62.23) failed as a netlist mismatch (VBUS drawn into GND) naming no line.
+4. **Names on their own side of a rail.** A two-pin part's box runs to its pin ends, so a rail through a pin end lies
+   on the box's edge; `cut_off` now counts it, and the passive text placer takes a spot on the body's side
+   (node-auto's C_3V3_HF and C_MCU_HF, c3_usb-auto's C_3V3_HF were named above the 3V3 rail with the Value over the
+   next cap). `ambiguous_names` counts a Value nearer another body by more than 0.5 mm, as it did a Reference.
+5. **A supply pair exactly at the 15.24 mm power limit is wired**: `d <= limit` in floats left two pins 15.24 mm apart
+   (15.240000000000009) to a power symbol each.
+
+**Measured** (`verify/sch-round/`): the verifier's own harness (`h.py`, `order.py`, `drive.py`: real copies, `pcbc
+sch` with KiCad, a probe per sheet proving the copy's core is read) on the round's final code (8a4d9bd): every order
+case (a gen pose written before and after the attach line of the part it hangs off) on node, node-auto, c3_usb,
+c3_usb-auto, buck and ds2-auto, 110 of 110; random sets of gen and `# auto:` lines (sizes 2 to all; in place, top,
+bottom or random; a third under other hash seeds) on blinky, buck, c3_usb, c3_usb-auto, node, node-auto and ds2-auto,
+70 of 70 with seed 13 and 70 of 70 with seed 17. Each held: exit 0, hard 0, sheet byte-identical, every pasted line
+back. The verifier's repro cores: the order cases and the two-line ddmin core (hash seeds 0 and 1) give the base sheet;
+the stacked and partial origins and the three wrong-net cores are refused naming their lines.
+
+**Moved numbers** (the saved pictures, KiCad's SVG boxes): c3_usb.auto and node.auto name their 3V3 caps beside the
+body under the rail, four caps pushed one grid step out: extent area 30825.9 -> 31538.9 and 67586.2 -> 69588.0 mm²,
+wire 337.8 -> 342.9 and 532.1 -> 542.3 mm. node wires U4.VDD to C_BME at the 15.24 mm power limit: power symbols 51 ->
+50, wire 523.2 -> 535.9 mm. `ambiguous_names` counts Values now: buck 1 -> 2 (C_BOOT's Value 0.00 mm from U1), node
+2 -> 3 and node.auto 1 -> 2 (R_NTC's Value 0.00 mm from U5); ds2-auto counts C7's Value 0.26 mm from C8.
+
+**Not done**, named: DS2 with the owner's current `schematic.core.py` is refused on dev and here alike (hard 0 3 2:
+C4 over the ADC_TX label, C4 and R5 over the VDDA symbol at C4, AIN3 through the REFN_F label, VDDA through the VDDA
+symbol at J2); the suite's DS2 copy now always uses `DS2_SCH_CORE`. The `sch-raised-wire-limit` branch (a `SchNet`
+limit above the sheet default may wire around a symbol) is parked: on that core it removes the ADC_TX and AIN3
+findings and adds VSS through the GND symbol at U1, because AIN3's raised route takes that symbol's spot.
+From the same check, not addressed here: `SchPlace("C_BME", to="U4.VDD", gap=0)` is a hard finding (3V3 wire through
+the GND symbol at U4) that names no line, and a `SchPower` lock equal to nothing drawn (`side="top", stub=0` at
+C_VBUS.2) is accepted while gen writes `side="bottom"` tagged with the lock's line.
+
+## Status 2026-10-17 (sixth round: lock facts, unmet relations, the owner's DS2)
+
+From the refuter's check of the fifth round (`verify/refute2-sch/`). Measurements in `verify/r2-sch/`.
+
+**Fixed.**
+
+1. **A hard finding names the attach or wire-limit lock it comes from** (§5). c3_usb's core plus
+   `SchPlace("R_EN", to="U1.3V3")` above C_MCU's line failed on `wire VBUS runs through GND symbol at U2`, naming no
+   line; node's C_BME written `gap=0` the same. The loop now repairs only the parts a wire joins (§2.5), so the R_EN
+   lock (met: R_EN.1 is 3V3) gives hard 0 and every part outside mcu keeps its base pose; node's C_BME `gap=0` is
+   refused naming schematic.core.py:10. A line is named when the sheet laid out without it lacks one of the findings
+   and has no more hard findings; the search lays the sheet out once per line it tries, stopping at the first such
+   pass: node +15 s, the owner's DS2 about +50 s, only on a failing sheet.
+2. **A relation no pose can meet is refused** (§5): `pin=` naming a pin of another net than the target's, and a
+   `to=`/`along=` target on no net. node's `SchPlace("R_SDA", to="U4.SCK", pin="2")` was accepted, R_SDA hung off
+   the SDA wire, and gen tagged that pose with the line.
+3. **The owner's DS2 regions alone build** (R3, R4, R5 in adc; the suite's `DS2_SCH_CORE` has them in edge): it
+   failed on `wire 3V3 runs through VDDA symbol at U1` with no other line; the boxed-in symbol now involves R5 (§2.5).
+
+**Moved numbers** (the saved pictures, KiCad's SVG boxes): the push moves R_CC1 and R_CC2 2.54 mm out on c3_usb,
+c3_usb.auto, node and node.auto, and J1's USB labels sit on a stub clear of its pin numbers: text crowding 6 -> 2
+(node.auto 7 -> 3), wire 337.8 -> 353.1, 342.9 -> 358.1, 535.9 -> 551.2 and 542.3 -> 557.5 mm; hard 0 on all four.
+
+**The owner's DS2 core** (his `schematic.core.py`, 40 lines) is not a dev regression: it gives the same 5 hard
+findings on d732d5d, 7a71641, b206fbe and 2446c83. It differs from `DS2_SCH_CORE` in R3/R4/R5's region, 28 SchPlace
+lines and 3 SchNet lines; `DS2_SCH_CORE` on his board.py is hard 0. Here it is still refused, now naming
+schematic.core.py:25 (`SchPlace("C5", to="U1.DVDD")`, 3 of 5 findings gone without it), :27
+(`SchPlace("C4", to="U1.AVDD")`, 4 of 5) and :38 (`SchNet("AIN3", wire_mm=220)`), and :4 and :15, whose absence
+trades one finding for another. With :25, :27 and :38 blank the sheet is hard 0 (KiCad's vector) and `pcbc build`
+reaches fab. The tool does not yet meet C4 and C5 hung in line with U1's AVDD and DVDD pins beside R3, R4 and R5 on
+the same side, nor one AIN3 wire into U1.6 between U1's VSS and labels: `verify/r2-sch/ds2.md`.
+
+
+## Status 2026-10-19 (round 4: the owner's DS2 core, laid out round his locks)
+
+His `schematic.core.py`, unedited (40 lines), stopped at sch with 5 hard findings and named :25
+`SchPlace("C5", to="U1.DVDD")`, :27 `SchPlace("C4", to="U1.AVDD")` and :38 `SchNet("AIN3", wire_mm=220)`. :25 and :27
+are legal locks the tool now meets; :38 is refused with the fact. Measurements and logs: `verify/r4-ds2/`.
+
+**A nest of hangers.** A part two or more of whose hangers are core lines (a `to=`, or a pose standing on the line out
+of one of its pins, which is what gen writes for such a line) has every hanger of it, core or met, placed as one nest
+(`sch_auto._place_region`). One core hanger is a lock on that part alone, and its target's other hangers stay as the
+auto-layout draws them: counted as a nest, node's C_BME made U4 one and R_SDA and R_SCL moved (node's bench picture
+fails). A pose in a nest is placed in the nest's order, explained as the nest hangs it, and wired as its line was, so
+gen's poses pasted over the nest's lines leave the sheet byte-identical (counted from `to=` lines alone, C4's pose
+pasted gave hard 5 and C5's hard 2):
+
+- the hanger off a pin that lies under another hanger's first pose (beyond its pin on the side it hangs to, within its
+  keepout's reach: `sch_place.hang_of`, `nests_inside`) is placed first, so it takes the near spot; file order stands
+  between hangers that do not nest, and a cycle falls back to file order;
+- an outer hanger keeps its first pose as far out as it must go (it no longer flips to its other pose after 12.7 mm,
+  and a second cap no longer tries its other pose first), and its keepout and the pull clear the inner hangers' names
+  (`text_zone`: without it C4's Reference sat across its own VDDA wire and R5's beside R4);
+- a series resistor whose neighbouring pins on that side carry nest hangers hangs (up off the top pin, else down)
+  instead of lying in line, where its name has no lane between the neighbours' wires;
+- the layout loop pushes a nest member out instead of flipping it.
+
+On DS2: C4 nearest, C5 with C6 beside it, R5, R4, all hanging down off U1's right side, R3 up off RX.
+
+**A supply pin a core line hangs a part off is wired** to it in a straight line at any distance
+(`sch_emit._attach_locked`): the power limit (15.24 mm) otherwise gave U1.DVDD a 3V3 symbol with no spot between
+ADC_DRDY on pin 14 and VDDA on pin 12. **A supply hanger whose symbol's spot lies under a nest neighbour's wire** (C5's
+3V3 wire over C4's VDDA pin, one pin up) stands far enough out that the symbol and the net's PWR_FLAG turn down on its
+wire past the labels of the pins below (`sch_place._symbol_room`; C4 at 31.75 mm), and a PWR_FLAG with no clean spot
+nearer tries its pins' wires out to 25.4 mm (J2.1's spots all ran through J2's VDDA arrow).
+
+**The refusal states why.** A power symbol drawn with no spot that touches nothing records what its spots meet
+(`sch_emit._hat_blocked_fact`), and a refusal that names a line for a finding through that symbol carries it. On his
+core (KiCad's drawing, hard 1): `wire AIN3 runs through VSS symbol at U1 (each of the 17 spots for the VSS symbol on
+U1.5 (AVSS) touches something; the spots meet GND symbol at U1 (7), wire AIN3 (6), label AIN2 at U1.7 (3), symbol R10
+(3), wire GND (3), label nRESET at U1.3 (1), wire nRESET (1))`, from :38. The lock is a wire from the inputs region
+into U1.6 along its row; U1.5's VSS symbol, one pin above, points down across it at every stub, up across U1.4's GND
+stub, and a route entering pin 6 from below crosses the AIN2 and REFN_F labels on pins 7 and 8. A sideways power symbol
+is a vocabulary change (`SchPower` rotate 0 or 180) and the owner's to make.
+
+**Measured** (KiCad's vector, `pcbc sch` on a copy): his core rc 1, hard 1 (was 5), :38 named alone; his core without
+:38 rc 0, hard 0. The eight bench pictures and DS2's suite and bare sheets are unchanged (the bench passes; the DS2
+sheets are byte-identical to 4a4f429's).
+
+## Status 2026-10-24 (round 5: parts of more than one unit)
+
+The waist board loads its TLV9062IDR (LCSC C398355) eight times, and `pcbc fetch` writes it as EasyEDA draws it: two
+units, supply pins on unit A. pcbc refused it (`2 units (A, B, ...): pcbc draws one unit per symbol` and `pins drawn on
+top of each other: 1/7, 2/6, 3/5`, pins of different units; 22/100, bad), so the board did not load. It is now drawn
+one symbol per unit (§3.7), and scores 92/100, good.
+
+**Measured.**
+
+- The waist copy (`pcbc-wt/waist-trial/board`, copied): `check_board` (the PCB registration included) has no finding
+  for the eight parts, where it had 16 (two each); each loads with units A and B. Its other 10 findings are four
+  connectors' LCSC pairing, unchanged. Its `schematic.core.py` places each one with a
+  bare reference (`SchPlace("U_REF", at=(25.40, 25.40))`, eight lines), which is now refused at :89 naming `U_REF:A,
+  U_REF:B`; with the eight lines written `U_REF:A` it loads and checks clean. Its whole sheet (about 230 parts) was not
+  drawn in this round: 30 minutes went to power-symbol placement (`_joint_hats`, `_hat_candidates`) before a timeout,
+  code that knows nothing of units.
+- The fixture `tests/fixtures/multiunit/` (the waist board's TLV9062 files byte for byte, and two hand-drawn dual
+  op-amps, supply pins as unit C and on unit 0): `pcbc sch` gives netlist verified, ERC clean, hard 0; the BOM lists
+  `U1,U2,U3` on one C398355 row and the CPL three rows.
+- Sheets of boards with no part of units are byte-identical to 528aa04's, sheet and gen file: blinky, buck, c3_usb,
+  node and DS2, each with its core and bare (the ten sheets of §2.7), and the 15 other fixture boards that load
+  standalone, both ways (40 sheets). The bench's eight pictures match. Merged with dev-next (8a6d1cc), the 40 are
+  byte-identical to dev-next's.
+- `tests/test_multiunit.py`: 30 tests, 26 mutations of the behaviour each kills (the mutation is in each docstring).
+  Merged, `test_multiunit`, `test_sch`, `test_sch_core`, `test_sch_auto`, `test_sch_sets`, `test_sch_prims`,
+  `test_sch_score`, `test_sch_tiles`, `test_schematic_bench`, `test_source`, `test_netcheck`, `test_cpl`, `test_parts`,
+  `test_staging_sch_fab` and `test_review_gen` pass with kicad-cli (447; test_source's two STEP tests need the
+  gitignored buck STEP, and pass with it).

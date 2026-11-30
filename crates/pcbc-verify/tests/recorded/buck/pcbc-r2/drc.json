@@ -1,0 +1,614 @@
+{
+    "$schema": "https://schemas.kicad.org/drc.v1.json",
+    "coordinate_units": "mm",
+    "date": "2026-11-20T09:13:05",
+    "ignored_checks": [
+        {
+            "description": "Track endpoint not centered on via",
+            "key": "track_not_centered_on_via"
+        },
+        {
+            "description": "Tuning profile track geometries",
+            "key": "tuning_profile_track_geometries"
+        },
+        {
+            "description": "Footprint doesn't match symbol's footprint filters",
+            "key": "footprint_filters_mismatch"
+        },
+        {
+            "description": "Net chain stub length out of range",
+            "key": "net_chain_stub_length"
+        },
+        {
+            "description": "Net chain routed without continuous copper on the required reference layer",
+            "key": "net_chain_return_path"
+        },
+        {
+            "description": "Net chain nets do not have consistent tuning profile assignment",
+            "key": "net_chain_tuning_profiles"
+        },
+        {
+            "description": "Footprint not found in libraries",
+            "key": "lib_footprint_issues"
+        },
+        {
+            "description": "Footprint doesn't match copy in library",
+            "key": "lib_footprint_mismatch"
+        },
+        {
+            "description": "Missing tuning profile",
+            "key": "missing_tuning_profile"
+        }
+    ],
+    "included_severities": [
+        "error",
+        "warning",
+        "exclusion"
+    ],
+    "kicad_version": "10.99.0",
+    "schematic_parity": [
+        {
+            "description": "pcbc:C_0402_1005Metric doesn't match footprint given by symbol ()",
+            "items": [
+                {
+                    "description": "Footprint C_BOOT",
+                    "pos": {
+                        "x": 13.4,
+                        "y": 5.85
+                    },
+                    "uuid": "226810a2-0f10-5a13-a5da-40ff435745ed"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_symbol_mismatch"
+        },
+        {
+            "description": "Pad net (BOOT) doesn't match net given by schematic (/BOOT)",
+            "items": [
+                {
+                    "description": "Pad 1 [BOOT] of C_BOOT on F.Cu",
+                    "pos": {
+                        "x": 13.88,
+                        "y": 5.85
+                    },
+                    "uuid": "cfc5a064-66d5-5f6b-a0ee-4bbf1ec21021"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad net (SW) doesn't match net given by schematic (/SW)",
+            "items": [
+                {
+                    "description": "Pad 2 [SW] of C_BOOT on F.Cu",
+                    "pos": {
+                        "x": 12.92,
+                        "y": 5.85
+                    },
+                    "uuid": "d4503302-4ec3-58e4-94ec-6b25e56024c3"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "pcbc:C_0805_2012Metric doesn't match footprint given by symbol ()",
+            "items": [
+                {
+                    "description": "Footprint C_IN1",
+                    "pos": {
+                        "x": 18.75,
+                        "y": 7.95
+                    },
+                    "uuid": "b83cb30e-7360-57b9-88ee-7ed574cd3f53"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_symbol_mismatch"
+        },
+        {
+            "description": "pcbc:C_0805_2012Metric doesn't match footprint given by symbol ()",
+            "items": [
+                {
+                    "description": "Footprint C_IN2",
+                    "pos": {
+                        "x": 21.0,
+                        "y": 7.95
+                    },
+                    "uuid": "f824c7f2-dc5b-5d4c-bcb0-35cc2808a5b0"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_symbol_mismatch"
+        },
+        {
+            "description": "pcbc:C_0805_2012Metric doesn't match footprint given by symbol ()",
+            "items": [
+                {
+                    "description": "Footprint C_OUT1",
+                    "pos": {
+                        "x": 10.1,
+                        "y": 7.95
+                    },
+                    "uuid": "e1b2316d-e1aa-5342-bc09-5292527525e9"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_symbol_mismatch"
+        },
+        {
+            "description": "pcbc:C_0805_2012Metric doesn't match footprint given by symbol ()",
+            "items": [
+                {
+                    "description": "Footprint C_OUT2",
+                    "pos": {
+                        "x": 10.1,
+                        "y": 5.75
+                    },
+                    "uuid": "5b0717c3-4a31-54fe-92af-815c24b4672a"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_symbol_mismatch"
+        },
+        {
+            "description": "pcbc:CONN-TH_B2B-XH-A-LF-SN doesn't match footprint given by symbol ()",
+            "items": [
+                {
+                    "description": "Footprint J_IN",
+                    "pos": {
+                        "x": 25.0,
+                        "y": 7.65
+                    },
+                    "uuid": "41088b4d-4677-557e-84e8-c382ea8b3bcc"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_symbol_mismatch"
+        },
+        {
+            "description": "pcbc:CONN-TH_B2B-XH-A-LF-SN doesn't match footprint given by symbol ()",
+            "items": [
+                {
+                    "description": "Footprint J_OUT",
+                    "pos": {
+                        "x": 5.7,
+                        "y": 7.0
+                    },
+                    "uuid": "25e4923a-80a0-535a-847d-b2a457d14ccd"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_symbol_mismatch"
+        },
+        {
+            "description": "pcbc:IND-SMD_L7.0-W6.6_FXL0630 doesn't match footprint given by symbol ()",
+            "items": [
+                {
+                    "description": "Footprint L1",
+                    "pos": {
+                        "x": 12.85,
+                        "y": 12.7
+                    },
+                    "uuid": "f13eed75-219d-51b4-9c57-55b4e40c4da0"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_symbol_mismatch"
+        },
+        {
+            "description": "Pad net (SW) doesn't match net given by schematic (/SW)",
+            "items": [
+                {
+                    "description": "Pad 1 [SW] of L1 on F.Cu",
+                    "pos": {
+                        "x": 15.98,
+                        "y": 12.7
+                    },
+                    "uuid": "6d13b64d-dc39-524f-ae56-5f5223d4d1f2"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "pcbc:R_0402_1005Metric doesn't match footprint given by symbol ()",
+            "items": [
+                {
+                    "description": "Footprint R_EN",
+                    "pos": {
+                        "x": 16.0,
+                        "y": 4.0
+                    },
+                    "uuid": "84b3ea10-df7e-5b72-9bcc-189ae90565f6"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_symbol_mismatch"
+        },
+        {
+            "description": "Pad net (EN) doesn't match net given by schematic (/EN)",
+            "items": [
+                {
+                    "description": "Pad 2 [EN] of R_EN on F.Cu",
+                    "pos": {
+                        "x": 16.0,
+                        "y": 4.51
+                    },
+                    "uuid": "a51d8083-382f-56bd-ae8d-1e23c83a48e1"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "pcbc:R_0402_1005Metric doesn't match footprint given by symbol ()",
+            "items": [
+                {
+                    "description": "Footprint R_FB_BOT",
+                    "pos": {
+                        "x": 18.0,
+                        "y": 4.0
+                    },
+                    "uuid": "6a0cd9a1-ad8a-581c-be3f-c43458ad9256"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_symbol_mismatch"
+        },
+        {
+            "description": "Pad net (FB) doesn't match net given by schematic (/FB)",
+            "items": [
+                {
+                    "description": "Pad 1 [FB] of R_FB_BOT on F.Cu",
+                    "pos": {
+                        "x": 18.0,
+                        "y": 4.51
+                    },
+                    "uuid": "1c5591a0-a07b-5d8a-a599-5b941ee94101"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "pcbc:R_0402_1005Metric doesn't match footprint given by symbol ()",
+            "items": [
+                {
+                    "description": "Footprint R_FB_TOP",
+                    "pos": {
+                        "x": 16.95,
+                        "y": 4.0
+                    },
+                    "uuid": "b03799e3-8d5f-5847-a12b-81056ebfc44a"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_symbol_mismatch"
+        },
+        {
+            "description": "Pad net (FB) doesn't match net given by schematic (/FB)",
+            "items": [
+                {
+                    "description": "Pad 2 [FB] of R_FB_TOP on F.Cu",
+                    "pos": {
+                        "x": 16.95,
+                        "y": 4.51
+                    },
+                    "uuid": "99b9aa94-35a0-5a83-b4d5-dc884fecd7b0"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "pcbc:SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL doesn't match footprint given by symbol ()",
+            "items": [
+                {
+                    "description": "Footprint U1",
+                    "pos": {
+                        "x": 16.0,
+                        "y": 7.0
+                    },
+                    "uuid": "4f4d8dec-5408-5d20-b744-cdc4704db848"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_symbol_mismatch"
+        },
+        {
+            "description": "Pad net (SW) doesn't match net given by schematic (/SW)",
+            "items": [
+                {
+                    "description": "Pad 2 [SW] of U1 on F.Cu",
+                    "pos": {
+                        "x": 16.0,
+                        "y": 8.15
+                    },
+                    "uuid": "b368ed18-43a9-58b1-b675-b3264b012e82"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad net (FB) doesn't match net given by schematic (/FB)",
+            "items": [
+                {
+                    "description": "Pad 4 [FB] of U1 on F.Cu",
+                    "pos": {
+                        "x": 16.95,
+                        "y": 5.85
+                    },
+                    "uuid": "75253d87-a6db-5ed0-ac42-f24baf17dbdd"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad net (EN) doesn't match net given by schematic (/EN)",
+            "items": [
+                {
+                    "description": "Pad 5 [EN] of U1 on F.Cu",
+                    "pos": {
+                        "x": 16.0,
+                        "y": 5.85
+                    },
+                    "uuid": "9c59e526-eded-5bb1-b077-44ef6869ea3e"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Pad net (BOOT) doesn't match net given by schematic (/BOOT)",
+            "items": [
+                {
+                    "description": "Pad 6 [BOOT] of U1 on F.Cu",
+                    "pos": {
+                        "x": 15.05,
+                        "y": 5.85
+                    },
+                    "uuid": "205f347d-2184-5879-9449-424dd12dc944"
+                }
+            ],
+            "severity": "error",
+            "type": "net_conflict"
+        },
+        {
+            "description": "Extra footprint",
+            "items": [
+                {
+                    "description": "Footprint FID2",
+                    "pos": {
+                        "x": 6.0,
+                        "y": 13.0
+                    },
+                    "uuid": "9608a170-90eb-5ae5-ac05-72af497cfd03"
+                }
+            ],
+            "severity": "error",
+            "type": "extra_footprint"
+        },
+        {
+            "description": "Extra footprint",
+            "items": [
+                {
+                    "description": "Footprint FID1",
+                    "pos": {
+                        "x": 24.5,
+                        "y": 13.0
+                    },
+                    "uuid": "d447ad0c-a4b7-5cf3-b5b0-6ff9839f2d8b"
+                }
+            ],
+            "severity": "error",
+            "type": "extra_footprint"
+        }
+    ],
+    "source": "buck.kicad_pcb",
+    "unconnected_items": [],
+    "violations": [
+        {
+            "description": "Silkscreen clipped by board edge (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1550 mm)",
+            "items": [
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 2.0,
+                        "y": 2.0
+                    },
+                    "uuid": "fe167765-302c-5956-8e63-dc374e8e1045"
+                },
+                {
+                    "description": "Segment of J_OUT on F.Silkscreen",
+                    "pos": {
+                        "x": 2.28,
+                        "y": 3.32
+                    },
+                    "uuid": "5a3c0a24-c301-5753-a3cb-90731d66c386"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_edge_clearance"
+        },
+        {
+            "description": "Silkscreen clipped by board edge (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1550 mm)",
+            "items": [
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 2.0,
+                        "y": 2.0
+                    },
+                    "uuid": "fe167765-302c-5956-8e63-dc374e8e1045"
+                },
+                {
+                    "description": "Segment of J_IN on F.Silkscreen",
+                    "pos": {
+                        "x": 23.98,
+                        "y": 3.97
+                    },
+                    "uuid": "aac2b05a-5378-5b66-95b2-bd9a9071f8de"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_edge_clearance"
+        },
+        {
+            "description": "Silkscreen clipped by board edge (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1550 mm)",
+            "items": [
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 2.0,
+                        "y": 2.0
+                    },
+                    "uuid": "fe167765-302c-5956-8e63-dc374e8e1045"
+                },
+                {
+                    "description": "Segment of J_IN on F.Silkscreen",
+                    "pos": {
+                        "x": 28.22,
+                        "y": 11.33
+                    },
+                    "uuid": "0f2cf00f-9715-5e04-9b8c-2f39b9b7e3ca"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_edge_clearance"
+        },
+        {
+            "description": "Silkscreen clipped by board edge (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1550 mm)",
+            "items": [
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 2.0,
+                        "y": 2.0
+                    },
+                    "uuid": "fe167765-302c-5956-8e63-dc374e8e1045"
+                },
+                {
+                    "description": "Segment of J_OUT on F.Silkscreen",
+                    "pos": {
+                        "x": 6.72,
+                        "y": 10.68
+                    },
+                    "uuid": "798236c7-1543-5b46-8dad-94b25aed5db9"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_edge_clearance"
+        },
+        {
+            "description": "Silkscreen clearance (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1300 mm)",
+            "items": [
+                {
+                    "description": "Segment of J_OUT on F.Silkscreen",
+                    "pos": {
+                        "x": 2.28,
+                        "y": 3.32
+                    },
+                    "uuid": "5a3c0a24-c301-5753-a3cb-90731d66c386"
+                },
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 2.0,
+                        "y": 2.0
+                    },
+                    "uuid": "fe167765-302c-5956-8e63-dc374e8e1045"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_overlap"
+        },
+        {
+            "description": "Silkscreen clearance (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1300 mm)",
+            "items": [
+                {
+                    "description": "Segment of J_OUT on F.Silkscreen",
+                    "pos": {
+                        "x": 6.72,
+                        "y": 10.68
+                    },
+                    "uuid": "798236c7-1543-5b46-8dad-94b25aed5db9"
+                },
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 2.0,
+                        "y": 2.0
+                    },
+                    "uuid": "fe167765-302c-5956-8e63-dc374e8e1045"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_overlap"
+        },
+        {
+            "description": "Silkscreen clearance (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1300 mm)",
+            "items": [
+                {
+                    "description": "Segment of J_IN on F.Silkscreen",
+                    "pos": {
+                        "x": 28.22,
+                        "y": 11.33
+                    },
+                    "uuid": "0f2cf00f-9715-5e04-9b8c-2f39b9b7e3ca"
+                },
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 2.0,
+                        "y": 2.0
+                    },
+                    "uuid": "fe167765-302c-5956-8e63-dc374e8e1045"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_overlap"
+        },
+        {
+            "description": "Silkscreen clearance (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1300 mm)",
+            "items": [
+                {
+                    "description": "Segment of J_IN on F.Silkscreen",
+                    "pos": {
+                        "x": 23.98,
+                        "y": 3.97
+                    },
+                    "uuid": "aac2b05a-5378-5b66-95b2-bd9a9071f8de"
+                },
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 2.0,
+                        "y": 2.0
+                    },
+                    "uuid": "fe167765-302c-5956-8e63-dc374e8e1045"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_overlap"
+        },
+        {
+            "description": "Assertion failure (rule 'pcbc canary: KiCad checks 0 of 10 physics requirements here (0 are GAP); 10, and part proving, ratings and circuit needs, are judged only by Verify physics [physics 79a84e220dcb]')",
+            "items": [
+                {
+                    "description": "Footprint C_BOOT",
+                    "pos": {
+                        "x": 13.4,
+                        "y": 5.85
+                    },
+                    "uuid": "226810a2-0f10-5a13-a5da-40ff435745ed"
+                }
+            ],
+            "severity": "warning",
+            "type": "assertion_failure"
+        }
+    ]
+}

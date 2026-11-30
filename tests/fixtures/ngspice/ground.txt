@@ -1,0 +1,11 @@
+# ngspice-47 : Circuit level simulation program, ngspice -b; written by record.py
+0	solved
+GND	solved
+gnd	solved
+Gnd	solved
+gNd	solved
+/GND	singular
+AGND	singular
+GND1	singular
+GNDA	singular
+00	singular

@@ -1,0 +1,754 @@
+{
+    "$schema": "https://schemas.kicad.org/drc.v1.json",
+    "coordinate_units": "mm",
+    "date": "2026-11-20T09:13:23",
+    "ignored_checks": [
+        {
+            "description": "Track endpoint not centered on via",
+            "key": "track_not_centered_on_via"
+        },
+        {
+            "description": "Tuning profile track geometries",
+            "key": "tuning_profile_track_geometries"
+        },
+        {
+            "description": "Footprint doesn't match symbol's footprint filters",
+            "key": "footprint_filters_mismatch"
+        },
+        {
+            "description": "Net chain stub length out of range",
+            "key": "net_chain_stub_length"
+        },
+        {
+            "description": "Net chain routed without continuous copper on the required reference layer",
+            "key": "net_chain_return_path"
+        },
+        {
+            "description": "Net chain nets do not have consistent tuning profile assignment",
+            "key": "net_chain_tuning_profiles"
+        },
+        {
+            "description": "Footprint not found in libraries",
+            "key": "lib_footprint_issues"
+        },
+        {
+            "description": "Footprint doesn't match copy in library",
+            "key": "lib_footprint_mismatch"
+        },
+        {
+            "description": "Missing tuning profile",
+            "key": "missing_tuning_profile"
+        }
+    ],
+    "included_severities": [
+        "error",
+        "warning",
+        "exclusion"
+    ],
+    "kicad_version": "10.99.0",
+    "schematic_parity": [],
+    "source": "c3_usb.kicad_pcb",
+    "unconnected_items": [],
+    "violations": [
+        {
+            "description": "Clearance violation (rule 'pcbc pins of one part on GND and VBUS: clearance>=0.13mm [IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V]' clearance 0.1300 mm; actual 0.1002 mm)",
+            "items": [
+                {
+                    "description": "Pad A1B12 [GND] of J1 on F.Cu",
+                    "pos": {
+                        "x": 123.9,
+                        "y": 93.73
+                    },
+                    "uuid": "0b009c32-d5ef-41bd-a1d6-c2dcbfeee53c"
+                },
+                {
+                    "description": "Pad A4B9 [VBUS] of J1 on F.Cu",
+                    "pos": {
+                        "x": 124.7,
+                        "y": 93.73
+                    },
+                    "uuid": "7306c32b-3740-4bf2-a8cd-8defa41d3a12"
+                }
+            ],
+            "severity": "error",
+            "type": "clearance"
+        },
+        {
+            "description": "Clearance violation (rule 'pcbc pins of one part on GND and VBUS: clearance>=0.13mm [IPC-2221C (Dec 2023) Table 6-1 as KiCad's panel_electrical_spacing_ipc2221.cpp encodes it at 64e6689b (2026-05-29; read 2026-10-31, unchanged on master 69a50652), column A7 (external component lead/termination, uncoated, sea level to 3050 m), row 0-15 V]' clearance 0.1300 mm; actual 0.1000 mm)",
+            "items": [
+                {
+                    "description": "Pad B4A9 [VBUS] of J1 on F.Cu",
+                    "pos": {
+                        "x": 129.5,
+                        "y": 93.73
+                    },
+                    "uuid": "7051f15d-1b1a-4585-83f8-17d32bed2003"
+                },
+                {
+                    "description": "Pad B1A12 [GND] of J1 on F.Cu",
+                    "pos": {
+                        "x": 130.3,
+                        "y": 93.73
+                    },
+                    "uuid": "d54535ab-00fb-444e-9905-2a0e0f601570"
+                }
+            ],
+            "severity": "error",
+            "type": "clearance"
+        },
+        {
+            "description": "Silkscreen clipped by board edge (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1750 mm)",
+            "items": [
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 110.0,
+                        "y": 68.7
+                    },
+                    "uuid": "91e49d0a-904c-438c-8466-4dc0090f41f3"
+                },
+                {
+                    "description": "Segment of U1 on F.Silkscreen",
+                    "pos": {
+                        "x": 126.6,
+                        "y": 85.6
+                    },
+                    "uuid": "146ffae7-29f5-4287-88de-a2ba7d80b0c3"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_edge_clearance"
+        },
+        {
+            "description": "Silkscreen clipped by board edge (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1750 mm)",
+            "items": [
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 110.0,
+                        "y": 68.7
+                    },
+                    "uuid": "91e49d0a-904c-438c-8466-4dc0090f41f3"
+                },
+                {
+                    "description": "Segment of U1 on F.Silkscreen",
+                    "pos": {
+                        "x": 113.4,
+                        "y": 69.0
+                    },
+                    "uuid": "de4d4cf2-81d1-43c2-872c-df2fe0764b03"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_edge_clearance"
+        },
+        {
+            "description": "Silkscreen clipped by board edge (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1750 mm)",
+            "items": [
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 110.0,
+                        "y": 68.7
+                    },
+                    "uuid": "91e49d0a-904c-438c-8466-4dc0090f41f3"
+                },
+                {
+                    "description": "Segment of U1 on F.Silkscreen",
+                    "pos": {
+                        "x": 113.4,
+                        "y": 85.6
+                    },
+                    "uuid": "25ba7a97-8829-47a6-8319-5730615f99f5"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_edge_clearance"
+        },
+        {
+            "description": "Footprint component type doesn't match footprint pads (expected 'Through hole'; actual 'SMD')",
+            "items": [
+                {
+                    "description": "Footprint J1",
+                    "pos": {
+                        "x": 127.1,
+                        "y": 96.2
+                    },
+                    "uuid": "6a63c879-45bd-4444-80fe-9449bfe29f83"
+                }
+            ],
+            "severity": "error",
+            "type": "footprint_type_mismatch"
+        },
+        {
+            "description": "Assertion failure (rule 'pcbc track angles: assertion [every leg exactly horizontal, vertical or 45 degrees on integer nm (owner, direction §0.7)]')",
+            "items": [
+                {
+                    "description": "Track [3V3] on F.Cu, length 1.6617 mm",
+                    "pos": {
+                        "x": 111.424999,
+                        "y": 78.775
+                    },
+                    "uuid": "bc49b1c0-da3a-4d61-9aab-f4aa52ebb624"
+                }
+            ],
+            "severity": "error",
+            "type": "assertion_failure"
+        },
+        {
+            "description": "Assertion failure (rule 'pcbc track angles: assertion [every leg exactly horizontal, vertical or 45 degrees on integer nm (owner, direction §0.7)]')",
+            "items": [
+                {
+                    "description": "Track [GND] on F.Cu, length 0.4620 mm",
+                    "pos": {
+                        "x": 123.096853,
+                        "y": 91.373618
+                    },
+                    "uuid": "4d6f0416-e8a0-4958-a9b1-bb430b0ed14b"
+                }
+            ],
+            "severity": "error",
+            "type": "assertion_failure"
+        },
+        {
+            "description": "Assertion failure (rule 'pcbc track angles: assertion [every leg exactly horizontal, vertical or 45 degrees on integer nm (owner, direction §0.7)]')",
+            "items": [
+                {
+                    "description": "Track [GND] on F.Cu, length 0.2263 mm",
+                    "pos": {
+                        "x": 112.6,
+                        "y": 76.64
+                    },
+                    "uuid": "25d5ad25-ad76-4050-abd6-1031f706cd95"
+                }
+            ],
+            "severity": "error",
+            "type": "assertion_failure"
+        },
+        {
+            "description": "Assertion failure (rule 'pcbc track angles: assertion [every leg exactly horizontal, vertical or 45 degrees on integer nm (owner, direction §0.7)]')",
+            "items": [
+                {
+                    "description": "Track [GND] on F.Cu, length 1.0328 mm",
+                    "pos": {
+                        "x": 128.65,
+                        "y": 91.49
+                    },
+                    "uuid": "ce34b73b-a3aa-4305-968f-e3013417b9a3"
+                }
+            ],
+            "severity": "error",
+            "type": "assertion_failure"
+        },
+        {
+            "description": "Assertion failure (rule 'pcbc track angles: assertion [every leg exactly horizontal, vertical or 45 degrees on integer nm (owner, direction §0.7)]')",
+            "items": [
+                {
+                    "description": "Track [GND] on F.Cu, length 0.8807 mm",
+                    "pos": {
+                        "x": 123.7,
+                        "y": 89.9
+                    },
+                    "uuid": "e92e5c61-1801-47e1-b338-1691de347fba"
+                }
+            ],
+            "severity": "error",
+            "type": "assertion_failure"
+        },
+        {
+            "description": "Assertion failure (rule 'pcbc track angles: assertion [every leg exactly horizontal, vertical or 45 degrees on integer nm (owner, direction §0.7)]')",
+            "items": [
+                {
+                    "description": "Track [GND] on F.Cu, length 0.5460 mm",
+                    "pos": {
+                        "x": 122.6,
+                        "y": 91.6
+                    },
+                    "uuid": "8fcbe850-459c-4db5-bc6c-6a2efdfafc06"
+                }
+            ],
+            "severity": "error",
+            "type": "assertion_failure"
+        },
+        {
+            "description": "Assertion failure (rule 'pcbc track angles: assertion [every leg exactly horizontal, vertical or 45 degrees on integer nm (owner, direction §0.7)]')",
+            "items": [
+                {
+                    "description": "Track [GND] on F.Cu, length 0.2535 mm",
+                    "pos": {
+                        "x": 115.78,
+                        "y": 87.55
+                    },
+                    "uuid": "904154ae-7a57-41a1-940f-7454a4fed794"
+                }
+            ],
+            "severity": "error",
+            "type": "assertion_failure"
+        },
+        {
+            "description": "Assertion failure (rule 'pcbc track angles: assertion [every leg exactly horizontal, vertical or 45 degrees on integer nm (owner, direction §0.7)]')",
+            "items": [
+                {
+                    "description": "Track [CC2] on F.Cu, length 0.4805 mm",
+                    "pos": {
+                        "x": 128.85,
+                        "y": 92.98
+                    },
+                    "uuid": "3211467c-857f-4965-a2ee-dc7f70df9de9"
+                }
+            ],
+            "severity": "error",
+            "type": "assertion_failure"
+        },
+        {
+            "description": "Assertion failure (rule 'pcbc track angles: assertion [every leg exactly horizontal, vertical or 45 degrees on integer nm (owner, direction §0.7)]')",
+            "items": [
+                {
+                    "description": "Track [USB_DN] on F.Cu, length 0.4243 mm",
+                    "pos": {
+                        "x": 126.649999,
+                        "y": 94.71
+                    },
+                    "uuid": "5157ebfb-5c3a-4db5-9bb7-1d914aa389f2"
+                }
+            ],
+            "severity": "error",
+            "type": "assertion_failure"
+        },
+        {
+            "description": "Assertion failure (rule 'pcbc track angles: assertion [every leg exactly horizontal, vertical or 45 degrees on integer nm (owner, direction §0.7)]')",
+            "items": [
+                {
+                    "description": "Track [USB_DP] on F.Cu, length 2.2627 mm",
+                    "pos": {
+                        "x": 126.85,
+                        "y": 92.2
+                    },
+                    "uuid": "6c91f85b-b84d-4076-8440-40b9bf0fa484"
+                }
+            ],
+            "severity": "error",
+            "type": "assertion_failure"
+        },
+        {
+            "description": "Assertion failure (rule 'pcbc track angles: assertion [every leg exactly horizontal, vertical or 45 degrees on integer nm (owner, direction §0.7)]')",
+            "items": [
+                {
+                    "description": "Track [CC1] on F.Cu, length 0.5324 mm",
+                    "pos": {
+                        "x": 125.85,
+                        "y": 92.98
+                    },
+                    "uuid": "95c07bd5-accd-4c33-8924-9b0246b38b81"
+                }
+            ],
+            "severity": "error",
+            "type": "assertion_failure"
+        },
+        {
+            "description": "Assertion failure (rule 'pcbc track angles: assertion [every leg exactly horizontal, vertical or 45 degrees on integer nm (owner, direction §0.7)]')",
+            "items": [
+                {
+                    "description": "Track [GND] on F.Cu, length 0.6280 mm",
+                    "pos": {
+                        "x": 115.4,
+                        "y": 87.05
+                    },
+                    "uuid": "5c836e85-bd0f-44a6-8730-a7b68c867b25"
+                }
+            ],
+            "severity": "error",
+            "type": "assertion_failure"
+        },
+        {
+            "description": "Assertion failure (rule 'pcbc track angles: assertion [every leg exactly horizontal, vertical or 45 degrees on integer nm (owner, direction §0.7)]')",
+            "items": [
+                {
+                    "description": "Track [GND] on F.Cu, length 0.3236 mm",
+                    "pos": {
+                        "x": 115.835,
+                        "y": 87.7975
+                    },
+                    "uuid": "7c7f80ee-cbcd-47a8-8641-4ffe562ebef7"
+                }
+            ],
+            "severity": "error",
+            "type": "assertion_failure"
+        },
+        {
+            "description": "Assertion failure (rule 'pcbc track angles: assertion [every leg exactly horizontal, vertical or 45 degrees on integer nm (owner, direction §0.7)]')",
+            "items": [
+                {
+                    "description": "Track [GND] on F.Cu, length 0.4301 mm",
+                    "pos": {
+                        "x": 115.15,
+                        "y": 86.7
+                    },
+                    "uuid": "2f76f47c-a352-4237-bf26-af16e795454b"
+                }
+            ],
+            "severity": "error",
+            "type": "assertion_failure"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1225 mm)",
+            "items": [
+                {
+                    "description": "Segment of U2 on F.Silkscreen",
+                    "pos": {
+                        "x": 121.4,
+                        "y": 90.19
+                    },
+                    "uuid": "61fe94db-d9c0-4d40-a066-2fa096c0b44d"
+                },
+                {
+                    "description": "Pad 3 [VBUS] of U2 on F.Cu",
+                    "pos": {
+                        "x": 122.2,
+                        "y": 90.65
+                    },
+                    "uuid": "438d84c1-ff1d-438a-8f9d-334ed6aaef97"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1225 mm)",
+            "items": [
+                {
+                    "description": "Segment of U2 on F.Silkscreen",
+                    "pos": {
+                        "x": 121.4,
+                        "y": 90.19
+                    },
+                    "uuid": "61fe94db-d9c0-4d40-a066-2fa096c0b44d"
+                },
+                {
+                    "description": "Pad 2 [GND] of U2 on F.Cu",
+                    "pos": {
+                        "x": 122.2,
+                        "y": 91.6
+                    },
+                    "uuid": "12816218-a944-4655-aa13-c3d9cf34b245"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1225 mm)",
+            "items": [
+                {
+                    "description": "Segment of U2 on F.Silkscreen",
+                    "pos": {
+                        "x": 121.4,
+                        "y": 90.19
+                    },
+                    "uuid": "61fe94db-d9c0-4d40-a066-2fa096c0b44d"
+                },
+                {
+                    "description": "Pad 1 [VBUS] of U2 on F.Cu",
+                    "pos": {
+                        "x": 122.2,
+                        "y": 92.55
+                    },
+                    "uuid": "716a71c9-a254-4fe4-8656-26eec205bdfe"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1225 mm)",
+            "items": [
+                {
+                    "description": "Segment of U2 on F.Silkscreen",
+                    "pos": {
+                        "x": 120.4,
+                        "y": 92.99
+                    },
+                    "uuid": "9918fbbe-7bee-4329-9e07-dc6e8edd271d"
+                },
+                {
+                    "description": "Pad 4 [unconnected-(U2-NC-Pad4)] of U2 on F.Cu",
+                    "pos": {
+                        "x": 119.6,
+                        "y": 90.65
+                    },
+                    "uuid": "a4663377-a4e3-4b15-87ce-2b86a598ab86"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1225 mm)",
+            "items": [
+                {
+                    "description": "Segment of U2 on F.Silkscreen",
+                    "pos": {
+                        "x": 120.4,
+                        "y": 92.99
+                    },
+                    "uuid": "9918fbbe-7bee-4329-9e07-dc6e8edd271d"
+                },
+                {
+                    "description": "Pad 5 [3V3] of U2 on F.Cu",
+                    "pos": {
+                        "x": 119.6,
+                        "y": 92.55
+                    },
+                    "uuid": "b59baf4d-2b8e-4f7c-845c-62f6250a4525"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1315 mm)",
+            "items": [
+                {
+                    "description": "Arc of U2 on F.Silkscreen",
+                    "pos": {
+                        "x": 122.3,
+                        "y": 93.38
+                    },
+                    "uuid": "6075db48-5ac6-4a96-88ed-c9541b20e595"
+                },
+                {
+                    "description": "PTH pad 4 [GND] of J1",
+                    "pos": {
+                        "x": 122.77,
+                        "y": 94.49
+                    },
+                    "uuid": "5d83a314-5b7b-470a-8256-d9c0944a8bce"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1290 mm)",
+            "items": [
+                {
+                    "description": "Circle of U2 on F.Silkscreen",
+                    "pos": {
+                        "x": 122.3,
+                        "y": 93.05
+                    },
+                    "uuid": "f2b668a8-fbb7-4cc5-9337-6eb0bc6b5637"
+                },
+                {
+                    "description": "Pad 1 [VBUS] of U2 on F.Cu",
+                    "pos": {
+                        "x": 122.2,
+                        "y": 92.55
+                    },
+                    "uuid": "716a71c9-a254-4fe4-8656-26eec205bdfe"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1069 mm)",
+            "items": [
+                {
+                    "description": "Segment of J1 on F.Silkscreen",
+                    "pos": {
+                        "x": 122.63,
+                        "y": 97.58
+                    },
+                    "uuid": "a322c537-c821-4027-9190-466ea2a06eec"
+                },
+                {
+                    "description": "PTH pad 4 [GND] of J1",
+                    "pos": {
+                        "x": 122.77,
+                        "y": 94.49
+                    },
+                    "uuid": "5d83a314-5b7b-470a-8256-d9c0944a8bce"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0773 mm)",
+            "items": [
+                {
+                    "description": "Segment of J1 on F.Silkscreen",
+                    "pos": {
+                        "x": 122.63,
+                        "y": 97.58
+                    },
+                    "uuid": "a322c537-c821-4027-9190-466ea2a06eec"
+                },
+                {
+                    "description": "PTH pad 3 [GND] of J1",
+                    "pos": {
+                        "x": 122.77,
+                        "y": 98.67
+                    },
+                    "uuid": "f5c89164-ce65-4aeb-9878-36fce85000e3"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0773 mm)",
+            "items": [
+                {
+                    "description": "Segment of J1 on F.Silkscreen",
+                    "pos": {
+                        "x": 131.57,
+                        "y": 97.58
+                    },
+                    "uuid": "731cee13-5559-4977-8872-60110b2f2ad8"
+                },
+                {
+                    "description": "PTH pad 2 [GND] of J1",
+                    "pos": {
+                        "x": 131.43,
+                        "y": 98.67
+                    },
+                    "uuid": "edc8c2d1-0219-4d13-905c-9bba1bd5b040"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1069 mm)",
+            "items": [
+                {
+                    "description": "Segment of J1 on F.Silkscreen",
+                    "pos": {
+                        "x": 131.57,
+                        "y": 97.58
+                    },
+                    "uuid": "731cee13-5559-4977-8872-60110b2f2ad8"
+                },
+                {
+                    "description": "PTH pad 1 [GND] of J1",
+                    "pos": {
+                        "x": 131.43,
+                        "y": 94.49
+                    },
+                    "uuid": "f22d1863-a2e0-40df-a566-e5cc378a471c"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0349 mm)",
+            "items": [
+                {
+                    "description": "Circle of J1 on F.Silkscreen",
+                    "pos": {
+                        "x": 131.57,
+                        "y": 93.44
+                    },
+                    "uuid": "c2f2b792-f4c1-446a-96e4-832e2d8e7409"
+                },
+                {
+                    "description": "PTH pad 1 [GND] of J1",
+                    "pos": {
+                        "x": 131.43,
+                        "y": 94.49
+                    },
+                    "uuid": "f22d1863-a2e0-40df-a566-e5cc378a471c"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_over_copper"
+        },
+        {
+            "description": "Silkscreen clearance (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1250 mm)",
+            "items": [
+                {
+                    "description": "Segment of U1 on F.Silkscreen",
+                    "pos": {
+                        "x": 113.4,
+                        "y": 69.0
+                    },
+                    "uuid": "de4d4cf2-81d1-43c2-872c-df2fe0764b03"
+                },
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 110.0,
+                        "y": 68.7
+                    },
+                    "uuid": "91e49d0a-904c-438c-8466-4dc0090f41f3"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_overlap"
+        },
+        {
+            "description": "Silkscreen clearance (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1250 mm)",
+            "items": [
+                {
+                    "description": "Segment of U1 on F.Silkscreen",
+                    "pos": {
+                        "x": 113.4,
+                        "y": 85.6
+                    },
+                    "uuid": "25ba7a97-8829-47a6-8319-5730615f99f5"
+                },
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 110.0,
+                        "y": 68.7
+                    },
+                    "uuid": "91e49d0a-904c-438c-8466-4dc0090f41f3"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_overlap"
+        },
+        {
+            "description": "Silkscreen clearance (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1250 mm)",
+            "items": [
+                {
+                    "description": "Segment of U1 on F.Silkscreen",
+                    "pos": {
+                        "x": 126.6,
+                        "y": 85.6
+                    },
+                    "uuid": "146ffae7-29f5-4287-88de-a2ba7d80b0c3"
+                },
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 110.0,
+                        "y": 68.7
+                    },
+                    "uuid": "91e49d0a-904c-438c-8466-4dc0090f41f3"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_overlap"
+        },
+        {
+            "description": "Assertion failure (rule 'pcbc canary: KiCad checks 7 of 16 physics requirements here (0 are GAP; Under not drawn: U1); 9, and part proving, ratings and circuit needs, are judged only by Verify physics [physics 4772e9232306]')",
+            "items": [
+                {
+                    "description": "Footprint C_3V3",
+                    "pos": {
+                        "x": 118.1,
+                        "y": 93.325
+                    },
+                    "uuid": "26b9f14a-be21-44af-b26a-4452b5a85460"
+                }
+            ],
+            "severity": "warning",
+            "type": "assertion_failure"
+        }
+    ]
+}

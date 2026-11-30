@@ -25,7 +25,7 @@ import urllib.request
 from pathlib import Path
 
 from .geom import _graphics_bbox, _iter_tagged, _pads_bbox, box_size_mm
-from .symbol import _CHAR_W, _pins_geom, extract_main_symbol, parse_symbol_layout, symbol_units
+from .symbol import _CHAR_W, _pins_geom, extract_main_symbol, parse_symbol_layout, split_names, sub_symbols, symbol_units, unit_pin_names, unit_text
 
 JLCSEARCH = "https://jlcsearch.tscircuit.com/api/search"
 USER_AGENT = "pcbc/0.1 (+https://github.com/RileyMcCarthy/pcbc)"
@@ -140,28 +140,46 @@ def symbol_props(text: str) -> dict[str, str]:
     return dict(_PROP.findall(block))
 
 
-def upgrade_symbol(src: Path, dst: Path, cli: Path | None) -> bool:
-    """kicad-cli sym upgrade → dst. False (and a plain copy) when kicad-cli is missing."""
-    if cli is not None:
-        run = subprocess.run([str(cli), "sym", "upgrade", "--force", "-o", str(dst), str(src)], capture_output=True, text=True)
-        if run.returncode == 0 and dst.exists():
-            return True
-    shutil.copyfile(src, dst)
-    return False
+def _cli_failure(what: str, run: subprocess.CompletedProcess) -> str:
+    tail = (run.stderr or run.stdout or "").strip().splitlines()
+    return f"kicad-cli {what} exited {run.returncode}" + (f": {tail[-1][-200:]}" if tail else "")
 
 
-def upgrade_footprint(src: Path, dst: Path, cli: Path | None) -> bool:
-    """kicad-cli fp upgrade → dst, minus the random uuids it sprinkles (KiCad regrows them)."""
-    if cli is not None:
-        with tempfile.TemporaryDirectory() as td:
-            out = Path(td) / "up.pretty"
-            run = subprocess.run([str(cli), "fp", "upgrade", "--force", "-o", str(out), str(src.parent)], capture_output=True, text=True)
-            made = out / src.name
-            if run.returncode == 0 and made.exists():
-                dst.write_text(_UUID_LINE.sub("", made.read_text()))
-                return True
+def upgrade_symbol(src: Path, dst: Path, cli: Path | None) -> str | None:
+    """kicad-cli sym upgrade → dst. None when upgraded; else why not (and dst is a plain copy of src).
+
+    The upgrade writes into a fresh directory and the result is copied over dst: `kicad-cli sym upgrade -o`
+    refuses an output that exists ("Output path must not conflict with existing path", exit 4, `--force`
+    or not), so a fetch into a part directory that already holds the symbol (restoring a gitignored STEP)
+    put easyeda2kicad's KiCad 5 symbol over the committed one and blamed a missing kicad-cli."""
+    if cli is None:
+        shutil.copyfile(src, dst)
+        return "kicad-cli not found"
+    with tempfile.TemporaryDirectory() as td:
+        out = Path(td) / dst.name
+        run = subprocess.run([str(cli), "sym", "upgrade", "--force", "-o", str(out), str(src)], capture_output=True, text=True)
+        if run.returncode == 0 and out.exists():
+            shutil.copyfile(out, dst)
+            return None
     shutil.copyfile(src, dst)
-    return False
+    return _cli_failure("sym upgrade", run)
+
+
+def upgrade_footprint(src: Path, dst: Path, cli: Path | None) -> str | None:
+    """kicad-cli fp upgrade → dst, minus the random uuids it sprinkles (KiCad regrows them). None when
+    upgraded; else why not (and dst is a plain copy of src)."""
+    if cli is None:
+        shutil.copyfile(src, dst)
+        return "kicad-cli not found"
+    with tempfile.TemporaryDirectory() as td:
+        out = Path(td) / "up.pretty"
+        run = subprocess.run([str(cli), "fp", "upgrade", "--force", "-o", str(out), str(src.parent)], capture_output=True, text=True)
+        made = out / src.name
+        if run.returncode == 0 and made.exists():
+            dst.write_text(_UUID_LINE.sub("", made.read_text()))
+            return None
+    shutil.copyfile(src, dst)
+    return _cli_failure("fp upgrade", run)
 
 
 _PAD_BLOCK_HEAD = re.compile(r'\(pad\s+""\s+thru_hole\b')
@@ -264,8 +282,8 @@ def fetch_lcsc(
         dest.mkdir(parents=True, exist_ok=True)
         sym_name = f"{slug(mpn)}.kicad_sym"
         mod_name = mod_src.name
-        upgraded_sym = upgrade_symbol(sym_src, dest / sym_name, cli)
-        upgraded_mod = upgrade_footprint(mod_src, dest / mod_name, cli)
+        sym_failed = upgrade_symbol(sym_src, dest / sym_name, cli)
+        mod_failed = upgrade_footprint(mod_src, dest / mod_name, cli)
         # One model, STEP first (KiCad renders it; the .wrl is a legacy duplicate and 3D files are big).
         model_name = None
         src3d = step or wrl
@@ -298,11 +316,13 @@ def fetch_lcsc(
                 mod_text=mod_path.read_text(),
                 pins=_pins_geom(extract_main_symbol((dest / sym_name).read_text())[1]),
                 report=report,
+                units=unit_pin_names((dest / sym_name).read_text()),
             )
         )
         wrote = True
-    if not upgraded_sym or not upgraded_mod:
-        report["findings"].append(("warn", "kicad-cli not found: files kept in easyeda2kicad's KiCad 5 format; install KiCad and re-run fetch --force"))
+    for kind, name, why in (("symbol", sym_name, sym_failed), ("footprint", mod_name, mod_failed)):
+        if why:
+            report["findings"].append(("warn", f"{kind} {name} kept in easyeda2kicad's KiCad 5 format: {why}"))
     return {
         "lcsc": lcsc_id,
         "dir": str(dest),
@@ -326,6 +346,7 @@ def part_py_text(
     mod_text: str,
     pins: list[dict],
     report: dict,
+    units: dict[str, tuple[str, ...]] | None = None,
 ) -> str:
     prefix = guess_prefix(category)
     kind = "th" if "(attr through_hole" in mod_text or ("thru_hole" in mod_text and " smd " not in mod_text) else "ic"
@@ -345,26 +366,42 @@ def part_py_text(
             line = "#      "
         line += " " + it
     pin_lines.append(line)
-    cat = f"# {category}. " if category else "# "
-    head = f"{cat}Fetched from LCSC {lcsc} by pcbc fetch; library quality {report['grade']} ({report['score']}/100).\n"
+    # A symbol of more than one unit: the sheet draws each unit as its own symbol, and schematic.core.py names one as
+    # REF:UNIT (docs/schematic-layout.md §3.7).
+    for letter, names in (units or {}).items():
+        pin_lines.append(f"# Unit {letter} (REF:{letter} in schematic.core.py): {' '.join(names)}")
+    cat = f"# {_comment(category)}. " if category else "# "
+    head = f"{cat}Fetched from LCSC {_comment(lcsc)} by pcbc fetch; library quality {report['grade']} ({report['score']}/100).\n"
     kind_line = '    kind="th",\n' if kind == "th" else ""
+    # Every string here came from the fetched files (EasyEDA's MPN, maker, category, file names), and `load()` runs
+    # part.py: each is written as a string literal and each comment as one line, so no fetched text is ever code.
     return (
         "from pcbc import Component\n\n"
         + head
-        + "\n".join(pin_lines)
+        + "\n".join(_comment(ln) for ln in pin_lines)
         + "\n"
         + "part = Component(\n"
-        + f'    name="{mpn}",\n'
-        + f'    prefix="{prefix}",\n'
-        + f'    mpn="{mpn}",\n'
-        + f'    manufacturer="{manufacturer}",\n'
-        + f'    lcsc="{lcsc}",\n'
-        + f'    footprint="{footprint}",\n'
-        + f'    symbol="{symbol}",\n'
+        + f"    name={_lit(mpn)},\n"
+        + f"    prefix={_lit(prefix)},\n"
+        + f"    mpn={_lit(mpn)},\n"
+        + f"    manufacturer={_lit(manufacturer)},\n"
+        + f"    lcsc={_lit(lcsc)},\n"
+        + f"    footprint={_lit(footprint)},\n"
+        + f"    symbol={_lit(symbol)},\n"
         + kind_line
         + body
         + ")\n"
     )
+
+
+def _lit(text: str) -> str:
+    """`text` as a Python string literal (a JSON string is one): a quote or a newline in fetched text stays text."""
+    return json.dumps(str(text), ensure_ascii=False)
+
+
+def _comment(text: str) -> str:
+    """`text` on one line: a control character (a newline) in fetched text would end the comment and start code."""
+    return re.sub(r"[\x00-\x1f\x7f]", " ", str(text))
 
 
 def _pin_sort_key(num: str) -> tuple:
@@ -393,8 +430,16 @@ def score_symbol(text: str) -> dict:
         penalty += pts
 
     units = symbol_units(text)
+    # A symbol of more than one unit draws each unit as its own symbol (docs/schematic-layout.md §3.7): its pins are
+    # judged unit by unit (pins of unit A and unit B may share a spot, each on its own symbol), and the De Morgan body
+    # style is not drawn. `groups` is the pins each drawn symbol carries.
+    groups = [pins]
     if units > 1:
-        add("fail", 40, f"{units} units (A, B, ...): pcbc draws one unit per symbol")
+        _head, subs = sub_symbols(block)
+        pins = [p for u, st, t in subs if st in (0, 1) for p in _pins_geom(t)]
+        groups = [_pins_geom(unit_text(text, u)) for u in sorted({u for u, _s, _t in subs} - {0})]
+        for name, where in split_names(text):
+            add("fail", 30, f"pin name {name!r} is on {len(where)} units with different pads ({', '.join(where)}); board.py binds a pin by its name, so those pads would be one node")
     if not pins:
         add("fail", 100, "no pins")
         return {"findings": findings, "pins": [], "penalty": penalty}
@@ -408,10 +453,12 @@ def score_symbol(text: str) -> dict:
     if off:
         add("fail", 30, f"pin ends off the {GRID} mm grid: {_some(off)}; wires cannot meet them")
 
-    ends: dict[tuple[float, float], list[str]] = {}
-    for p in pins:
-        ends.setdefault((round(p["x"], 2), round(p["y"], 2)), []).append(p["number"])
-    stacked = [v for v in ends.values() if len(v) > 1]
+    stacked = []
+    for group in groups:
+        ends: dict[tuple[float, float], list[str]] = {}
+        for p in group:
+            ends.setdefault((round(p["x"], 2), round(p["y"], 2)), []).append(p["number"])
+        stacked += [v for v in ends.values() if len(v) > 1 and v not in stacked]
     if stacked:
         add("fail", 30, f"pins drawn on top of each other: {_some(['/'.join(v) for v in stacked])}")
 
@@ -419,7 +466,7 @@ def score_symbol(text: str) -> dict:
     if wide:
         add("warn", 15, f"pin numbers {_some(wide)} are wider than their {pins[0]['length']:g} mm pins and print into the body; lengthen the pins or hide numbers")
 
-    close = _too_close(pins)
+    close = list(dict.fromkeys(c for group in groups for c in _too_close(group)))
     if close:
         add("warn", 10, f"pins closer than 2.54 mm on one edge: {_some(close)}; names collide and labels have no room")
 
@@ -438,6 +485,8 @@ def score_symbol(text: str) -> dict:
     if layout.get("core_bbox") is None:
         add("warn", 10, "no body outline: only pins are drawn")
 
+    if units > 1:  # the largest unit is the largest symbol drawn
+        layout = max((parse_symbol_layout(unit_text(text, u)) for u in range(1, units + 1)), key=lambda lay: box_size_mm(lay["bbox"]))
     bw, bh = box_size_mm(layout["bbox"])
     if max(bw, bh) > 120:
         add("info", 0, f"large symbol ({bw:.0f} × {bh:.0f} mm)")

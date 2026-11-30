@@ -18,6 +18,8 @@ and KiCad's SOT-23-6 sits 90 degrees off JLC's for the TPS54202 (C191884). So pe
   `.kicad_sym` beside JLC's footprint, same `LCSC Part`) names the cathode. Exactly one `θ` must land; then
   JLC's rotation is the footprint's KiCad rotation plus `θ`, and JLC's centre is KiCad's plus `t` turned with
   the part.
+- **When.** Since docs/direction.md §4d this runs when `board.py` loads (`registration`, called by `parts.record`), and
+  the result is stored on the part; `pcbc check` fails on it, and fab only composes it with the board (`stored_rows`).
 - **Facts.** No JLC footprint on disk, pads that land at no turn or at two, a JLC symbol that names no cathode:
   the part is not registered, and the fact says which part, which LCSC number and what is missing. For a part
   whose orientation matters (§4c G1: it needs or gets a mark) that fails fab; a part that is its own turned
@@ -201,76 +203,138 @@ def _jlc_cathode(sym: Path, plus: bool) -> str | None:
     return None
 
 
+def _self_words(same, fits) -> str:
+    """Why KiCad's rotation is good enough for a part whose orientation does not matter, as G1 measured it (`same`,
+    `fits`: `orient.need`'s; None when not measured, which keeps the two-terminal words)."""
+    if same is None or fits is None:
+        return "turned 180 degrees the part is itself, and turned 90 no terminal lands on a pad"
+    if not same:
+        return "no quarter turn of its pads lands a pin on another pin's pad"
+    out = f"turned {' and '.join(str(d) for d in same)} degrees the part is itself"
+    if 90 not in fits and 270 not in fits:
+        out += ", and turned 90 no terminal lands on a pad"
+    return out
+
+
+def registration(ref: str, lcsc: str, specs, *, own: str | None, pins: dict, need: str | None, shape: str | None, library: dict, same=None, fits=None) -> dict:
+    """One part's registration against JLC's footprint for its LCSC number, independent of where it is placed (`specs`:
+    its footprint's `PadSpec`s in their library frame; `own`: the LCSC Part that footprint records, or None; `need`,
+    `shape`, `same`, `fits`: orient's G1 for it — `same` the turns that leave it itself, `fits` the turns its pads fit,
+    None when not measured). `{"theta": the quarter turn or None, "t": (dx, dy) in the footprint's frame,
+    "evidence": words, "fact": None or the fact (naming `ref` and `lcsc`), "fails": whether the fact stops the board,
+    "jlc_footprint": the file registered against, or None}`.
+
+    What fails (docs/direction.md §4d): a part whose orientation matters with no JLC footprint, and **any** part whose
+    JLC footprint is on disk and lands on its pads at no quarter turn (a wrong land). A part that is its own turned self
+    (G1) with no JLC footprint keeps KiCad's rotation with the fact; one that lands at 0 and 180 degrees alike (a chip
+    resistor) is registered at the unturned landing, since either is the same part."""
+    from .pads import pad_specs
+
+    out = {"theta": None, "t": (0.0, 0.0), "evidence": "", "fact": None, "fails": False, "jlc_footprint": None}
+    matters = need not in (None, "none")
+    lc = (lcsc or "").strip().upper()
+    if not lc:
+        out["evidence"] = "no LCSC number: not placed by JLC"
+        return out
+    if own == lc:
+        out.update(theta=0, evidence=f"the board footprint is JLC's own for {lc} (its LCSC Part)")
+        return out
+    got = library.get(lc) or {}
+    mods = got.get("mod") or []
+    if not mods:
+        whose = f"the board footprint records LCSC Part {own}, another part" if own else "the board footprint is not JLC's (it records no LCSC Part)"
+        out["fact"] = f"{ref} ({lc}): CPL rotation not registered: no JLC footprint for {lc} on disk (a .kicad_mod whose LCSC Part is {lc}); {whose}"
+        if not matters:
+            out["fact"] += "; KiCad's rotation is written: " + _self_words(same, fits) + " (§4c G1)"
+        out["fails"] = matters
+        return out
+    jmod = mods[0]
+    out["jlc_footprint"] = str(jmod)
+    pairs = None
+    cath = _cathode(pins or {}) if shape in ("bar", "plus") else None
+    if cath is not None:
+        syms = got.get("sym") or []
+        jk = _jlc_cathode(syms[0], cath[0] == "+") if syms else None
+        if jk is None:
+            what = "no JLC symbol for it on disk" if not syms else f"JLC's symbol {syms[0].name} names no {'+' if cath[0] == '+' else 'cathode'} pin"
+            out["fact"] = f"{ref} ({lc}): CPL rotation not registered: {ref}'s {cath[0]} is pad {cath[1]}, and which of the pads of JLC's footprint {jmod.name} is the {'+' if cath[0] == '+' else 'cathode'} is not known: {what}"
+            out["fails"] = matters
+            return out
+        other_b = next(n for n in {str(s.num) for s in specs if s.num} if n != cath[1])
+        other_j = next(n for n in {str(s.num) for s in pad_specs(jmod.read_text()) if s.num} if n != jk)
+        pairs = {cath[1]: jk, other_b: other_j}
+    reg = register(specs, pad_specs(jmod.read_text()), pairs)
+    if reg["theta"] is None and reg["landed"] and not matters:
+        # Its own turned self (G1): every landing is the same part on the same pads, so the unturned one is taken.
+        th = 0 if 0 in reg["landed"] else reg["landed"][0]
+        t = _shift(specs, pad_specs(jmod.read_text()), pairs, th)
+        out["evidence"] = f"JLC's footprint {jmod.name} for {lc} lands pad for pad at {' and '.join(str(a) for a in reg['landed'])} degrees alike (the part is its own turned self, §4c G1); turned {th} degrees and moved ({t[0]:g}, {t[1]:g}) mm"
+        out.update(theta=th, t=t)
+        return out
+    if reg["theta"] is None:
+        out["fact"] = f"{ref} ({lc}): CPL rotation not registered against JLC's footprint {jmod.name}: {reg['why']}"
+        out["fails"] = True if not reg["landed"] else matters
+        return out
+    th, (tx, ty) = reg["theta"], reg["t"]
+    how = f" (its {cath[0]}, pad {cath[1]}, on JLC's pad {pairs[cath[1]]})" if pairs else ""
+    out.update(theta=th, t=(tx, ty))
+    out["evidence"] = f"JLC's footprint {jmod.name} for {lc} lands pad for pad{how} turned {th} degrees and moved ({tx:g}, {ty:g}) mm; at every other quarter turn " + ", ".join(
+        f"{a}: pad {n} {d:.2f} mm off" for a, (n, d) in sorted(reg["worst"].items()) if a != th
+    )
+    return out
+
+
+def _shift(board_specs, jlc_specs, pairs, theta: int) -> tuple[float, float]:
+    """`register`'s least-squares shift for one given turn (a part that lands at two)."""
+    B = _pads(board_specs)
+    rename = pairs or {}
+    back = {v: k for k, v in rename.items()}
+    J = [{**p, "num": back.get(p["num"], p["num"]) if rename else p["num"]} for p in _pads(jlc_specs)]
+    tj = [(p["num"], *_turn(p["x"], p["y"], theta)) for p in J]
+    dx = sum(q["x"] for q in B) / len(B) - sum(x for _n, x, _y in tj) / len(tj)
+    dy = sum(q["y"] for q in B) / len(B) - sum(y for _n, _x, y in tj) / len(tj)
+    return (round(dx, 4), round(dy, 4))
+
+
+def placed_row(ref: str, at, side: str, reg: dict | None, lcsc: str) -> dict:
+    """A CPL row: a part's stored `registration` composed with where the board puts it (`at`: KiCad's (x, y, rot))."""
+    x, y, rot = at
+    lc = (lcsc or "").strip().upper()
+    row = {"ref": ref, "lcsc": lc, "kicad": (x, y, rot), "jlc": None, "theta": None, "t": (0.0, 0.0), "evidence": "", "fact": None, "fails": False}
+    if reg is None:
+        row["fact"] = f"{ref} ({lc or 'no LCSC'}): CPL rotation not registered: its part was not registered when board.py loaded"
+        row["fails"] = bool(lc)
+        row["jlc"] = (x, y, rot)
+        return row
+    if not lc:
+        row.update(evidence=reg["evidence"] or "no LCSC number: not placed by JLC", jlc=(x, y, rot))
+        return row
+    if side != "Top":
+        row["fact"] = f"{ref} ({lc}): CPL rotation not registered: the part is on the back, and JLC's back-side zero is not measured here"
+        row["fails"] = reg.get("matters", True)
+        row["jlc"] = (x, y, rot)
+        return row
+    if reg["fact"]:
+        row.update(fact=reg["fact"].replace("{ref}", ref), fails=reg["fails"], jlc=None if reg["fails"] else (x, y, rot))
+        return row
+    th, (tx, ty) = reg["theta"], reg["t"]
+    wx, wy = _turn(tx, ty, rot)
+    row.update(theta=th, t=(tx, ty), evidence=reg["evidence"], jlc=(round(x + wx, 4), round(y + wy, 4), (rot + th) % 360.0))
+    return row
+
+
 def plan(parts: list[dict], library: dict) -> list[dict]:
     """One row per part (`parts`: `{"ref", "lcsc", "at": (x, y, rot), "side", "specs": board footprint PadSpecs
     in its library frame, "own": the LCSC Part its own footprint records or None, "pins": {name: pads}, "need":
-    orient's G1 need or None, "shape": orient's mark shape or None}`), in ref order:
+    orient's G1 need or None, "shape": orient's mark shape or None}`), in ref order: `registration` then `placed_row`.
 
     `{"ref", "lcsc", "kicad": (x, y, rot), "jlc": (x, y, rot) or None, "theta", "t", "evidence": words, "fact":
     None or the fact, "fails": whether the fact fails fab}`."""
-    from .pads import pad_specs
-
     rows = []
     for p in sorted(parts, key=lambda q: q["ref"]):
-        x, y, rot = p["at"]
-        row = {"ref": p["ref"], "lcsc": p.get("lcsc") or "", "kicad": (x, y, rot), "jlc": None, "theta": None, "t": (0.0, 0.0), "evidence": "", "fact": None, "fails": False}
-        matters = p.get("need") not in (None, "none")
-        lc = (p.get("lcsc") or "").strip().upper()
-        if not lc:
-            row["evidence"] = "no LCSC number: not placed by JLC"
-            row["jlc"] = (x, y, rot)
-            rows.append(row)
-            continue
-        if p.get("side", "Top") != "Top":
-            row["fact"] = f"{p['ref']} ({lc}): CPL rotation not registered: the part is on the back, and JLC's back-side zero is not measured here"
-            row["fails"] = matters
-            row["jlc"] = (x, y, rot)
-            rows.append(row)
-            continue
-        if p.get("own") == lc:
-            row.update(jlc=(x, y, rot % 360.0), theta=0, evidence=f"the board footprint is JLC's own for {lc} (its LCSC Part)")
-            rows.append(row)
-            continue
-        got = library.get(lc) or {}
-        mods = got.get("mod") or []
-        if not mods:
-            whose = f"the board footprint records LCSC Part {p['own']}, another part" if p.get("own") else "the board footprint is not JLC's (it records no LCSC Part)"
-            row["fact"] = f"{p['ref']} ({lc}): CPL rotation not registered: no JLC footprint for {lc} on disk (a .kicad_mod whose LCSC Part is {lc}); {whose}"
-            if not matters:
-                row["fact"] += "; KiCad's rotation is written: turned 180 degrees the part is itself, and turned 90 no terminal lands on a pad (§4c G1)"
-            row["fails"] = matters
-            row["jlc"] = None if matters else (x, y, rot)
-            rows.append(row)
-            continue
-        jmod = mods[0]
-        pairs = None
-        cath = _cathode(p.get("pins") or {}) if p.get("shape") in ("bar", "plus") else None
-        if cath is not None:
-            syms = got.get("sym") or []
-            jk = _jlc_cathode(syms[0], cath[0] == "+") if syms else None
-            if jk is None:
-                what = "no JLC symbol for it on disk" if not syms else f"JLC's symbol {syms[0].name} names no {'+' if cath[0] == '+' else 'cathode'} pin"
-                row["fact"] = f"{p['ref']} ({lc}): CPL rotation not registered: {p['ref']}'s {cath[0]} is pad {cath[1]}, and which of the pads of JLC's footprint {jmod.name} is the {'+' if cath[0] == '+' else 'cathode'} is not known: {what}"
-                row["fails"] = matters
-                rows.append(row)
-                continue
-            other_b = next(n for n in {str(s.num) for s in p["specs"] if s.num} if n != cath[1])
-            other_j = next(n for n in {str(s.num) for s in pad_specs(jmod.read_text()) if s.num} if n != jk)
-            pairs = {cath[1]: jk, other_b: other_j}
-        reg = register(p["specs"], pad_specs(jmod.read_text()), pairs)
-        if reg["theta"] is None:
-            row["fact"] = f"{p['ref']} ({lc}): CPL rotation not registered against JLC's footprint {jmod.name}: {reg['why']}"
-            row["fails"] = matters
-            rows.append(row)
-            continue
-        th, (tx, ty) = reg["theta"], reg["t"]
-        wx, wy = _turn(tx, ty, rot)
-        row.update(theta=th, t=(tx, ty), jlc=(round(x + wx, 4), round(y + wy, 4), (rot + th) % 360.0))
-        how = f" (its {cath[0]}, pad {cath[1]}, on JLC's pad {pairs[cath[1]]})" if pairs else ""
-        row["evidence"] = f"JLC's footprint {jmod.name} for {lc} lands pad for pad{how} turned {th} degrees and moved ({tx:g}, {ty:g}) mm; at every other quarter turn " + ", ".join(
-            f"{a}: pad {n} {d:.2f} mm off" for a, (n, d) in sorted(reg["worst"].items()) if a != th
-        )
-        rows.append(row)
+        reg = registration(p["ref"], p.get("lcsc") or "", p["specs"], own=p.get("own"), pins=p.get("pins") or {}, need=p.get("need"), shape=p.get("shape"), library=library)
+        reg["matters"] = p.get("need") not in (None, "none")
+        rows.append(placed_row(p["ref"], p["at"], p.get("side", "Top"), reg, p.get("lcsc") or ""))
     return rows
 
 
@@ -320,26 +384,15 @@ def note_lines(rows: list[dict]) -> list[str]:
     return out
 
 
-def board_rows(text: str, design=None, roots=()) -> list[dict]:
-    """`plan` over a board text (the fab board): every footprint but the fiducials and those excluded from position
-    files, with its LCSC from its `LCSC` property, its pads, and — with `design` — its pins and §4c need."""
-    from .orient import need, part_of, pins_of
-    from .pads import pad_specs
+def stored_rows(text: str, design) -> list[dict]:
+    """The CPL rows of a board text (the fab board), in ref order: every footprint but the fiducials and those excluded
+    from position files, each part's registration **as it was stored when board.py loaded** (`parts.record`) composed
+    with where the board puts it. Nothing about JLC's footprint is decided here (docs/direction.md §4d)."""
+    from .fab import footprint_props, footprint_side
     from .sexp import board_footprint_spans, footprint_at, footprint_reference
 
     insts = {i.ref: i for i in design.instances} if design is not None else {}
-    parts = []
-    lib_roots = list(roots)
-    if design is not None:
-        from .footprints import footprint_path
-
-        for inst in design.instances:
-            try:
-                fp = footprint_path(inst.part)
-            except FileNotFoundError:
-                continue
-            lib_roots.append(fp.parent if inst.part.origin else fp)
-    library = jlc_library(lib_roots)
+    rows = []
     for start, end in board_footprint_spans(text):
         block = text[start:end]
         ref = footprint_reference(block)
@@ -348,41 +401,18 @@ def board_rows(text: str, design=None, roots=()) -> list[dict]:
         at = footprint_at(block)
         if not at:
             continue
-        from .fab import footprint_props, footprint_side
-
-        props = footprint_props(block)
-        specs = [_lib_frame(sp, at[2]) for sp in pad_specs(block)]
         inst = insts.get(ref)
-        n = None
-        if inst is not None:
-            op = part_of(ref, (0.0, 0.0, 0.0), specs, body=None, pins=pins_of(inst), kind=inst.part.kind, prefix=inst.part.prefix)
-            n = need(op)
-        own = lcsc_of(block)
-        if inst is not None and own is None:
-            try:
-                from .footprints import footprint_path
-
-                own = lcsc_of(footprint_path(inst.part).read_text())
-            except (FileNotFoundError, OSError):
-                own = None
-        parts.append(
-            {
-                "ref": ref,
-                "lcsc": props.get("LCSC", ""),
-                "at": at,
-                "side": footprint_side(block),
-                "specs": specs,
-                "own": own,
-                "pins": pins_of(inst) if inst is not None else {},
-                "need": n["need"] if n else None,
-                "shape": n["shape"] if n else None,
-            }
-        )
-    return plan(parts, library)
-
-
-def _lib_frame(sp, rot: float):
-    """A board file's pad (its angle library plus footprint) in its library frame."""
-    from dataclasses import replace
-
-    return replace(sp, angle=(sp.angle - rot) % 360.0)
+        rec = getattr(inst.part, "record", None) if inst is not None else None
+        reg = rec.registration if rec is not None else None
+        lcsc = footprint_props(block).get("LCSC", "")
+        m = re.match(r'\(footprint\s+"([^"]*)"', block.lstrip())
+        name = (m.group(1) if m else "").rsplit(":", 1)[-1]
+        if rec is not None and rec.footprint and name != Path(rec.footprint).stem:
+            # The stored turn is the footprint's that was registered: on another footprint it says nothing (refute2-parts).
+            row = placed_row(ref, at, footprint_side(block), None, lcsc)
+            row["fact"] = f"{ref} ({(lcsc or 'no LCSC').strip().upper()}): CPL rotation not registered: the board's footprint is {name or 'unnamed'}, and the one registered when board.py loaded is {Path(rec.footprint).stem}"
+            row["fails"] = True
+            rows.append(row)
+            continue
+        rows.append(placed_row(ref, at, footprint_side(block), reg, lcsc))
+    return sorted(rows, key=lambda r: r["ref"])

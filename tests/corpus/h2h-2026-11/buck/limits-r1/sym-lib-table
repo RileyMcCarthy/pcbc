@@ -1,0 +1,4 @@
+(sym_lib_table
+  (version 7)
+  (lib (name "buck")(type "KiCad")(uri "${KIPRJMOD}/buck.kicad_sym")(options "")(descr "buck board symbols (from SPEC components/)"))
+)

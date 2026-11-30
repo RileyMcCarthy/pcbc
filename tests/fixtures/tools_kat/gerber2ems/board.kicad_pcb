@@ -1,0 +1,171 @@
+(kicad_pcb
+	(version 20260206)
+	(generator "pcbc-tools-kat")
+	(generator_version "10.0")
+	(general
+		(thickness 0.27)
+		(legacy_teardrops no)
+	)
+	(paper "A4")
+	(layers
+		(0 "F.Cu" signal)
+		(2 "B.Cu" signal)
+		(9 "F.Adhes" user "F.Adhesive")
+		(11 "B.Adhes" user "B.Adhesive")
+		(13 "F.Paste" user)
+		(15 "B.Paste" user)
+		(5 "F.SilkS" user "F.Silkscreen")
+		(7 "B.SilkS" user "B.Silkscreen")
+		(1 "F.Mask" user)
+		(3 "B.Mask" user)
+		(17 "Dwgs.User" user "User.Drawings")
+		(19 "Cmts.User" user "User.Comments")
+		(25 "Edge.Cuts" user)
+		(27 "Margin" user)
+		(31 "F.CrtYd" user "F.Courtyard")
+		(29 "B.CrtYd" user "B.Courtyard")
+		(35 "F.Fab" user)
+		(33 "B.Fab" user)
+	)
+	(setup
+		(stackup
+			(layer "F.SilkS"
+				(type "Top Silk Screen")
+			)
+			(layer "F.Paste"
+				(type "Top Solder Paste")
+			)
+			(layer "F.Mask"
+				(type "Top Solder Mask")
+				(thickness 0)
+			)
+			(layer "F.Cu"
+				(type "copper")
+				(thickness 0.035)
+			)
+			(layer "dielectric 1"
+				(type "core")
+				(thickness 0.2)
+				(material "FR4")
+				(epsilon_r 4.5)
+				(loss_tangent 0)
+			)
+			(layer "B.Cu"
+				(type "copper")
+				(thickness 0.035)
+			)
+			(layer "B.Mask"
+				(type "Bottom Solder Mask")
+				(thickness 0)
+			)
+			(layer "B.Paste"
+				(type "Bottom Solder Paste")
+			)
+			(layer "B.SilkS"
+				(type "Bottom Silk Screen")
+			)
+			(copper_finish "None")
+			(dielectric_constraints no)
+		)
+		(pad_to_mask_clearance 0)
+		(allow_soldermask_bridges_in_footprints no)
+		(aux_axis_origin 100 106)
+	)
+	(footprint "kat:Simulation_Port"
+		(layer "F.Cu")
+		(uuid "b7b0a46e-c219-5db1-976f-be0d4e7e31be")
+		(at 102 103 -90)
+		(property "Reference" "SP1"
+			(at 0 -1 -90)
+			(layer "F.Fab")
+			(uuid "b79f9822-3a6c-5eef-87f7-924692ffb16d")
+			(effects
+				(font
+					(size 0.5 0.5)
+					(thickness 0.08)
+				)
+			)
+		)
+		(property "Value" "Simulation_Port"
+			(at 0 1 -90)
+			(layer "F.Fab")
+			(uuid "f23a9597-f1c0-5b64-8466-21ea226346f2")
+			(effects
+				(font
+					(size 0.5 0.5)
+					(thickness 0.08)
+				)
+			)
+		)
+		(attr smd)
+	)
+	(footprint "kat:Simulation_Port"
+		(layer "F.Cu")
+		(uuid "b37298c7-7b2d-5fd9-a14d-73fbd77b6b18")
+		(at 122 103 90)
+		(property "Reference" "SP2"
+			(at 0 -1 90)
+			(layer "F.Fab")
+			(uuid "4cec20c3-4cc4-5433-adce-ec340fd2c13d")
+			(effects
+				(font
+					(size 0.5 0.5)
+					(thickness 0.08)
+				)
+			)
+		)
+		(property "Value" "Simulation_Port"
+			(at 0 1 90)
+			(layer "F.Fab")
+			(uuid "db270b87-0946-50fa-af78-fb9e93993de9")
+			(effects
+				(font
+					(size 0.5 0.5)
+					(thickness 0.08)
+				)
+			)
+		)
+		(attr smd)
+	)
+	(segment
+		(start 102 103)
+		(end 122 103)
+		(width 0.35)
+		(layer "F.Cu")
+		(net "SIG")
+		(uuid "4a734008-9818-58db-862f-7f2aea25cce9")
+	)
+	(zone
+		(net "GND")
+		(layer "B.Cu")
+		(uuid "174f66d8-4b6e-5e39-8b4f-40e9a09d9f80")
+		(hatch edge 0.5)
+		(connect_pads yes
+			(clearance 0)
+		)
+		(min_thickness 0.25)
+		(filled_areas_thickness no)
+		(fill yes
+			(thermal_gap 0.5)
+			(thermal_bridge_width 0.5)
+		)
+		(polygon
+			(pts (xy 100 100) (xy 124 100) (xy 124 106) (xy 100 106))
+		)
+		(filled_polygon
+			(layer "B.Cu")
+			(pts (xy 100 100) (xy 124 100) (xy 124 106) (xy 100 106))
+		)
+	)
+	(gr_rect
+		(start 100 100)
+		(end 124 106)
+		(stroke
+			(width 0.05)
+			(type default)
+		)
+		(fill no)
+		(layer "Edge.Cuts")
+		(uuid "bf3fd475-e505-5109-97f2-bf747b645d0b")
+	)
+)

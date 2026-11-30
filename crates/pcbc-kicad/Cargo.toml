@@ -1,0 +1,18 @@
+[package]
+name = "pcbc-kicad"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pcbc-model.workspace = true
+# The project file's numbers are read from their written text (`arbitrary_precision`), so a length is refused, never
+# rounded, in every build; starlark turns the feature on for the workspace anyway.
+serde_json = { workspace = true, features = ["arbitrary_precision"] }
+
+[features]
+# `circuit::testkit`: a `Circuit` stated as parts and nets, for the tests of the crates that read one (§32.6.3).
+testkit = []
+
+[lints]
+workspace = true

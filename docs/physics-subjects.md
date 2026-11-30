@@ -1,5 +1,11 @@
 # Physics subjects: one home for every physical requirement
 
+> **Rust + Starlark (2026-10-26).** This document describes the Python tree's `board.py`. Boards for the Rust binary are
+> `board.star`; `pcbc lang --json` is the language as built, and `docs/rust-architecture.md` §9 lists every keyword
+> that moved (`match_mm` → `skew_ps=`, `NetReq kind=` → `Net(kind=)`, `Pair kind=` → `standard=`, `Bus kind=` →
+> `standard=`/`clock_hz=`, `Loop(mm2=)` → `max_nh=`, `Thermal(across_planes=, fill=)` → layout decisions). Where this
+> document and `pcbc lang` disagree on a keyword, `pcbc lang` is the language.
+
 Design, 2026-10-01. Nothing here is built.
 
 Owner, 2026-10-01: *"current is path and voltage is net for example. figure out the other properties what
@@ -1119,7 +1125,7 @@ keyword) was fixed on `Board()` only; round 3 found it on every other statement 
 - **A generated plane pour's `min_thickness`** is the stackup's `pour_min_mm`: 0.1 mm on 1 oz (JLC 0.10/0.09), the 2 oz
   track minimum on 2 oz (0.16 two-layer, 0.15 four-layer); `group_pitch` keeps the same gap between antipads.
 - **Errors**: a junction names both pieces of copper and where; a station of the same Path is not "off-path copper";
-  R-X4 is not reported for an unrouted net (its copper is withheld); a link the pad-neck limit stops states the limit
+  R-X4 is not reported for an unrouted net (its open links are the error; until 2026-10-16 its copper was withheld); a link the pad-neck limit stops states the limit
   and the room each exit has; three refusals lost their proposed edit (`tenting=`, a `pcbc:` group name, a schematic
   attach).
 - **Placement**: a `Place(to=)` part keeps out of the corridors of every target pad the to= does not name; when no spot

@@ -167,11 +167,11 @@ def test_the_fab_limits_are_todays_and_jlcs_own_are_for_the_report():
 
 def test_the_bias_and_the_published_rows():
     """C.2: the fab bias per stackup, fitted to JLC's rows as JITX records them."""
-    assert (L4.z_bias_se, L4.z_bias_diff) == (0.9147, 0.8532), "7628: 50 / 54.660; geometric mean of 90/104.635 and 100/118.170"
-    assert (L1080.z_bias_se, L1080.z_bias_diff) == (0.8968, 0.8308), "1080: 50 / 55.754; geometric mean of 90/111.331 and 100/117.114"
+    assert (L4.z_bias_se, L4.z_bias_diff) == (0.9147, 0.8836), "7628: 50 / 54.660; geometric mean of 90/101.347 and 100/113.735 (refit 2026-10-26 on the thickness-corrected pair)"
+    assert (L1080.z_bias_se, L1080.z_bias_diff) == (0.8968, 0.8842), "1080: 50 / 55.754; geometric mean of 90/104.341 and 100/110.336"
     for name in ("jlcpcb_4l_1oz_3313", "jlcpcb_4l_1oz_2116"):
         s = STACKUPS[name]
-        assert (s.z_bias_se, s.z_bias_diff, s.rows) == (0.9058, 0.842, ()), f"{name}: interpolated between the 7628 and 1080 fits"
+        assert (s.z_bias_se, s.z_bias_diff, s.rows) == (0.9058, 0.8839, ()), f"{name}: interpolated between the 7628 and 1080 fits"
         assert s.z_bias_source == "interpolated between 7628 and 1080 fits; capture JLC rows to replace"
     assert (L2.z_bias_se, L2.z_bias_diff, L2.rows, L2.z_bias_source) == (1.0, 1.0, (), "uncalibrated: formula only")
     assert L4.z_bias_source == "fitted to JLC04161H-7628 rows (JITX), 2026-09-19"
@@ -221,52 +221,54 @@ def test_vector_5_the_bias_reproduces_jlcs_50_ohm_row():
 
 
 def test_vector_6_coupled_hj_at_jlcs_90_ohm_row():
+    """2026-10-26: Jansen's even/odd thickness widths (docs/impedance.md). Before them: 104.635, Ze 73.93, Zo 52.318;
+    openEMS with the copper reads 98.276, Ze 76.255, Zo 49.138."""
     ze, zo, _, _ = coupled_microstrip(0.2332, 0.15, 0.2104, 0.035, 4.4)
-    assert abs(2 * zo - 104.635) <= 0.05, f"C.10 #6: H&J coupled at JLC's 7628 90 ohm row is Zdiff 104.635 (x 0.8532 = 89.3 vs JLC 90); got {2 * zo}"
-    assert abs(ze - 73.93) <= 0.05, f"C.10 #6: Ze 73.93 (H&J even mode); got {ze}"
-    assert abs(zo - 52.318) <= 0.05, f"C.10 #6: Zo 52.318 (H&J odd mode); got {zo}"
+    assert abs(2 * zo - 101.347) <= 0.05, f"C.10 #6: KJ coupled at JLC's 7628 90 ohm row is Zdiff 101.347 (x 0.8836 = 89.55 vs JLC 90); got {2 * zo}"
+    assert abs(ze - 74.472) <= 0.05, f"C.10 #6: Ze 74.472 (even mode at u_e); got {ze}"
+    assert abs(zo - 50.673) <= 0.05, f"C.10 #6: Zo 50.673 (odd mode at u_o); got {zo}"
 
 
 def test_vector_7_coupled_hj_at_jlcs_100_ohm_row():
     _, zo, _, _ = coupled_microstrip(0.1722, 0.15, 0.2104, 0.035, 4.4)
-    assert abs(2 * zo - 118.17) <= 0.05, f"C.10 #7: H&J coupled at JLC's 7628 100 ohm row is 118.17 (x 0.8532 = 100.8 vs JLC 100); got {2 * zo}"
+    assert abs(2 * zo - 113.735) <= 0.05, f"C.10 #7: KJ coupled at JLC's 7628 100 ohm row is 113.735 (x 0.8836 = 100.5 vs JLC 100; was 118.17); got {2 * zo}"
 
 
 def test_vector_8_coupled_hj_at_the_1080_rows():
     z90 = 2 * coupled_microstrip(0.09, 0.09, 0.0764, 0.035, 3.91)[1]
     z100 = 2 * coupled_microstrip(0.09, 0.137, 0.0764, 0.035, 3.91)[1]
-    assert abs(z90 - 111.331) <= 0.05, f"C.10 #8: 1080 90 ohm row (0.09/0.09) is 111.331 (x 0.8308 = 92.5, the worst residual +2.8 %); got {z90}"
-    assert abs(z100 - 117.114) <= 0.05, f"C.10 #8: 1080 100 ohm row (0.09/0.137) is 117.114 (x 0.8308 = 97.3, -2.7 %); got {z100}"
+    assert abs(z90 - 104.341) <= 0.05, f"C.10 #8: 1080 90 ohm row (0.09/0.09) is 104.341 (x 0.8842 = 92.26, the worst residual +2.5 %; was 111.331); got {z90}"
+    assert abs(z100 - 110.336) <= 0.05, f"C.10 #8: 1080 100 ohm row (0.09/0.137) is 110.336 (x 0.8842 = 97.56, -2.4 %; was 117.114); got {z100}"
 
 
 def test_vector_9_pair_synthesis_with_the_bias_on_7628():
     w90, g90 = diff_pair_geometry(90, L4)
     w100, g100 = diff_pair_geometry(100, L4)
-    assert abs(w90 - 0.2288) <= 0.0005 and g90 == 0.15, f"C.10 #9: 90 ohm on 7628 at gap 0.15 is 0.2288 mm (JLC row 0.2332, -1.9 %); got {(w90, g90)}"
-    assert abs(w100 - 0.1759) <= 0.0005 and g100 == 0.15, f"C.10 #9: 100 ohm on 7628 is 0.1759 mm (JLC row 0.1722, +2.1 %); got {(w100, g100)}"
-    assert diff_pair_z(0.2288, 0.15, L4) == 90.0, "C.2: z_bias_diff x 2 Zo at the synthesised geometry reads the target"
-    assert diff_pair_z(0.2332, 0.15, L4) == 89.27, "C.2 residual: JLC's own 90 ohm row reads 89.3 (-0.8 %)"
-    assert diff_pair_z(0.1722, 0.15, L4) == 100.82, "C.2 residual: JLC's own 100 ohm row reads 100.8 (+0.8 %)"
+    assert abs(w90 - 0.2303) <= 0.0005 and g90 == 0.15, f"C.10 #9: 90 ohm on 7628 at gap 0.15 is 0.2303 mm (JLC row 0.2332, -1.2 %; 0.2288 before the thickness fix); got {(w90, g90)}"
+    assert abs(w100 - 0.1746) <= 0.0005 and g100 == 0.15, f"C.10 #9: 100 ohm on 7628 is 0.1746 mm (JLC row 0.1722, +1.4 %; was 0.1759); got {(w100, g100)}"
+    assert diff_pair_z(0.2303, 0.15, L4) == 90.0, "C.2: z_bias_diff x 2 Zo at the synthesised geometry reads the target"
+    assert diff_pair_z(0.2332, 0.15, L4) == 89.55, "C.2 residual: JLC's own 90 ohm row reads 89.55 (-0.5 %; was 89.27)"
+    assert diff_pair_z(0.1722, 0.15, L4) == 100.5, "C.2 residual: JLC's own 100 ohm row reads 100.5 (+0.5 %; was 100.82)"
     # The other calibrated stackup and the interpolated one.
     assert abs(width_for_z0(50, L1080) - 0.1176) <= 0.0005, "C.2: 1080 50 ohm lands on JLC's row 0.1176"
-    assert abs(diff_pair_width_mm(90, L1080, gap=0.09) - 0.0958) <= 0.0005, "C.2: 1080 90 ohm at gap 0.09 is 0.0958 (row 0.09, +6 %)"
+    assert abs(diff_pair_width_mm(90, L1080, gap=0.09) - 0.0957) <= 0.0005, "C.2: 1080 90 ohm at gap 0.09 is 0.0957 (row 0.09, +6 %)"
     # C.2 says 0.0846 for 1080's 100 ohm pair at gap 0.137 (row 0.09, -6 %); that is under the
     # 4L track_min, and the solver's floor is track_min (section C), so it saturates at 0.0889.
     assert diff_pair_width_mm(100, L1080, gap=0.137) == 0.0889, "C.2 / C: the 0.0846 solve is under the fab floor 0.0889, where the bisection starts"
     assert diff_pair_geometry(100, L1080, gap=0.137) == (0.0889, 0.137), "a member under the fab's track_min is written at it"
-    assert diff_pair_geometry(90, get_stackup("jlcpcb_4l_1oz_3313")) == (0.1351, 0.15), "B.3: 3313 would keep the pair near today's width"
+    assert diff_pair_geometry(90, get_stackup("jlcpcb_4l_1oz_3313")) == (0.1358, 0.15), "B.3: 3313 would keep the pair near today's width"
 
 
 def test_vector_10_the_pair_fit_clamp_on_two_layers():
     assert diff_pair_geometry(90, L2) == (0.127, 0.127), "C.10 #10: a 90 ohm member on 1.53 mm FR-4 is over PAIR_FIT_MM, so the pair is written at the fab floor (track_min, clearance_min)"
     assert PAIR_FIT_MM == 0.25, "A.1: a member wider than 0.25 cannot leave a USB-C's 0.3 mm pads at 0.5 mm pitch"
     w = diff_pair_width_mm(90, L2)
-    assert abs(w - 0.7746) <= 0.0005, f"C.10 #10: the solved member before the clamp is 0.7746 mm (H&J coupled, gap 0.127); got {w}"
+    assert abs(w - 0.6937) <= 0.0005, f"C.10 #10: the solved member before the clamp is 0.6937 mm (KJ coupled with Jansen's widths, gap 0.127; 0.7746 before); got {w}"
     z = 2 * coupled_microstrip(0.127, 0.127, 1.53, 0.035, 4.6)[1]
-    assert abs(z - 140.053) <= 0.05, f"C.10 #10: the clamped pair at 0.127/0.127 on 1.53 mm reads 140.05 ohm (feeding ur into the Q-terms gives 133.08); got {z}"
-    assert diff_pair_z(0.127, 0.127, L2) == 140.05, "C.3: the 2L note's 140.1 ohm"
+    assert abs(z - 119.250) <= 0.05, f"C.10 #10: the clamped pair at 0.127/0.127 on 1.53 mm reads 119.25 ohm (openEMS 125.17, out of the formula's range; was 140.05); got {z}"
+    assert diff_pair_z(0.127, 0.127, L2) == 119.25, "C.3: the 2L note's 119.2 ohm"
     sanity = 2 * coupled_microstrip(0.9, 0.127, 1.53, 0.035, 4.6)[1]
-    assert abs(sanity - 83.376) <= 0.05, f"C.10 #10 sanity row: 0.9 mm at 5 mil gap on 1.52 mm FR-4 is 83.38 (a Polar-solver forum figure gives 0.93 mm for 90 ohm); got {sanity}"
+    assert abs(sanity - 81.209) <= 0.05, f"C.10 #10 sanity row: 0.9 mm at 5 mil gap on 1.52 mm FR-4 is 81.21 (was 83.38; a Polar-solver forum figure gives 0.93 mm for 90 ohm); got {sanity}"
 
 
 def test_vector_11_wadell_stripline_with_thickness():
@@ -303,12 +305,12 @@ def test_vector_14_ghione_naldi_cpwg():
     z_wide, _ = cpwg(1.5, 0.3, 1.53, 4.6)
     assert abs(z_wide - 50.47) <= 0.02, f"C.10 #14: cpwg(1.5, 0.3, 1.53, 4.6) is 50.47; got {z_wide}"
     w = width_for_z0(50, L2, pour_gap=0.2)
-    assert abs(w - 1.1992) <= 0.0005, f"C.10 #14: 50 ohm on 2L with the pour at s = 0.2 is 1.1992 mm; got {w}"
+    assert abs(w - 0.9881) <= 0.0005, f"C.10 #14: 50 ohm on 2L with the pour at s = 0.2 is 0.9881 mm with the 35 um copper (Gupta's widening; 1.1992 at t = 0); got {w}"
     assert abs(elliptic_k(0.0) - math.pi / 2) < 1e-12, "K(0) = pi/2 (AGM)"
     assert abs(elliptic_k(0.5) - 1.6857503548125960) < 1e-9, "K(0.5) = 1.68575 (Abramowitz and Stegun 17.3)"
     # C.5 validity: past s/h = 1 the wide-gap limit overestimates a plain microstrip, so pcbc takes the smaller.
     assert microstrip_z0(1.0, L2, pour_gap=5.0) == microstrip_z0(1.0, L2) == 83.03, "C.5: min(cpwg, microstrip) beyond s/h = 1: cpwg reads 88.10 at s = 5, the microstrip 83.033"
-    assert microstrip_z0(1.0, L2, pour_gap=2.0) == 82.64, "C.5: at s/h = 1.31 the CPWG form (82.64) is still under the microstrip and is what min() keeps"
+    assert microstrip_z0(1.0, L2, pour_gap=2.0) == 81.77, "C.5: at s/h = 1.31 the CPWG form (81.77 with the copper) is still under the microstrip and is what min() keeps"
 
 
 def test_vector_15_ipc2152_universal_chart_fit_against_the_smps_fit():
@@ -437,12 +439,14 @@ def test_the_solver_is_bisection_from_the_fab_floor_and_deterministic():
     assert isinstance(L4, Stackup) and L4.layers == 4
 
 
-def test_thickness_enters_the_coupled_line_only_through_z0_and_eeff():
-    """C.3: u = w/h is the bare ratio. Feeding ur into the Q-terms reads 104.15 at vector 6 and 133.1 at the 2L clamp."""
+def test_thickness_enters_the_coupled_line_through_each_modes_own_width():
+    """C.3 (2026-10-26): Jansen's even/odd widths, not C.1's thickness-corrected z0/eeff at the bare u. The old form
+    (104.635 at vector 6, 140.05 at the 2L clamp) is no longer what the formula gives; nor is the ur-into-the-Q-terms
+    trap (103.67, 133.08). docs/impedance.md has the openEMS comparison."""
     z6 = 2 * coupled_microstrip(0.2332, 0.15, 0.2104, 0.035, 4.4)[1]
-    assert abs(z6 - 103.67) > 0.5 and abs(z6 - 104.635) <= 0.05, "C.3: the ur trap (103.67) is not what the bare-u form gives (104.635)"
+    assert abs(z6 - 104.635) > 2 and abs(z6 - 103.67) > 2 and abs(z6 - 101.347) <= 0.05, z6
     zc = 2 * coupled_microstrip(0.127, 0.127, 1.53, 0.035, 4.6)[1]
-    assert abs(zc - 133.08) > 5 and abs(zc - 140.053) <= 0.05, "C.3: the ur trap (133.08) is not what the bare-u form gives (140.05)"
+    assert abs(zc - 140.053) > 5 and abs(zc - 133.08) > 5 and abs(zc - 119.250) <= 0.05, zc
 
 
 def test_the_ipc2152_fit_says_when_it_is_off_its_chart():
@@ -527,7 +531,7 @@ def test_a_via_groups_landing_copper_has_one_home(tmp_path, monkeypatch):
     job = compile_design(load_board(board))
     stack = job.constraints.stackup
     assert stack.landing_oz(("F.Cu", "In1.Cu")) == 0.4343 and stack.landing_oz(()) == 2.0
-    (lk,) = [x for x in job.constraints.by_net("3V3").paths[0].links if not x.join]
+    (lk,) = [x for x in job.constraints.by_net("3V3").paths[0].links if not x.lead]
     g = lk.group
     assert g is not None and g.count == S.via_group(2.0, g.drill_mm, stack.via_plating_mm, 10.0, g.pitch_mm, g.landing_mm, board_mm=stack.board_mm, copper_oz=0.4343)[0], g
 

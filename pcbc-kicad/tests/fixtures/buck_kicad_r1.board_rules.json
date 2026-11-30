@@ -1,0 +1,476 @@
+{
+ "constraints": {
+  "copper_edge_clearance": {
+   "value_nm": "300000"
+  },
+  "hole_clearance": {
+   "value_nm": "250000"
+  },
+  "hole_to_hole_min": {
+   "value_nm": "500000"
+  },
+  "min_clearance": {
+   "value_nm": "127000"
+  },
+  "min_connection_width": {
+   "value_nm": "100000"
+  },
+  "min_groove_width": {},
+  "min_microvia_drill": {
+   "value_nm": "100000"
+  },
+  "min_microvia_size": {
+   "value_nm": "200000"
+  },
+  "min_resolved_spokes": 2,
+  "min_silk_text_height": {
+   "value_nm": "1000000"
+  },
+  "min_silk_text_thickness": {
+   "value_nm": "150000"
+  },
+  "min_through_drill": {
+   "value_nm": "300000"
+  },
+  "min_track_width": {
+   "value_nm": "127000"
+  },
+  "min_via_annular_width": {
+   "value_nm": "100000"
+  },
+  "min_via_size": {
+   "value_nm": "500000"
+  },
+  "silk_clearance": {
+   "value_nm": "150000"
+  }
+ },
+ "predefined_sizes": {
+  "tracks": [
+   {
+    "width": {
+     "value_nm": "150000"
+    }
+   },
+   {
+    "width": {
+     "value_nm": "200000"
+    }
+   },
+   {
+    "width": {
+     "value_nm": "250000"
+    }
+   },
+   {
+    "width": {
+     "value_nm": "500000"
+    }
+   },
+   {
+    "width": {
+     "value_nm": "800000"
+    }
+   },
+   {
+    "width": {
+     "value_nm": "1000000"
+    }
+   },
+   {
+    "width": {
+     "value_nm": "1200000"
+    }
+   }
+  ],
+  "vias": [
+   {
+    "diameter": {
+     "value_nm": "600000"
+    },
+    "drill": {
+     "value_nm": "300000"
+    }
+   }
+  ]
+ },
+ "severities": [
+  {
+   "rule_type": "DRCET_UNCONNECTED_ITEMS",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_SHORTING_ITEMS",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_ALLOWED_ITEMS",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_TEXT_ON_EDGECUTS",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_CLEARANCE",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_CREEPAGE",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_TRACKS_CROSSING",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_EDGE_CLEARANCE",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_ZONES_INTERSECT",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_ISOLATED_COPPER",
+   "severity": "RS_WARNING"
+  },
+  {
+   "rule_type": "DRCET_STARVED_THERMAL",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_DANGLING_VIA",
+   "severity": "RS_WARNING"
+  },
+  {
+   "rule_type": "DRCET_DANGLING_TRACK",
+   "severity": "RS_WARNING"
+  },
+  {
+   "rule_type": "DRCET_DRILLED_HOLES_TOO_CLOSE",
+   "severity": "RS_WARNING"
+  },
+  {
+   "rule_type": "DRCET_DRILLED_HOLES_COLOCATED",
+   "severity": "RS_WARNING"
+  },
+  {
+   "rule_type": "DRCET_HOLE_CLEARANCE",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_TRACK_WIDTH",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_TRACK_ANGLE",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_TRACK_SEGMENT_LENGTH",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_ANNULAR_WIDTH",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_CONNECTION_WIDTH",
+   "severity": "RS_WARNING"
+  },
+  {
+   "rule_type": "DRCET_DRILL_OUT_OF_RANGE",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_VIA_DIAMETER",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_PADSTACK",
+   "severity": "RS_WARNING"
+  },
+  {
+   "rule_type": "DRCET_PADSTACK_INVALID",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_MICROVIA_DRILL_OUT_OF_RANGE",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_MALFORMED_MICROVIA_STACK_SPAN",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_MICROVIA_STACK_NOT_FILLED",
+   "severity": "RS_WARNING"
+  },
+  {
+   "rule_type": "DRCET_MICROVIA_STACK_DEPTH",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_HOLE_ASPECT_RATIO",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_MICROVIA_CROSSES_CORE",
+   "severity": "RS_WARNING"
+  },
+  {
+   "rule_type": "DRCET_OVERLAPPING_FOOTPRINTS",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_MISSING_COURTYARD",
+   "severity": "RS_IGNORE"
+  },
+  {
+   "rule_type": "DRCET_MALFORMED_COURTYARD",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_PTH_IN_COURTYARD",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_NPTH_IN_COURTYARD",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_DISABLED_LAYER_ITEM",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_INVALID_OUTLINE",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_MISSING_FOOTPRINT",
+   "severity": "RS_WARNING"
+  },
+  {
+   "rule_type": "DRCET_DUPLICATE_FOOTPRINT",
+   "severity": "RS_WARNING"
+  },
+  {
+   "rule_type": "DRCET_EXTRA_FOOTPRINT",
+   "severity": "RS_WARNING"
+  },
+  {
+   "rule_type": "DRCET_NET_CONFLICT",
+   "severity": "RS_WARNING"
+  },
+  {
+   "rule_type": "DRCET_SCHEMATIC_PARITY",
+   "severity": "RS_WARNING"
+  },
+  {
+   "rule_type": "DRCET_FOOTPRINT_FILTERS",
+   "severity": "RS_IGNORE"
+  },
+  {
+   "rule_type": "DRCET_FOOTPRINT_TYPE_MISMATCH",
+   "severity": "RS_IGNORE"
+  },
+  {
+   "rule_type": "DRCET_LIB_FOOTPRINT_ISSUES",
+   "severity": "RS_WARNING"
+  },
+  {
+   "rule_type": "DRCET_LIB_FOOTPRINT_MISMATCH",
+   "severity": "RS_WARNING"
+  },
+  {
+   "rule_type": "DRCET_PAD_TH_WITH_NO_HOLE",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_FOOTPRINT",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_FOOTPRINT_SCALED_WITH_PADS",
+   "severity": "RS_WARNING"
+  },
+  {
+   "rule_type": "DRCET_UNRESOLVED_VARIABLE",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_ASSERTION_FAILURE",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_GENERIC_WARNING",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_GENERIC_ERROR",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_COPPER_SLIVER",
+   "severity": "RS_WARNING"
+  },
+  {
+   "rule_type": "DRCET_SOLDERMASK_BRIDGE",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_SILK_MASK_CLEARANCE",
+   "severity": "RS_WARNING"
+  },
+  {
+   "rule_type": "DRCET_SILK_EDGE_CLEARANCE",
+   "severity": "RS_WARNING"
+  },
+  {
+   "rule_type": "DRCET_SILK_CLEARANCE",
+   "severity": "RS_WARNING"
+  },
+  {
+   "rule_type": "DRCET_TEXT_HEIGHT",
+   "severity": "RS_WARNING"
+  },
+  {
+   "rule_type": "DRCET_TEXT_THICKNESS",
+   "severity": "RS_WARNING"
+  },
+  {
+   "rule_type": "DRCET_LENGTH_OUT_OF_RANGE",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_NET_CHAIN_STUB_TOO_LONG",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_NET_CHAIN_RETURN_PATH_BREAK",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_NET_CHAIN_TUNING_PROFILES",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_SKEW_OUT_OF_RANGE",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_VIA_COUNT_OUT_OF_RANGE",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_DIFF_PAIR_GAP_OUT_OF_RANGE",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_DIFF_PAIR_UNCOUPLED_LENGTH_TOO_LONG",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_MIRRORED_TEXT_ON_FRONT_LAYER",
+   "severity": "RS_WARNING"
+  },
+  {
+   "rule_type": "DRCET_NONMIRRORED_TEXT_ON_BACK_LAYER",
+   "severity": "RS_WARNING"
+  },
+  {
+   "rule_type": "DRCET_MISSING_TUNING_PROFILE",
+   "severity": "RS_WARNING"
+  },
+  {
+   "rule_type": "DRCET_TUNING_PROFILE_IMPLICIT_RULES",
+   "severity": "RS_IGNORE"
+  },
+  {
+   "rule_type": "DRCET_TRACK_ON_POST_MACHINED_LAYER",
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_TRACK_NOT_CENTERED_ON_VIA",
+   "severity": "RS_IGNORE"
+  },
+  {
+   "rule_type": "DRCET_SCHEMATIC_FIELDS_PARITY",
+   "severity": "RS_WARNING"
+  },
+  {
+   "severity": "RS_ERROR"
+  },
+  {
+   "rule_type": "DRCET_COPPER_OUTSIDE_BOARD",
+   "severity": "RS_WARNING"
+  }
+ ],
+ "solder_mask_paste": {
+  "mask_expansion": {
+   "value_nm": "50000"
+  },
+  "mask_min_width": {
+   "value_nm": "100000"
+  },
+  "mask_to_copper_clearance": {},
+  "paste_margin": {}
+ },
+ "teardrops": {
+  "target_params": [
+   {
+    "params": {
+     "allow_two_tracks": true,
+     "best_length_ratio": 0.5,
+     "best_width_ratio": 1.0,
+     "max_length": {
+      "value_nm": "1000000"
+     },
+     "max_width": {
+      "value_nm": "2000000"
+     },
+     "width_to_size_filter_ratio": 0.9
+    },
+    "target": "TDT_ROUND"
+   },
+   {
+    "params": {
+     "allow_two_tracks": true,
+     "best_length_ratio": 0.5,
+     "best_width_ratio": 1.0,
+     "max_length": {
+      "value_nm": "1000000"
+     },
+     "max_width": {
+      "value_nm": "2000000"
+     },
+     "width_to_size_filter_ratio": 0.9
+    },
+    "target": "TDT_RECT"
+   },
+   {
+    "params": {
+     "allow_two_tracks": true,
+     "best_length_ratio": 0.5,
+     "best_width_ratio": 1.0,
+     "max_length": {
+      "value_nm": "1000000"
+     },
+     "max_width": {
+      "value_nm": "2000000"
+     },
+     "width_to_size_filter_ratio": 0.9
+    },
+    "target": "TDT_TRACK"
+   }
+  ],
+  "target_pth_pads": true,
+  "target_smd_pads": true,
+  "target_vias": true
+ },
+ "via_protection": {
+  "tent_back": true,
+  "tent_front": true
+ }
+}

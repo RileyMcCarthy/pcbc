@@ -74,6 +74,145 @@ def specs(ctx: PatternCtx) -> tuple[str, ...]:
     return tuple(out)
 
 
+EXIT_SITE_MM = 2.0
+"""How far past a pad's exit point `exit_rooms` looks for the first place the link's via fits: past it the room is
+the exit alone."""
+
+
+def _rooms_of(ctx: PatternCtx, pad, pid: str, pnet: str, layers, width_on, lnc, via_mm: float, via_ok: bool) -> list:
+    """`exit_rooms`' rooms of one pad: each exit stub at `width_on(layer)` run on to the first lattice point within
+    `EXIT_SITE_MM` past the exit point where the link's via is legal (`via_ok`), else by `via_mm` alone."""
+    from ..route_cost import Router
+
+    scene = ctx.scene
+    rooms = []
+    r = None
+    for L in (x for x in layers if x in pad.layers):
+        w = width_on(L)
+        for ex in pad_exits(scene, pad, w, L):
+            site = None
+            if via_ok:
+                if r is None:
+                    r = Router(scene, lnc, layers, exempt=frozenset({pid.split(".")[0]}))  # its own part's lanes, as the link's router
+                # On the router's lattice: the router places a via at a lattice cell only.
+                k = 0
+                while site is None and k * r.step <= EXIT_SITE_MM + 1e-9:
+                    at = (ex.at[0] + ex.dir[0] * k * r.step, ex.at[1] + ex.dir[1] * k * r.step)
+                    for cell in r.lat.near(at, rings=1):
+                        pt = r.lat.pt(*cell)
+                        if (pt[0] - ex.at[0]) * ex.dir[0] + (pt[1] - ex.at[1]) * ex.dir[1] < -1e-9:
+                            continue  # behind the exit point: inside the pad's neighbours' clearance
+                        if all(r.cell_free(x, *cell) for x in layers) and r.via_legal(pt):
+                            site = (pt, lnc.via_dia)
+                            break
+                    k += 1
+            if site is not None:
+                end = site[0]
+            else:
+                end = (ex.at[0] + ex.dir[0] * via_mm, ex.at[1] + ex.dir[1] * via_mm)
+            rooms.append((L, ex.stub[0], ex.at, w, site) if site is not None and site[0] != ex.at else (L, ex.stub[0], end, w, site))
+    return rooms
+
+
+def exit_rooms(ctx: PatternCtx, net: str, *, every: bool = False, nets=None) -> list[tuple[str, str, str, list[tuple[str, tuple, tuple, float, tuple | None]]]]:
+    """`(pad, its net, its link's source, rooms)` for every pad another net's current Path leaves or enters
+    (`Link.amps_written`: a station pad of a one-pad station, or a tee's lead pad) that has an exit on the board as it
+    stands. Each room is `(layer, from, to, width, via)`: the pad's exit stub at the link's width (`route_scene.pad_exits`),
+    run on to the first point within `EXIT_SITE_MM` past the exit point where the link's own via is legal on the board
+    as it stands (`via` its `(at, diameter)`), else by the via's diameter alone (`via` None): the room the copper needs
+    there to turn or change layer. A hop that leaves such a pad none of its rooms has taken the pad's only way out
+    before the router runs (measured 2026-10-18 on c3_usb and node: `CC2`'s hop from `J1.B5` to `R_CC2.1` crossed the
+    one exit of `J1.B4A9`, a `VBUS` tee's lead pad, 0.57 mm past the pad's edge).
+
+    `every` (the router's reservation, `route_native.exit_keepouts`; round 3, 2026-10-18) adds every other pad of a
+    net in `nets` (every net when None) that is not yet joined to its own net's copper, at its net's own width and
+    via: an off-path pad of a current Path's net, whose only legal joins are reached through it
+    (`docs/net-path-physics.md` §3.2, "Where an off-path pad joins"), and any other net's pad, whose net is routed
+    after the copper that would take its exit (measured on c3_usb: with `R_CC2.1`'s one way out kept, `CC2` routes; it
+    did not after the tee). Its source is `"off-path"` for a pad of a current Path's net, else `"pad"`."""
+    from ..route_cost import link_nc, net_cost
+
+    out = []
+    cs = ctx.cs
+    scene = ctx.scene
+    seen = set()
+    for c in cs.constraints:
+        if c.net == net or not c.fielded():
+            continue
+        for lk in cs.links_of(c.net):
+            if not lk.amps_written:
+                continue
+            ends = list(lk.a) if lk.lead else [x for st in (lk.a, lk.b) if len(st) == 1 for x in st]
+            for pid in ends:
+                if pid in seen:
+                    continue
+                seen.add(pid)
+                pad = next((it for it in scene.items if it.kind == "pad" and it.owner == pid and it.copper is not None), None)
+                if pad is None:
+                    continue
+                lnc = link_nc(net_cost(cs, c.net), lk)
+                rooms = _rooms_of(ctx, pad, pid, c.net, lk.layers, lk.width_on, lnc, lk.via.diameter_mm, lnc.via_allowed and len(lk.layers) > 1)
+                if rooms:
+                    out.append((pid, c.net, lk.source, rooms))
+    if not every:
+        return out
+    stations = {x for c in cs.constraints if c.fielded() for p in c.paths for st in p.stations for x in st}
+    current = {c.net for c in cs.constraints if c.fielded() and any(lk.amps_written for lk in cs.links_of(c.net))}
+    joined = {it.owner for it in scene.items if it.kind == "pad"} & _joined_pads(scene)
+    for pad in sorted((it for it in scene.items if it.kind == "pad" and it.net and it.net != net and it.copper is not None), key=lambda it: (it.owner, it.block)):
+        pid = pad.owner
+        if pid in seen or (nets is not None and pad.net not in nets) or pad.net in scene.plane_of or pid in joined:
+            continue
+        seen.add(pid)
+        from ..route_native import route_layers
+
+        nc = net_cost(cs, pad.net)
+        layers = route_layers(scene, nc)
+        source = "off-path" if pad.net in current and pid not in stations else "pad"
+        rooms = _rooms_of(ctx, pad, pid, pad.net, layers, lambda _L, w=nc.width_mm: w, nc, nc.via_dia, nc.via_allowed and len(layers) > 1)
+        if rooms:
+            out.append((pid, pad.net, source, rooms))
+    return out
+
+
+def _joined_pads(scene) -> set[str]:
+    """The pads some copper of their own net already touches (a hop, a fanout escape, a tap): their exit is spent."""
+    from ..route_scene import _touch
+
+    out = set()
+    cu = [it for it in scene.items if it.kind in ("track", "via") and it.net and it.reason != "reserve"]
+    for pad in (it for it in scene.items if it.kind == "pad" and it.net):
+        if any(c.net == pad.net and _touch(pad, c) for c in cu):
+            out.add(pad.owner)
+    return out
+
+
+def _closes(ctx: PatternCtx, net: str, pieces, rooms) -> str:
+    """The pad `pieces` leave none of its exit rooms (`exit_rooms`), as a fact; "" when every guarded pad keeps one."""
+    from ..route_geom import clears, track_shape, via_shape
+
+    for pid, pnet, source, rs in rooms:
+        need = ctx.scene.table.between(net, pnet)[0]
+
+        def hit(L, a, b, w, site) -> bool:
+            room = [track_shape(a, b, w)]
+            if site is not None:
+                room.append(via_shape(site[0], site[1]))
+                if tuple(site[0]) != tuple(b):
+                    room.append(track_shape(b, site[0], w))
+            for pc in pieces:
+                if pc.kind != "seg" or pc.layer != L:
+                    continue
+                sh = track_shape(pc.a, pc.b, pc.w)
+                if any(not clears(sh, x, need) for x in room):
+                    return True
+            return False
+
+        if all(hit(*room) for room in rs):
+            return f"{pid} ({pnet}, {source}) would be left no exit: its every exit stub, run on to a place for its link's via, is within {need:g} mm of this hop"
+    return ""
+
+
 def _layer(ctx: PatternCtx, net: str, a: Terminal, b: Terminal) -> str:
     """The layer the hop runs on: the two pads' shared copper layers intersected with the net's
     declared `layers`, in the constraint's order, so a `NetReq(layers=[...])` is honoured and not
@@ -128,6 +267,8 @@ def run(ctx: PatternCtx, spec: str) -> PatternResult:
     lane_why = ""
     best_ratio = 0.0
     allowed, strangers = _allowed_shapes(ctx, net, a, b, span, exits_a, exits_b, layer, mine)
+    rooms = exit_rooms(ctx, net)
+    closed = ""
     for ea in exits_a:
         wa = _neck(width, a, layer, ctx, ea.dir[0] != 0)
         for eb in exits_b:
@@ -161,6 +302,11 @@ def run(ctx: PatternCtx, spec: str) -> PatternResult:
                     lane_why = lane_why or why
                     continue
                 clash = blocked(scene, pieces, net, ignore=mine)
+                if clash is None and rooms:
+                    why = _closes(ctx, net, pieces, rooms)
+                    if why:
+                        closed = closed or why
+                        continue
                 if clash is None:
                     return PatternResult(
                         reason=REASON,
@@ -182,8 +328,9 @@ def run(ctx: PatternCtx, spec: str) -> PatternResult:
             a,
             b,
             layer,
-            worst[1] if worst else None,
-            worst[1].rule if worst else ("lane" if lane_why else ("not local" if (strangers and not built) else "no candidate")),
+            # A candidate that fitted and was refused only for taking another net's last exit is the truest reason.
+            None if closed else (worst[1] if worst else None),
+            "exit" if closed else (worst[1].rule if worst else ("lane" if lane_why else ("not local" if (strangers and not built) else "no candidate"))),
             len(exits_a),
             len(exits_b),
             built,
@@ -193,6 +340,7 @@ def run(ctx: PatternCtx, spec: str) -> PatternResult:
             strangers=strangers,
             ratio=best_ratio,
             sides=(tuple(e.side for e in exits_a), tuple(e.side for e in exits_b)),
+            closed=closed,
         ),
         tried=tried,
     )
@@ -283,7 +431,7 @@ def _toward(dx: float, dy: float) -> str:
     return "down" if dy >= 0 else "up"
 
 
-def _refuse(ctx, net, a: Terminal, b: Terminal, layer: str, clash, rule: str, na: int, nb: int, built: int, tried: int, links: int = MAX_LINKS, lane: str = "", strangers: str = "", ratio: float = 0.0, sides=((), ())) -> Refusal:
+def _refuse(ctx, net, a: Terminal, b: Terminal, layer: str, clash, rule: str, na: int, nb: int, built: int, tried: int, links: int = MAX_LINKS, lane: str = "", strangers: str = "", ratio: float = 0.0, sides=((), ()), closed: str = "") -> Refusal:
     """The refusal sentence, in the one shape every pcbc move line uses (`moves.move_line`).
 
     Always **soft** (C.6). A hard refusal is for intent the router structurally cannot honour, and a
@@ -307,6 +455,8 @@ def _refuse(ctx, net, a: Terminal, b: Terminal, layer: str, clash, rule: str, na
             f"the shortest candidate that fits runs {ratio:.4g}x the {math.dist(a.at, b.at):.4g} mm between the pads, "
             f"past the {DETOUR_MAX:g}x a hop may take (rule: detour)"
         )
+    elif clash is None and closed:
+        blockers = f"every candidate that fits takes another net's only way out: {closed} (rule: exit)"
     elif clash is None and lane:
         blockers = f"every candidate {lane}, and a fanout lane may be crossed, not run along and not sat in (rule: lane)"
     elif clash is None:

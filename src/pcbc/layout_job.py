@@ -46,6 +46,7 @@ from .layout_prims import flat_points
 from .compile import compile_design
 from .model import Copper, Design, Graphic
 from .netcheck import KicadMissing
+from .tool_spice import UNSOLVED
 from .project import write_sidecars
 
 CORE_NAME = "layout.core.py"
@@ -584,19 +585,38 @@ def _clean(out: Path) -> None:
         un.rmdir()
 
 
-def route_in_passes(design: Design, job, pl, *, name: str, core_cu: list[Copper]):
+def _omits_of_every_pass(rt, held: dict) -> None:
+    """What each `Omit()` kept out, over every adoption pass so far (`held`: the latest pass's record per Omit). A pass
+    locks the core lines the one before did not reproduce, so an Omit that kept a pattern's copper out of pass 1 shapes
+    the passes after it even where it matches nothing there; the route's `omitted` lists it with the pass it held in,
+    and the "kept nothing out" note is only for an Omit no pass held (ai-tools trial 6, T5bnode: `Omit('tap', 'U2.5')`
+    beside `via --from U2.5` dropped the tap in pass 1, pass 2 found U2.5 welded by the locked via, and the build noted
+    that the Omit kept nothing out; without the line the build lays the joint's second via)."""
+    rt.omitted = sorted(held.values(), key=lambda x: (x["line"], x["pattern"], x["owner"], tuple(x.get("at") or ())))
+    lines = {x["line"] for x in rt.omitted}
+    rt.notes = [n for n in rt.notes if not (" kept nothing out: " in n and n.startswith("layout.core.py:") and int(n.split(":", 2)[1]) in lines)]
+
+
+def route_in_passes(design: Design, job, pl, *, name: str, core_cu: list[Copper], switches: dict | None = None, lift: bool = True):
     """Step 3 of the module doc: `route_native.route_stage` in adoption passes (`LOCK_PASSES`). Returns
     (the last route, every object it produced — place-level copper, pours, pieces — stamped, the role
     groups, the pass record). One function, so `route_native.replay` routes a problem file with the same
     locks the build had (the refuters' E8: a replay that ignored `layout.core.py` said a failure caused
-    by a core rule area no longer fails)."""
+    by a core rule area no longer fails). `switches` is `route_native.build_switches()` (read from the environment
+    when not given): the router and the patterns, on or off, for every pass. `lift=False`: `route_stage`'s, for the tool's
+    attribution builds."""
     from .gen import signature
-    from .route_native import route_stage, to_objects
+    from .route_native import build_switches, route_stage, to_objects
 
+    sw = build_switches() if switches is None else switches
     locked: list[Copper] = []
     passes: list[dict] = []
+    held: dict = {}
     while True:
-        rt = route_stage(design, job, pl, name=name, core_cu=locked)
+        rt = route_stage(design, job, pl, name=name, core_cu=locked, router=sw["router"], patterns=sw["patterns"], lift=lift)
+        for x in rt.omitted:
+            held[(x["line"], x["pattern"], x["owner"], tuple(x.get("at") or ()))] = {**x, "pass": len(passes) + 1}
+        _omits_of_every_pass(rt, held)
         gen_cu, groups = to_objects(rt.pieces, name)
         produced = stamp(design, [*pl.copper, *rt.pours, *gen_cu])
         by_sig: dict = {}
@@ -609,7 +629,7 @@ def route_in_passes(design: Design, job, pl, *, name: str, core_cu: list[Copper]
             return any(adopt_key(b) == key for b in by_sig.get(signature(c), ()))
 
         missing = [c for c in core_cu if c.id not in locked_ids and not reproduced(c)]
-        passes.append({"locked": sorted(locked_ids), "reproduced": sorted(c.id for c in core_cu if c.id not in locked_ids and reproduced(c)), "missing": sorted(c.id for c in missing)})
+        passes.append({"locked": sorted(locked_ids), "reproduced": sorted(c.id for c in core_cu if c.id not in locked_ids and reproduced(c)), "missing": sorted(c.id for c in missing), "cpu_s": round(sum((rt.stats.get("cpu_s") or {}).values()), 3)})
         if not missing or len(passes) > LOCK_PASSES:
             return rt, produced, groups, passes
         want = locked_ids | {c.id for c in missing}
@@ -685,10 +705,13 @@ def _feet_of(job, pl) -> list:
     return list(posed_feet_of(job, pl.feet).values())
 
 
-def layout_job(design: Design, *, out: Path, board: Path, name: str | None = None, placement=None) -> dict:
+def layout_job(design: Design, *, out: Path, board: Path, name: str | None = None, placement=None, base: Path | None = None, lift: bool = True) -> dict:
     """Place, route, write `layout.gen.py`, emit `out`. See the module doc. Never raises for a board
     fact: every refusal is `result["error"]`; an unrouted net is `result["unrouted"]` with its moves
-    (the build runs every gate on what was emitted and then fails)."""
+    (the build runs every gate on what was emitted and then fails). `base` is the directory the board
+    will finally sit in (the footprints' 3D model paths are written relative to it): `out`'s own
+    directory unless the build writes `out` staged (`staging.Stage`) and renames it there after. `lift=False` measures no
+    blockers of an open link (`route_native.route_stage`): `pcbc tool commit`'s attribution builds only."""
     from . import trace
     from .check import check_text
     from .gen import signature
@@ -703,10 +726,10 @@ def layout_job(design: Design, *, out: Path, board: Path, name: str | None = Non
     result: dict = {"pcb": str(out), "core": str(core_path(board)) if core_path(board).exists() else None, "router": "native", "error": None}
 
     # 1. place, in memory; the place-only board checked in memory before any routing
-    pl = placement if placement is not None else place(design, name=name, base=work)
+    pl = placement if placement is not None else place(design, name=name, base=Path(base) if base is not None else work)
     result["place"] = {"layout": pl.report, "notes": pl.notes, "poses": {p.ref: {"at": list(p.at), "rot": p.rot} for p in pl.poses}}
-    if pl.error or pl.orient_error:
-        return {**result, "error": pl.error or pl.orient_error}
+    if pl.error or pl.refusal:
+        return {**result, "error": pl.error or pl.refusal}
     job = pl.job
     placed_text = emitted_text(design, pl, name=name)
     fails = check_text(job, placed_text)
@@ -762,12 +785,24 @@ def layout_job(design: Design, *, out: Path, board: Path, name: str | None = Non
         if fails:
             return {**result, "error": "a core line is refused: " + "; ".join(fails)}
 
-    # 3. route, in adoption passes
+    # 3. route, in adoption passes, with the build's switches (`route_native.build_switches`: the router trial's
+    # `--router off` / `--patterns off`), read once and recorded so the result says what made it
+    from .route_native import build_switches, switches_doc
+
+    try:
+        switches = build_switches()
+    except ValueError as exc:
+        return {**result, "error": str(exc)}
+    result["switches"] = switches_doc(switches)
     core_pours = {(c.net, c.layer): c for c in core_cu if c.kind == "pour" and c.keepout is None and c.net and c.layer}
     try:
-        rt, produced, groups, passes = route_in_passes(design, job, pl, name=name, core_cu=core_cu)
+        rt, produced, groups, passes = route_in_passes(design, job, pl, name=name, core_cu=core_cu, switches=switches, lift=lift)
     except PatternRefused as exc:
         return {**result, "error": str(exc)}
+    except UNSOLVED as exc:
+        # The router judges each tee it lays at the split ngspice solves (`route_native.tee_rating`); with no ngspice, or
+        # no clean operating point, no tee is judged and the route stops on that fact (no other solver stands in).
+        return {**result, "error": f"a tee's split was not solved by ngspice while the router laid it: {exc}"}
     except Exception as exc:  # noqa: BLE001 - the build boundary: a bug is refused, never a traceback
         import traceback
 
@@ -797,6 +832,7 @@ def layout_job(design: Design, *, out: Path, board: Path, name: str | None = Non
             "fanout": rt.fanout,
             "patterns": rt.stats.get("census", {}),
             "pattern_moves": rt.pattern_moves,
+            "omitted": rt.omitted,
             "notes": rt.notes,
             "refusals": rt.refusals,
             "refused": dict(sorted(rt.refused.items())),

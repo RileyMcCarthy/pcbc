@@ -1,0 +1,1802 @@
+[
+ {
+  "item": {
+   "id": {
+    "value": "1a13b8e5-3ea2-46af-99f3-e79d3c6e3231"
+   },
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "GND"
+   },
+   "pad_stack": {
+    "angle": {},
+    "copper_layers": [
+     {
+      "custom_anchor_shape": "PSS_RECTANGLE",
+      "layer": "BL_F_Cu",
+      "offset": {},
+      "shape": "PSS_CIRCLE",
+      "size": {
+       "x_nm": "600000",
+       "y_nm": "600000"
+      }
+     }
+    ],
+    "drill": {
+     "diameter": {
+      "x_nm": "300000",
+      "y_nm": "300000"
+     },
+     "end_layer": "BL_B_Cu",
+     "shape": "DS_CIRCLE",
+     "start_layer": "BL_F_Cu"
+    },
+    "layers": [
+     "BL_F_Cu",
+     "BL_B_Cu"
+    ],
+    "type": "PST_NORMAL",
+    "unconnected_layer_removal": "ULR_KEEP",
+    "zone_settings": {
+     "thermal_spokes": {
+      "angle": {
+       "value_degrees": 45.0
+      }
+     },
+     "zone_connection": "ZCS_INHERITED"
+    }
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "position": {
+    "x_nm": "116100000",
+    "y_nm": "101500000"
+   },
+   "teardrop": {
+    "allow_multiple_track_segments": true,
+    "best_length_ratio": 0.5,
+    "best_width_ratio": 1.0,
+    "max_length": {
+     "value_nm": "1000000"
+    },
+    "max_track_width_ratio": 0.9,
+    "max_width": {
+     "value_nm": "2000000"
+    },
+    "mode": "PTM_DISABLED",
+    "prefer_zone_connection": true
+   },
+   "type": "VT_THROUGH"
+  },
+  "type": "Via"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "2513c183-1ba1-445f-af80-e73f6cb6d57d"
+   },
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "GND"
+   },
+   "pad_stack": {
+    "angle": {},
+    "copper_layers": [
+     {
+      "custom_anchor_shape": "PSS_RECTANGLE",
+      "layer": "BL_F_Cu",
+      "offset": {},
+      "shape": "PSS_CIRCLE",
+      "size": {
+       "x_nm": "600000",
+       "y_nm": "600000"
+      }
+     }
+    ],
+    "drill": {
+     "diameter": {
+      "x_nm": "300000",
+      "y_nm": "300000"
+     },
+     "end_layer": "BL_B_Cu",
+     "shape": "DS_CIRCLE",
+     "start_layer": "BL_F_Cu"
+    },
+    "layers": [
+     "BL_F_Cu",
+     "BL_B_Cu"
+    ],
+    "type": "PST_NORMAL",
+    "unconnected_layer_removal": "ULR_KEEP",
+    "zone_settings": {
+     "thermal_spokes": {
+      "angle": {
+       "value_degrees": 45.0
+      }
+     },
+     "zone_connection": "ZCS_INHERITED"
+    }
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "position": {
+    "x_nm": "124100000",
+    "y_nm": "108500000"
+   },
+   "teardrop": {
+    "allow_multiple_track_segments": true,
+    "best_length_ratio": 0.5,
+    "best_width_ratio": 1.0,
+    "max_length": {
+     "value_nm": "1000000"
+    },
+    "max_track_width_ratio": 0.9,
+    "max_width": {
+     "value_nm": "2000000"
+    },
+    "mode": "PTM_DISABLED",
+    "prefer_zone_connection": true
+   },
+   "type": "VT_THROUGH"
+  },
+  "type": "Via"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "2b353259-f753-4c98-a0ad-b01a49731ed2"
+   },
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "GND"
+   },
+   "pad_stack": {
+    "angle": {},
+    "copper_layers": [
+     {
+      "custom_anchor_shape": "PSS_RECTANGLE",
+      "layer": "BL_F_Cu",
+      "offset": {},
+      "shape": "PSS_CIRCLE",
+      "size": {
+       "x_nm": "600000",
+       "y_nm": "600000"
+      }
+     }
+    ],
+    "drill": {
+     "diameter": {
+      "x_nm": "300000",
+      "y_nm": "300000"
+     },
+     "end_layer": "BL_B_Cu",
+     "shape": "DS_CIRCLE",
+     "start_layer": "BL_F_Cu"
+    },
+    "layers": [
+     "BL_F_Cu",
+     "BL_B_Cu"
+    ],
+    "type": "PST_NORMAL",
+    "unconnected_layer_removal": "ULR_KEEP",
+    "zone_settings": {
+     "thermal_spokes": {
+      "angle": {
+       "value_degrees": 45.0
+      }
+     },
+     "zone_connection": "ZCS_INHERITED"
+    }
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "position": {
+    "x_nm": "109670000",
+    "y_nm": "108450000"
+   },
+   "teardrop": {
+    "allow_multiple_track_segments": true,
+    "best_length_ratio": 0.5,
+    "best_width_ratio": 1.0,
+    "max_length": {
+     "value_nm": "1000000"
+    },
+    "max_track_width_ratio": 0.9,
+    "max_width": {
+     "value_nm": "2000000"
+    },
+    "mode": "PTM_DISABLED",
+    "prefer_zone_connection": true
+   },
+   "type": "VT_THROUGH"
+  },
+  "type": "Via"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "2fc20f95-3844-4c70-9576-570770124658"
+   },
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "GND"
+   },
+   "pad_stack": {
+    "angle": {},
+    "copper_layers": [
+     {
+      "custom_anchor_shape": "PSS_RECTANGLE",
+      "layer": "BL_F_Cu",
+      "offset": {},
+      "shape": "PSS_CIRCLE",
+      "size": {
+       "x_nm": "600000",
+       "y_nm": "600000"
+      }
+     }
+    ],
+    "drill": {
+     "diameter": {
+      "x_nm": "300000",
+      "y_nm": "300000"
+     },
+     "end_layer": "BL_B_Cu",
+     "shape": "DS_CIRCLE",
+     "start_layer": "BL_F_Cu"
+    },
+    "layers": [
+     "BL_F_Cu",
+     "BL_B_Cu"
+    ],
+    "type": "PST_NORMAL",
+    "unconnected_layer_removal": "ULR_KEEP",
+    "zone_settings": {
+     "thermal_spokes": {
+      "angle": {
+       "value_degrees": 45.0
+      }
+     },
+     "zone_connection": "ZCS_INHERITED"
+    }
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "position": {
+    "x_nm": "127100000",
+    "y_nm": "105200000"
+   },
+   "teardrop": {
+    "allow_multiple_track_segments": true,
+    "best_length_ratio": 0.5,
+    "best_width_ratio": 1.0,
+    "max_length": {
+     "value_nm": "1000000"
+    },
+    "max_track_width_ratio": 0.9,
+    "max_width": {
+     "value_nm": "2000000"
+    },
+    "mode": "PTM_DISABLED",
+    "prefer_zone_connection": true
+   },
+   "type": "VT_THROUGH"
+  },
+  "type": "Via"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "34b52680-9797-435a-8c23-46cb9b589efc"
+   },
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "GND"
+   },
+   "pad_stack": {
+    "angle": {},
+    "copper_layers": [
+     {
+      "custom_anchor_shape": "PSS_RECTANGLE",
+      "layer": "BL_F_Cu",
+      "offset": {},
+      "shape": "PSS_CIRCLE",
+      "size": {
+       "x_nm": "600000",
+       "y_nm": "600000"
+      }
+     }
+    ],
+    "drill": {
+     "diameter": {
+      "x_nm": "300000",
+      "y_nm": "300000"
+     },
+     "end_layer": "BL_B_Cu",
+     "shape": "DS_CIRCLE",
+     "start_layer": "BL_F_Cu"
+    },
+    "layers": [
+     "BL_F_Cu",
+     "BL_B_Cu"
+    ],
+    "type": "PST_NORMAL",
+    "unconnected_layer_removal": "ULR_KEEP",
+    "zone_settings": {
+     "thermal_spokes": {
+      "angle": {
+       "value_degrees": 45.0
+      }
+     },
+     "zone_connection": "ZCS_INHERITED"
+    }
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "position": {
+    "x_nm": "118000000",
+    "y_nm": "113300000"
+   },
+   "teardrop": {
+    "allow_multiple_track_segments": true,
+    "best_length_ratio": 0.5,
+    "best_width_ratio": 1.0,
+    "max_length": {
+     "value_nm": "1000000"
+    },
+    "max_track_width_ratio": 0.9,
+    "max_width": {
+     "value_nm": "2000000"
+    },
+    "mode": "PTM_DISABLED",
+    "prefer_zone_connection": true
+   },
+   "type": "VT_THROUGH"
+  },
+  "type": "Via"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "4e46d415-9457-4659-bf13-7a6f1cdec176"
+   },
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "GND"
+   },
+   "pad_stack": {
+    "angle": {},
+    "copper_layers": [
+     {
+      "custom_anchor_shape": "PSS_RECTANGLE",
+      "layer": "BL_F_Cu",
+      "offset": {},
+      "shape": "PSS_CIRCLE",
+      "size": {
+       "x_nm": "600000",
+       "y_nm": "600000"
+      }
+     }
+    ],
+    "drill": {
+     "diameter": {
+      "x_nm": "300000",
+      "y_nm": "300000"
+     },
+     "end_layer": "BL_B_Cu",
+     "shape": "DS_CIRCLE",
+     "start_layer": "BL_F_Cu"
+    },
+    "layers": [
+     "BL_F_Cu",
+     "BL_B_Cu"
+    ],
+    "type": "PST_NORMAL",
+    "unconnected_layer_removal": "ULR_KEEP",
+    "zone_settings": {
+     "thermal_spokes": {
+      "angle": {
+       "value_degrees": 45.0
+      }
+     },
+     "zone_connection": "ZCS_INHERITED"
+    }
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "position": {
+    "x_nm": "126100000",
+    "y_nm": "108500000"
+   },
+   "teardrop": {
+    "allow_multiple_track_segments": true,
+    "best_length_ratio": 0.5,
+    "best_width_ratio": 1.0,
+    "max_length": {
+     "value_nm": "1000000"
+    },
+    "max_track_width_ratio": 0.9,
+    "max_width": {
+     "value_nm": "2000000"
+    },
+    "mode": "PTM_DISABLED",
+    "prefer_zone_connection": true
+   },
+   "type": "VT_THROUGH"
+  },
+  "type": "Via"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "630ec4c9-1cfc-4588-bbc1-c50a1fa7f31e"
+   },
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "GND"
+   },
+   "pad_stack": {
+    "angle": {},
+    "copper_layers": [
+     {
+      "custom_anchor_shape": "PSS_RECTANGLE",
+      "layer": "BL_F_Cu",
+      "offset": {},
+      "shape": "PSS_CIRCLE",
+      "size": {
+       "x_nm": "600000",
+       "y_nm": "600000"
+      }
+     }
+    ],
+    "drill": {
+     "diameter": {
+      "x_nm": "300000",
+      "y_nm": "300000"
+     },
+     "end_layer": "BL_B_Cu",
+     "shape": "DS_CIRCLE",
+     "start_layer": "BL_F_Cu"
+    },
+    "layers": [
+     "BL_F_Cu",
+     "BL_B_Cu"
+    ],
+    "type": "PST_NORMAL",
+    "unconnected_layer_removal": "ULR_KEEP",
+    "zone_settings": {
+     "thermal_spokes": {
+      "angle": {
+       "value_degrees": 45.0
+      }
+     },
+     "zone_connection": "ZCS_INHERITED"
+    }
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "position": {
+    "x_nm": "125800000",
+    "y_nm": "101500000"
+   },
+   "teardrop": {
+    "allow_multiple_track_segments": true,
+    "best_length_ratio": 0.5,
+    "best_width_ratio": 1.0,
+    "max_length": {
+     "value_nm": "1000000"
+    },
+    "max_track_width_ratio": 0.9,
+    "max_width": {
+     "value_nm": "2000000"
+    },
+    "mode": "PTM_DISABLED",
+    "prefer_zone_connection": true
+   },
+   "type": "VT_THROUGH"
+  },
+  "type": "Via"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "72ff0b7d-fdd1-4aa7-bc72-045ea75ac9cd"
+   },
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "GND"
+   },
+   "pad_stack": {
+    "angle": {},
+    "copper_layers": [
+     {
+      "custom_anchor_shape": "PSS_RECTANGLE",
+      "layer": "BL_F_Cu",
+      "offset": {},
+      "shape": "PSS_CIRCLE",
+      "size": {
+       "x_nm": "600000",
+       "y_nm": "600000"
+      }
+     }
+    ],
+    "drill": {
+     "diameter": {
+      "x_nm": "300000",
+      "y_nm": "300000"
+     },
+     "end_layer": "BL_B_Cu",
+     "shape": "DS_CIRCLE",
+     "start_layer": "BL_F_Cu"
+    },
+    "layers": [
+     "BL_F_Cu",
+     "BL_B_Cu"
+    ],
+    "type": "PST_NORMAL",
+    "unconnected_layer_removal": "ULR_KEEP",
+    "zone_settings": {
+     "thermal_spokes": {
+      "angle": {
+       "value_degrees": 45.0
+      }
+     },
+     "zone_connection": "ZCS_INHERITED"
+    }
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "position": {
+    "x_nm": "112550000",
+    "y_nm": "115300000"
+   },
+   "teardrop": {
+    "allow_multiple_track_segments": true,
+    "best_length_ratio": 0.5,
+    "best_width_ratio": 1.0,
+    "max_length": {
+     "value_nm": "1000000"
+    },
+    "max_track_width_ratio": 0.9,
+    "max_width": {
+     "value_nm": "2000000"
+    },
+    "mode": "PTM_DISABLED",
+    "prefer_zone_connection": true
+   },
+   "type": "VT_THROUGH"
+  },
+  "type": "Via"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "84a8f8ab-ce38-4542-a45f-3b23a60e4261"
+   },
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "GND"
+   },
+   "pad_stack": {
+    "angle": {},
+    "copper_layers": [
+     {
+      "custom_anchor_shape": "PSS_RECTANGLE",
+      "layer": "BL_F_Cu",
+      "offset": {},
+      "shape": "PSS_CIRCLE",
+      "size": {
+       "x_nm": "600000",
+       "y_nm": "600000"
+      }
+     }
+    ],
+    "drill": {
+     "diameter": {
+      "x_nm": "300000",
+      "y_nm": "300000"
+     },
+     "end_layer": "BL_B_Cu",
+     "shape": "DS_CIRCLE",
+     "start_layer": "BL_F_Cu"
+    },
+    "layers": [
+     "BL_F_Cu",
+     "BL_B_Cu"
+    ],
+    "type": "PST_NORMAL",
+    "unconnected_layer_removal": "ULR_KEEP",
+    "zone_settings": {
+     "thermal_spokes": {
+      "angle": {
+       "value_degrees": 45.0
+      }
+     },
+     "zone_connection": "ZCS_INHERITED"
+    }
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "position": {
+    "x_nm": "109800000",
+    "y_nm": "117399999"
+   },
+   "teardrop": {
+    "allow_multiple_track_segments": true,
+    "best_length_ratio": 0.5,
+    "best_width_ratio": 1.0,
+    "max_length": {
+     "value_nm": "1000000"
+    },
+    "max_track_width_ratio": 0.9,
+    "max_width": {
+     "value_nm": "2000000"
+    },
+    "mode": "PTM_DISABLED",
+    "prefer_zone_connection": true
+   },
+   "type": "VT_THROUGH"
+  },
+  "type": "Via"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "8ac7934c-50e3-4806-80b0-dfeaddf213e8"
+   },
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "GND"
+   },
+   "pad_stack": {
+    "angle": {},
+    "copper_layers": [
+     {
+      "custom_anchor_shape": "PSS_RECTANGLE",
+      "layer": "BL_F_Cu",
+      "offset": {},
+      "shape": "PSS_CIRCLE",
+      "size": {
+       "x_nm": "600000",
+       "y_nm": "600000"
+      }
+     }
+    ],
+    "drill": {
+     "diameter": {
+      "x_nm": "300000",
+      "y_nm": "300000"
+     },
+     "end_layer": "BL_B_Cu",
+     "shape": "DS_CIRCLE",
+     "start_layer": "BL_F_Cu"
+    },
+    "layers": [
+     "BL_F_Cu",
+     "BL_B_Cu"
+    ],
+    "type": "PST_NORMAL",
+    "unconnected_layer_removal": "ULR_KEEP",
+    "zone_settings": {
+     "thermal_spokes": {
+      "angle": {
+       "value_degrees": 45.0
+      }
+     },
+     "zone_connection": "ZCS_INHERITED"
+    }
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "position": {
+    "x_nm": "111399999",
+    "y_nm": "115300000"
+   },
+   "teardrop": {
+    "allow_multiple_track_segments": true,
+    "best_length_ratio": 0.5,
+    "best_width_ratio": 1.0,
+    "max_length": {
+     "value_nm": "1000000"
+    },
+    "max_track_width_ratio": 0.9,
+    "max_width": {
+     "value_nm": "2000000"
+    },
+    "mode": "PTM_DISABLED",
+    "prefer_zone_connection": true
+   },
+   "type": "VT_THROUGH"
+  },
+  "type": "Via"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "9773b9c0-2b13-42f7-932a-6003fc234898"
+   },
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "GND"
+   },
+   "pad_stack": {
+    "angle": {},
+    "copper_layers": [
+     {
+      "custom_anchor_shape": "PSS_RECTANGLE",
+      "layer": "BL_F_Cu",
+      "offset": {},
+      "shape": "PSS_CIRCLE",
+      "size": {
+       "x_nm": "600000",
+       "y_nm": "600000"
+      }
+     }
+    ],
+    "drill": {
+     "diameter": {
+      "x_nm": "300000",
+      "y_nm": "300000"
+     },
+     "end_layer": "BL_B_Cu",
+     "shape": "DS_CIRCLE",
+     "start_layer": "BL_F_Cu"
+    },
+    "layers": [
+     "BL_F_Cu",
+     "BL_B_Cu"
+    ],
+    "type": "PST_NORMAL",
+    "unconnected_layer_removal": "ULR_KEEP",
+    "zone_settings": {
+     "thermal_spokes": {
+      "angle": {
+       "value_degrees": 45.0
+      }
+     },
+     "zone_connection": "ZCS_INHERITED"
+    }
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "position": {
+    "x_nm": "105200000",
+    "y_nm": "116700000"
+   },
+   "teardrop": {
+    "allow_multiple_track_segments": true,
+    "best_length_ratio": 0.5,
+    "best_width_ratio": 1.0,
+    "max_length": {
+     "value_nm": "1000000"
+    },
+    "max_track_width_ratio": 0.9,
+    "max_width": {
+     "value_nm": "2000000"
+    },
+    "mode": "PTM_DISABLED",
+    "prefer_zone_connection": true
+   },
+   "type": "VT_THROUGH"
+  },
+  "type": "Via"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "9863c0c9-acde-4b15-a0f1-10e61cd170b6"
+   },
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "GND"
+   },
+   "pad_stack": {
+    "angle": {},
+    "copper_layers": [
+     {
+      "custom_anchor_shape": "PSS_RECTANGLE",
+      "layer": "BL_F_Cu",
+      "offset": {},
+      "shape": "PSS_CIRCLE",
+      "size": {
+       "x_nm": "600000",
+       "y_nm": "600000"
+      }
+     }
+    ],
+    "drill": {
+     "diameter": {
+      "x_nm": "300000",
+      "y_nm": "300000"
+     },
+     "end_layer": "BL_B_Cu",
+     "shape": "DS_CIRCLE",
+     "start_layer": "BL_F_Cu"
+    },
+    "layers": [
+     "BL_F_Cu",
+     "BL_B_Cu"
+    ],
+    "type": "PST_NORMAL",
+    "unconnected_layer_removal": "ULR_KEEP",
+    "zone_settings": {
+     "thermal_spokes": {
+      "angle": {
+       "value_degrees": 45.0
+      }
+     },
+     "zone_connection": "ZCS_INHERITED"
+    }
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "position": {
+    "x_nm": "113700000",
+    "y_nm": "106300000"
+   },
+   "teardrop": {
+    "allow_multiple_track_segments": true,
+    "best_length_ratio": 0.5,
+    "best_width_ratio": 1.0,
+    "max_length": {
+     "value_nm": "1000000"
+    },
+    "max_track_width_ratio": 0.9,
+    "max_width": {
+     "value_nm": "2000000"
+    },
+    "mode": "PTM_DISABLED",
+    "prefer_zone_connection": true
+   },
+   "type": "VT_THROUGH"
+  },
+  "type": "Via"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "a743e246-403b-4356-ba38-caade7843ed8"
+   },
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "GND"
+   },
+   "pad_stack": {
+    "angle": {},
+    "copper_layers": [
+     {
+      "custom_anchor_shape": "PSS_RECTANGLE",
+      "layer": "BL_F_Cu",
+      "offset": {},
+      "shape": "PSS_CIRCLE",
+      "size": {
+       "x_nm": "600000",
+       "y_nm": "600000"
+      }
+     }
+    ],
+    "drill": {
+     "diameter": {
+      "x_nm": "300000",
+      "y_nm": "300000"
+     },
+     "end_layer": "BL_B_Cu",
+     "shape": "DS_CIRCLE",
+     "start_layer": "BL_F_Cu"
+    },
+    "layers": [
+     "BL_F_Cu",
+     "BL_B_Cu"
+    ],
+    "type": "PST_NORMAL",
+    "unconnected_layer_removal": "ULR_KEEP",
+    "zone_settings": {
+     "thermal_spokes": {
+      "angle": {
+       "value_degrees": 45.0
+      }
+     },
+     "zone_connection": "ZCS_INHERITED"
+    }
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "position": {
+    "x_nm": "120300000",
+    "y_nm": "115750000"
+   },
+   "teardrop": {
+    "allow_multiple_track_segments": true,
+    "best_length_ratio": 0.5,
+    "best_width_ratio": 1.0,
+    "max_length": {
+     "value_nm": "1000000"
+    },
+    "max_track_width_ratio": 0.9,
+    "max_width": {
+     "value_nm": "2000000"
+    },
+    "mode": "PTM_DISABLED",
+    "prefer_zone_connection": true
+   },
+   "type": "VT_THROUGH"
+  },
+  "type": "Via"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "a82c8d50-64e1-4627-af43-fd5cf857cdcc"
+   },
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "GND"
+   },
+   "pad_stack": {
+    "angle": {},
+    "copper_layers": [
+     {
+      "custom_anchor_shape": "PSS_RECTANGLE",
+      "layer": "BL_F_Cu",
+      "offset": {},
+      "shape": "PSS_CIRCLE",
+      "size": {
+       "x_nm": "600000",
+       "y_nm": "600000"
+      }
+     }
+    ],
+    "drill": {
+     "diameter": {
+      "x_nm": "300000",
+      "y_nm": "300000"
+     },
+     "end_layer": "BL_B_Cu",
+     "shape": "DS_CIRCLE",
+     "start_layer": "BL_F_Cu"
+    },
+    "layers": [
+     "BL_F_Cu",
+     "BL_B_Cu"
+    ],
+    "type": "PST_NORMAL",
+    "unconnected_layer_removal": "ULR_KEEP",
+    "zone_settings": {
+     "thermal_spokes": {
+      "angle": {
+       "value_degrees": 45.0
+      }
+     },
+     "zone_connection": "ZCS_INHERITED"
+    }
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "position": {
+    "x_nm": "111399999",
+    "y_nm": "114200000"
+   },
+   "teardrop": {
+    "allow_multiple_track_segments": true,
+    "best_length_ratio": 0.5,
+    "best_width_ratio": 1.0,
+    "max_length": {
+     "value_nm": "1000000"
+    },
+    "max_track_width_ratio": 0.9,
+    "max_width": {
+     "value_nm": "2000000"
+    },
+    "mode": "PTM_DISABLED",
+    "prefer_zone_connection": true
+   },
+   "type": "VT_THROUGH"
+  },
+  "type": "Via"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "adcd06aa-041a-4915-96cd-fec01dcfd052"
+   },
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "GND"
+   },
+   "pad_stack": {
+    "angle": {},
+    "copper_layers": [
+     {
+      "custom_anchor_shape": "PSS_RECTANGLE",
+      "layer": "BL_F_Cu",
+      "offset": {},
+      "shape": "PSS_CIRCLE",
+      "size": {
+       "x_nm": "600000",
+       "y_nm": "600000"
+      }
+     }
+    ],
+    "drill": {
+     "diameter": {
+      "x_nm": "300000",
+      "y_nm": "300000"
+     },
+     "end_layer": "BL_B_Cu",
+     "shape": "DS_CIRCLE",
+     "start_layer": "BL_F_Cu"
+    },
+    "layers": [
+     "BL_F_Cu",
+     "BL_B_Cu"
+    ],
+    "type": "PST_NORMAL",
+    "unconnected_layer_removal": "ULR_KEEP",
+    "zone_settings": {
+     "thermal_spokes": {
+      "angle": {
+       "value_degrees": 45.0
+      }
+     },
+     "zone_connection": "ZCS_INHERITED"
+    }
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "position": {
+    "x_nm": "120300000",
+    "y_nm": "117399999"
+   },
+   "teardrop": {
+    "allow_multiple_track_segments": true,
+    "best_length_ratio": 0.5,
+    "best_width_ratio": 1.0,
+    "max_length": {
+     "value_nm": "1000000"
+    },
+    "max_track_width_ratio": 0.9,
+    "max_width": {
+     "value_nm": "2000000"
+    },
+    "mode": "PTM_DISABLED",
+    "prefer_zone_connection": true
+   },
+   "type": "VT_THROUGH"
+  },
+  "type": "Via"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "b6aee4c6-6ef0-4b96-a2f8-64733b1b8d1b"
+   },
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "GND"
+   },
+   "pad_stack": {
+    "angle": {},
+    "copper_layers": [
+     {
+      "custom_anchor_shape": "PSS_RECTANGLE",
+      "layer": "BL_F_Cu",
+      "offset": {},
+      "shape": "PSS_CIRCLE",
+      "size": {
+       "x_nm": "600000",
+       "y_nm": "600000"
+      }
+     }
+    ],
+    "drill": {
+     "diameter": {
+      "x_nm": "300000",
+      "y_nm": "300000"
+     },
+     "end_layer": "BL_B_Cu",
+     "shape": "DS_CIRCLE",
+     "start_layer": "BL_F_Cu"
+    },
+    "layers": [
+     "BL_F_Cu",
+     "BL_B_Cu"
+    ],
+    "type": "PST_NORMAL",
+    "unconnected_layer_removal": "ULR_KEEP",
+    "zone_settings": {
+     "thermal_spokes": {
+      "angle": {
+       "value_degrees": 45.0
+      }
+     },
+     "zone_connection": "ZCS_INHERITED"
+    }
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "position": {
+    "x_nm": "127400000",
+    "y_nm": "116000000"
+   },
+   "teardrop": {
+    "allow_multiple_track_segments": true,
+    "best_length_ratio": 0.5,
+    "best_width_ratio": 1.0,
+    "max_length": {
+     "value_nm": "1000000"
+    },
+    "max_track_width_ratio": 0.9,
+    "max_width": {
+     "value_nm": "2000000"
+    },
+    "mode": "PTM_DISABLED",
+    "prefer_zone_connection": true
+   },
+   "type": "VT_THROUGH"
+  },
+  "type": "Via"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "c1c3eba1-31d7-4ea0-8828-0dbfa5d0e4fd"
+   },
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "GND"
+   },
+   "pad_stack": {
+    "angle": {},
+    "copper_layers": [
+     {
+      "custom_anchor_shape": "PSS_RECTANGLE",
+      "layer": "BL_F_Cu",
+      "offset": {},
+      "shape": "PSS_CIRCLE",
+      "size": {
+       "x_nm": "600000",
+       "y_nm": "600000"
+      }
+     }
+    ],
+    "drill": {
+     "diameter": {
+      "x_nm": "300000",
+      "y_nm": "300000"
+     },
+     "end_layer": "BL_B_Cu",
+     "shape": "DS_CIRCLE",
+     "start_layer": "BL_F_Cu"
+    },
+    "layers": [
+     "BL_F_Cu",
+     "BL_B_Cu"
+    ],
+    "type": "PST_NORMAL",
+    "unconnected_layer_removal": "ULR_KEEP",
+    "zone_settings": {
+     "thermal_spokes": {
+      "angle": {
+       "value_degrees": 45.0
+      }
+     },
+     "zone_connection": "ZCS_INHERITED"
+    }
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "position": {
+    "x_nm": "118000000",
+    "y_nm": "110300000"
+   },
+   "teardrop": {
+    "allow_multiple_track_segments": true,
+    "best_length_ratio": 0.5,
+    "best_width_ratio": 1.0,
+    "max_length": {
+     "value_nm": "1000000"
+    },
+    "max_track_width_ratio": 0.9,
+    "max_width": {
+     "value_nm": "2000000"
+    },
+    "mode": "PTM_DISABLED",
+    "prefer_zone_connection": true
+   },
+   "type": "VT_THROUGH"
+  },
+  "type": "Via"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "c57a7354-2022-4ffb-a1bd-9f4cd2916efe"
+   },
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "GND"
+   },
+   "pad_stack": {
+    "angle": {},
+    "copper_layers": [
+     {
+      "custom_anchor_shape": "PSS_RECTANGLE",
+      "layer": "BL_F_Cu",
+      "offset": {},
+      "shape": "PSS_CIRCLE",
+      "size": {
+       "x_nm": "600000",
+       "y_nm": "600000"
+      }
+     }
+    ],
+    "drill": {
+     "diameter": {
+      "x_nm": "300000",
+      "y_nm": "300000"
+     },
+     "end_layer": "BL_B_Cu",
+     "shape": "DS_CIRCLE",
+     "start_layer": "BL_F_Cu"
+    },
+    "layers": [
+     "BL_F_Cu",
+     "BL_B_Cu"
+    ],
+    "type": "PST_NORMAL",
+    "unconnected_layer_removal": "ULR_KEEP",
+    "zone_settings": {
+     "thermal_spokes": {
+      "angle": {
+       "value_degrees": 45.0
+      }
+     },
+     "zone_connection": "ZCS_INHERITED"
+    }
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "position": {
+    "x_nm": "113700000",
+    "y_nm": "114800000"
+   },
+   "teardrop": {
+    "allow_multiple_track_segments": true,
+    "best_length_ratio": 0.5,
+    "best_width_ratio": 1.0,
+    "max_length": {
+     "value_nm": "1000000"
+    },
+    "max_track_width_ratio": 0.9,
+    "max_width": {
+     "value_nm": "2000000"
+    },
+    "mode": "PTM_DISABLED",
+    "prefer_zone_connection": true
+   },
+   "type": "VT_THROUGH"
+  },
+  "type": "Via"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "d23140b4-c9e5-4710-897f-324278df8105"
+   },
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "GND"
+   },
+   "pad_stack": {
+    "angle": {},
+    "copper_layers": [
+     {
+      "custom_anchor_shape": "PSS_RECTANGLE",
+      "layer": "BL_F_Cu",
+      "offset": {},
+      "shape": "PSS_CIRCLE",
+      "size": {
+       "x_nm": "600000",
+       "y_nm": "600000"
+      }
+     }
+    ],
+    "drill": {
+     "diameter": {
+      "x_nm": "300000",
+      "y_nm": "300000"
+     },
+     "end_layer": "BL_B_Cu",
+     "shape": "DS_CIRCLE",
+     "start_layer": "BL_F_Cu"
+    },
+    "layers": [
+     "BL_F_Cu",
+     "BL_B_Cu"
+    ],
+    "type": "PST_NORMAL",
+    "unconnected_layer_removal": "ULR_KEEP",
+    "zone_settings": {
+     "thermal_spokes": {
+      "angle": {
+       "value_degrees": 45.0
+      }
+     },
+     "zone_connection": "ZCS_INHERITED"
+    }
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "position": {
+    "x_nm": "114800000",
+    "y_nm": "117399999"
+   },
+   "teardrop": {
+    "allow_multiple_track_segments": true,
+    "best_length_ratio": 0.5,
+    "best_width_ratio": 1.0,
+    "max_length": {
+     "value_nm": "1000000"
+    },
+    "max_track_width_ratio": 0.9,
+    "max_width": {
+     "value_nm": "2000000"
+    },
+    "mode": "PTM_DISABLED",
+    "prefer_zone_connection": true
+   },
+   "type": "VT_THROUGH"
+  },
+  "type": "Via"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "d5222ce7-7490-4c41-b860-928056a64bd7"
+   },
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "GND"
+   },
+   "pad_stack": {
+    "angle": {},
+    "copper_layers": [
+     {
+      "custom_anchor_shape": "PSS_RECTANGLE",
+      "layer": "BL_F_Cu",
+      "offset": {},
+      "shape": "PSS_CIRCLE",
+      "size": {
+       "x_nm": "600000",
+       "y_nm": "600000"
+      }
+     }
+    ],
+    "drill": {
+     "diameter": {
+      "x_nm": "300000",
+      "y_nm": "300000"
+     },
+     "end_layer": "BL_B_Cu",
+     "shape": "DS_CIRCLE",
+     "start_layer": "BL_F_Cu"
+    },
+    "layers": [
+     "BL_F_Cu",
+     "BL_B_Cu"
+    ],
+    "type": "PST_NORMAL",
+    "unconnected_layer_removal": "ULR_KEEP",
+    "zone_settings": {
+     "thermal_spokes": {
+      "angle": {
+       "value_degrees": 45.0
+      }
+     },
+     "zone_connection": "ZCS_INHERITED"
+    }
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "position": {
+    "x_nm": "113950000",
+    "y_nm": "107399999"
+   },
+   "teardrop": {
+    "allow_multiple_track_segments": true,
+    "best_length_ratio": 0.5,
+    "best_width_ratio": 1.0,
+    "max_length": {
+     "value_nm": "1000000"
+    },
+    "max_track_width_ratio": 0.9,
+    "max_width": {
+     "value_nm": "2000000"
+    },
+    "mode": "PTM_DISABLED",
+    "prefer_zone_connection": true
+   },
+   "type": "VT_THROUGH"
+  },
+  "type": "Via"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "d839fff6-aa47-4745-8909-893a3c131ee3"
+   },
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "GND"
+   },
+   "pad_stack": {
+    "angle": {},
+    "copper_layers": [
+     {
+      "custom_anchor_shape": "PSS_RECTANGLE",
+      "layer": "BL_F_Cu",
+      "offset": {},
+      "shape": "PSS_CIRCLE",
+      "size": {
+       "x_nm": "600000",
+       "y_nm": "600000"
+      }
+     }
+    ],
+    "drill": {
+     "diameter": {
+      "x_nm": "300000",
+      "y_nm": "300000"
+     },
+     "end_layer": "BL_B_Cu",
+     "shape": "DS_CIRCLE",
+     "start_layer": "BL_F_Cu"
+    },
+    "layers": [
+     "BL_F_Cu",
+     "BL_B_Cu"
+    ],
+    "type": "PST_NORMAL",
+    "unconnected_layer_removal": "ULR_KEEP",
+    "zone_settings": {
+     "thermal_spokes": {
+      "angle": {
+       "value_degrees": 45.0
+      }
+     },
+     "zone_connection": "ZCS_INHERITED"
+    }
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "position": {
+    "x_nm": "123000000",
+    "y_nm": "108500000"
+   },
+   "teardrop": {
+    "allow_multiple_track_segments": true,
+    "best_length_ratio": 0.5,
+    "best_width_ratio": 1.0,
+    "max_length": {
+     "value_nm": "1000000"
+    },
+    "max_track_width_ratio": 0.9,
+    "max_width": {
+     "value_nm": "2000000"
+    },
+    "mode": "PTM_DISABLED",
+    "prefer_zone_connection": true
+   },
+   "type": "VT_THROUGH"
+  },
+  "type": "Via"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "df2a8003-5b4a-401a-8a83-d1adba7aa4ba"
+   },
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "GND"
+   },
+   "pad_stack": {
+    "angle": {},
+    "copper_layers": [
+     {
+      "custom_anchor_shape": "PSS_RECTANGLE",
+      "layer": "BL_F_Cu",
+      "offset": {},
+      "shape": "PSS_CIRCLE",
+      "size": {
+       "x_nm": "600000",
+       "y_nm": "600000"
+      }
+     }
+    ],
+    "drill": {
+     "diameter": {
+      "x_nm": "300000",
+      "y_nm": "300000"
+     },
+     "end_layer": "BL_B_Cu",
+     "shape": "DS_CIRCLE",
+     "start_layer": "BL_F_Cu"
+    },
+    "layers": [
+     "BL_F_Cu",
+     "BL_B_Cu"
+    ],
+    "type": "PST_NORMAL",
+    "unconnected_layer_removal": "ULR_KEEP",
+    "zone_settings": {
+     "thermal_spokes": {
+      "angle": {
+       "value_degrees": 45.0
+      }
+     },
+     "zone_connection": "ZCS_INHERITED"
+    }
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "position": {
+    "x_nm": "112550000",
+    "y_nm": "106300000"
+   },
+   "teardrop": {
+    "allow_multiple_track_segments": true,
+    "best_length_ratio": 0.5,
+    "best_width_ratio": 1.0,
+    "max_length": {
+     "value_nm": "1000000"
+    },
+    "max_track_width_ratio": 0.9,
+    "max_width": {
+     "value_nm": "2000000"
+    },
+    "mode": "PTM_DISABLED",
+    "prefer_zone_connection": true
+   },
+   "type": "VT_THROUGH"
+  },
+  "type": "Via"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "e9772fae-143f-482a-8ba1-003d3a9d5594"
+   },
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "GND"
+   },
+   "pad_stack": {
+    "angle": {},
+    "copper_layers": [
+     {
+      "custom_anchor_shape": "PSS_RECTANGLE",
+      "layer": "BL_F_Cu",
+      "offset": {},
+      "shape": "PSS_CIRCLE",
+      "size": {
+       "x_nm": "600000",
+       "y_nm": "600000"
+      }
+     }
+    ],
+    "drill": {
+     "diameter": {
+      "x_nm": "300000",
+      "y_nm": "300000"
+     },
+     "end_layer": "BL_B_Cu",
+     "shape": "DS_CIRCLE",
+     "start_layer": "BL_F_Cu"
+    },
+    "layers": [
+     "BL_F_Cu",
+     "BL_B_Cu"
+    ],
+    "type": "PST_NORMAL",
+    "unconnected_layer_removal": "ULR_KEEP",
+    "zone_settings": {
+     "thermal_spokes": {
+      "angle": {
+       "value_degrees": 45.0
+      }
+     },
+     "zone_connection": "ZCS_INHERITED"
+    }
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "position": {
+    "x_nm": "116300000",
+    "y_nm": "115750000"
+   },
+   "teardrop": {
+    "allow_multiple_track_segments": true,
+    "best_length_ratio": 0.5,
+    "best_width_ratio": 1.0,
+    "max_length": {
+     "value_nm": "1000000"
+    },
+    "max_track_width_ratio": 0.9,
+    "max_width": {
+     "value_nm": "2000000"
+    },
+    "mode": "PTM_DISABLED",
+    "prefer_zone_connection": true
+   },
+   "type": "VT_THROUGH"
+  },
+  "type": "Via"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "ec278519-42c8-4f92-878a-019ada6de107"
+   },
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "GND"
+   },
+   "pad_stack": {
+    "angle": {},
+    "copper_layers": [
+     {
+      "custom_anchor_shape": "PSS_RECTANGLE",
+      "layer": "BL_F_Cu",
+      "offset": {},
+      "shape": "PSS_CIRCLE",
+      "size": {
+       "x_nm": "600000",
+       "y_nm": "600000"
+      }
+     }
+    ],
+    "drill": {
+     "diameter": {
+      "x_nm": "300000",
+      "y_nm": "300000"
+     },
+     "end_layer": "BL_B_Cu",
+     "shape": "DS_CIRCLE",
+     "start_layer": "BL_F_Cu"
+    },
+    "layers": [
+     "BL_F_Cu",
+     "BL_B_Cu"
+    ],
+    "type": "PST_NORMAL",
+    "unconnected_layer_removal": "ULR_KEEP",
+    "zone_settings": {
+     "thermal_spokes": {
+      "angle": {
+       "value_degrees": 45.0
+      }
+     },
+     "zone_connection": "ZCS_INHERITED"
+    }
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "position": {
+    "x_nm": "125100000",
+    "y_nm": "108500000"
+   },
+   "teardrop": {
+    "allow_multiple_track_segments": true,
+    "best_length_ratio": 0.5,
+    "best_width_ratio": 1.0,
+    "max_length": {
+     "value_nm": "1000000"
+    },
+    "max_track_width_ratio": 0.9,
+    "max_width": {
+     "value_nm": "2000000"
+    },
+    "mode": "PTM_DISABLED",
+    "prefer_zone_connection": true
+   },
+   "type": "VT_THROUGH"
+  },
+  "type": "Via"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "efdc4eca-cbd5-40b5-9cd2-7cd99e5fe9c0"
+   },
+   "locked": "LS_UNLOCKED",
+   "net": {
+    "name": "GND"
+   },
+   "pad_stack": {
+    "angle": {},
+    "copper_layers": [
+     {
+      "custom_anchor_shape": "PSS_RECTANGLE",
+      "layer": "BL_F_Cu",
+      "offset": {},
+      "shape": "PSS_CIRCLE",
+      "size": {
+       "x_nm": "600000",
+       "y_nm": "600000"
+      }
+     }
+    ],
+    "drill": {
+     "diameter": {
+      "x_nm": "300000",
+      "y_nm": "300000"
+     },
+     "end_layer": "BL_B_Cu",
+     "shape": "DS_CIRCLE",
+     "start_layer": "BL_F_Cu"
+    },
+    "layers": [
+     "BL_F_Cu",
+     "BL_B_Cu"
+    ],
+    "type": "PST_NORMAL",
+    "unconnected_layer_removal": "ULR_KEEP",
+    "zone_settings": {
+     "thermal_spokes": {
+      "angle": {
+       "value_degrees": 45.0
+      }
+     },
+     "zone_connection": "ZCS_INHERITED"
+    }
+   },
+   "parent": {
+    "value": "d233caf0-3f0b-4ceb-a4d3-bd166609493b"
+   },
+   "position": {
+    "x_nm": "112550000",
+    "y_nm": "114200000"
+   },
+   "teardrop": {
+    "allow_multiple_track_segments": true,
+    "best_length_ratio": 0.5,
+    "best_width_ratio": 1.0,
+    "max_length": {
+     "value_nm": "1000000"
+    },
+    "max_track_width_ratio": 0.9,
+    "max_width": {
+     "value_nm": "2000000"
+    },
+    "mode": "PTM_DISABLED",
+    "prefer_zone_connection": true
+   },
+   "type": "VT_THROUGH"
+  },
+  "type": "Via"
+ }
+]

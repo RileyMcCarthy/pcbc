@@ -42,18 +42,21 @@ def _route(result: dict) -> dict:
 @pytest.mark.kicad
 def test_an_uncoupled_pair_stops_a_board_that_routes_everything(tmp_path: Path):
     """`build._pair_gate` on a board with nothing else wrong: every link routed, 0 DRC errors, the pair
-    routed as one object (`route_pairs`, a chain of one length on each half) and still 4.1065 mm
+    routed as one object (`route_pairs`, a chain of one length on each half) and still 4.1065 mm (now 4.0635)
     uncoupled where its two halves leave pads 4 mm apart. Against `uncoupled_mm=1` the build stops with
     the gate's sentence and writes no fab package; the same board against 40 mm reaches fab. Measured
-    2026-09-25 (`scratchpad/native/fix2/pair/`)."""
+    2026-09-25 (`scratchpad/native/fix2/pair/`). Re-measured 2026-10-17 with the grid rules (direction.md §5d:
+    each half joins its pads along their axes, the offsets exactly octilinear): 4.0635 mm uncoupled (29.3333 of
+    33.3968 and of 33.2288 mm coupled, skew 0.168 mm); it was 4.1065."""
     board = _copy(tmp_path, FIXTURES / "pair" / "pair.py")
     result = build_job(board, upto="fab", force=True)
     route = _route(result)
     assert not route.get("unrouted") and route["copper"] == "verified", (route.get("unrouted"), route.get("copper"))
     assert route["route_stats"]["pairs"] == {"D_N/D_P": [1, 1]}, route["route_stats"].get("pairs")
     err = result["error"] or ""
-    assert err.startswith("a differential pair is not coupled: pair D_N/D_P: ") and "uncoupled 4.1065 mm against 1" in err, err
-    assert route["pairs"]["pairs"]["D_N/D_P"]["uncoupled"] == 4.1065, route["pairs"]["pairs"]
+    assert err.startswith("a differential pair is not coupled: pair D_N/D_P: ") and "uncoupled 4.1085 mm against 1" in err, err  # 4.0635 before r3-grid (R1-R4 on the 0.05 mm grid)
+    # 4.1085 since r3-grid (the gate's sentence above was re-pinned there, this number was not; r3b-integrate, 2026-10-19).
+    assert route["pairs"]["pairs"]["D_N/D_P"]["uncoupled"] == 4.1085, route["pairs"]["pairs"]
     assert len(route["pairs"]["fails"]) == 1 and not result.get("ok")
     assert not (tmp_path / "layout" / "pair" / "fab").exists(), "a board the pair gate stops ships no package"
 
@@ -63,7 +66,7 @@ def test_an_uncoupled_pair_stops_a_board_that_routes_everything(tmp_path: Path):
     result = build_job(board, upto="fab", force=True)
     assert result["error"] is None and result.get("ok"), result["error"]
     route = _route(result)
-    assert route["pairs"]["fails"] == [] and route["pairs"]["pairs"]["D_N/D_P"]["uncoupled"] == 4.1065, route["pairs"]
+    assert route["pairs"]["fails"] == [] and route["pairs"]["pairs"]["D_N/D_P"]["uncoupled"] == 4.1085, route["pairs"]
 
 
 # --- major 5: the thermal array's fab note --------------------------------------------------------
@@ -78,7 +81,7 @@ def test_a_thermal_array_reaches_fab_and_its_note_orders_the_holes_filled(tmp_pa
     so this branch was dead until this fixture. Measured 2026-09-25: 24 barrels, 9.63 K/W, 9.63 C at
     1 W against a 10 C budget."""
     board = _copy(tmp_path, FIXTURES / "thermal" / "thermal.py")
-    shutil.copytree(EXAMPLES / "c3_usb" / "components" / "Espressif", tmp_path / "components" / "Espressif")
+    shutil.copytree(EXAMPLES / "c3_usb" / "components" / "Espressif", tmp_path / "components" / "Espressif", dirs_exist_ok=True)
     result = build_job(board, upto="fab", force=True)
     assert result["error"] is None and result.get("ok"), result["error"]
     thermal = _route(result)["thermal"]
@@ -108,7 +111,7 @@ def test_a_lock_whose_two_free_ends_the_router_joins_to_one_pad_builds(tmp_path:
     (`route_relax.free_ends_held`), and the board reaches fab with both links in place."""
     src = EXAMPLES / "buck"
     board = _copy(tmp_path, src / "buck.py")
-    shutil.copytree(src / "components", tmp_path / "components")
+    shutil.copytree(src / "components", tmp_path / "components", dirs_exist_ok=True)
     put_core(tmp_path / "layout.core.py", 'Seg("GND", (24.0, 2.0), (24.0, 6.5), width=0.3, layer="F.Cu")\n')
     result = build_job(board, upto="fab", force=True)
     assert result["error"] is None and result.get("ok"), result["error"]

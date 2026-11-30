@@ -1,0 +1,87 @@
+{
+  "board": {
+    "design_settings": {
+      "defaults": {},
+      "rules": {
+        "min_clearance": 0.127,
+        "min_track_width": 0.127,
+        "min_via_diameter": 0.5,
+        "min_via_annular_width": 0.1,
+        "min_through_hole_diameter": 0.3,
+        "min_hole_clearance": 0.25,
+        "min_hole_to_hole": 0.5,
+        "min_copper_edge_clearance": 0.3,
+        "min_text_height": 1.0,
+        "min_text_thickness": 0.15,
+        "min_silk_clearance": 0.15
+      },
+      "rule_severities": {
+        "hole_to_hole": "error",
+        "silk_overlap": "error",
+        "silk_over_copper": "error",
+        "silk_edge_clearance": "error",
+        "text_height": "error",
+        "text_thickness": "error"
+      }
+    }
+  },
+  "meta": {
+    "filename": "buck.kicad_pcb",
+    "version": 1
+  },
+  "net_settings": {
+    "classes": [
+      {
+        "name": "Default",
+        "clearance": 0.16,
+        "track_width": 0.16,
+        "via_diameter": 0.5,
+        "via_drill": 0.3
+      },
+      {
+        "name": "Analog",
+        "clearance": 0.2,
+        "track_width": 0.16,
+        "via_diameter": 0.5,
+        "via_drill": 0.3
+      },
+      {
+        "name": "Power",
+        "clearance": 0.2,
+        "track_width": 0.16,
+        "via_diameter": 0.5,
+        "via_drill": 0.3
+      },
+      {
+        "name": "SwitchNode",
+        "clearance": 0.2,
+        "track_width": 0.16,
+        "via_diameter": 0.5,
+        "via_drill": 0.3
+      }
+    ],
+    "netclass_patterns": [
+      {
+        "netclass": "Power",
+        "pattern": "VIN"
+      },
+      {
+        "netclass": "Power",
+        "pattern": "GND"
+      },
+      {
+        "netclass": "Power",
+        "pattern": "5V"
+      },
+      {
+        "netclass": "SwitchNode",
+        "pattern": "SW"
+      },
+      {
+        "netclass": "Analog",
+        "pattern": "FB"
+      }
+    ]
+  },
+  "text_variables": {}
+}

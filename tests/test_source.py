@@ -113,8 +113,11 @@ def test_symbol_faults_pcbc_cannot_draw(tmp_path: Path):
         assert expected in text, (expected, text)
     untyped = score_symbol(_symbol([_pin("1", "A", -7.62, 0, 0, kind="unspecified"), _pin("2", "B", 7.62, 0, 180, kind="unspecified")]))
     assert any("every pin is 'unspecified'" in m for _s, m in untyped["findings"]), untyped
+    # Two units are drawn (docs/schematic-layout.md §3.7) and are no fault of their own; the same pins on both units
+    # are: a pad carries one pin.
     two = score_symbol(_symbol(GOOD_PINS, units=2))
-    assert any("2 units" in m for _s, m in two["findings"]), two
+    assert not any("units" in m for _s, m in two["findings"]), two
+    assert any(m.startswith("pin numbers repeat") for _s, m in two["findings"]), two
 
 
 def test_footprint_faults(tmp_path: Path):
@@ -233,6 +236,41 @@ def test_fetch_splits_upgrades_and_writes_part_py(tmp_path: Path):
     assert set(part.pins) == {"VIN", "GND", "EN", "SW"} and part.lcsc == "C191884"
 
 
+@pytest.mark.kicad
+def test_a_fetch_into_the_part_s_own_directory_restores_its_step_and_keeps_its_files(tmp_path: Path):
+    """The example parts keep their STEP out of git and `pcbc fetch` restores it (.gitignore). A fetch into a part
+    directory that already holds the upgraded symbol must leave the symbol and the footprint as they were and bring
+    the STEP back. `kicad-cli sym upgrade -o` refuses an existing output, and fetch used to put easyeda2kicad's
+    KiCad 5 symbol over the committed one, with a finding that blamed a missing kicad-cli."""
+    fake = _fake_easyeda2kicad(tmp_path)
+    into = tmp_path / "components"
+    first = fetch_lcsc("C191884", into, easyeda2kicad=str(fake))
+    d = Path(first["dir"])
+    sym, mod, step = d / "TPS1.kicad_sym", d / "SOT-23-4.kicad_mod", d / "SOT-23-4.step"
+    assert "(version 20211014)" not in sym.read_text(), "the first fetch did not upgrade the symbol"
+    before = {p.name: p.read_bytes() for p in (sym, mod)}
+    step.unlink()  # a fresh checkout: the STEP is gitignored
+    again = fetch_lcsc("C191884", into, easyeda2kicad=str(fake))
+    assert step.is_file()
+    assert {p.name: p.read_bytes() for p in (sym, mod)} == before
+    assert not [m for s, m in again["score"]["findings"] if "KiCad 5 format" in m], again["score"]["findings"]
+
+
+def test_a_failed_upgrade_says_what_kicad_cli_said(tmp_path: Path):
+    """A symbol kicad-cli did not upgrade is a finding that names kicad-cli's exit and message, not "not found"."""
+    from pcbc.source import upgrade_symbol
+
+    cli = tmp_path / "kicad-cli"
+    cli.write_text("#!/bin/sh\necho 'Output path must not conflict with existing path' >&2\nexit 4\n")
+    cli.chmod(cli.stat().st_mode | stat.S_IEXEC)
+    src, dst = tmp_path / "e.kicad_sym", tmp_path / "out.kicad_sym"
+    src.write_text("(kicad_symbol_lib (version 20211014))\n")
+    why = upgrade_symbol(src, dst, cli)
+    assert why == "kicad-cli sym upgrade exited 4: Output path must not conflict with existing path"
+    assert dst.read_text() == src.read_text()
+    assert upgrade_symbol(src, dst, None) == "kicad-cli not found"
+
+
 def test_cli_score_and_fetch(tmp_path: Path, capsys):
     d = _write_part(tmp_path / "good", _symbol(GOOD_PINS), _footprint(["1", "2", "3", "4"]))
     assert main(["score", str(d)]) == 0
@@ -259,7 +297,7 @@ def test_the_example_parts_report_their_known_faults():
     assert usb["grade"] != "bad", usb
     assert not any("no pad" in m for _s, m in usb["findings"]), usb
     assert any("A1B12" in m and "wider than" in m for _s, m in usb["findings"]), usb  # the library item the bar allows
-    ldo = score_part(root / "c3_usb" / "components" / "Diodes_Inc" / "AP2112K-3.3TRG1")
+    ldo = score_part(root / "c3_usb" / "components" / "DIODES" / "AP2112K-3.3TRG1")
     assert ldo["grade"] != "bad"
 
 
@@ -354,3 +392,21 @@ def test_fetch_writes_the_measured_model_offset(tmp_path: Path):
     assert r["model"] == "XH.step"
     assert re.search(r'\(model "XH\.step"\s*\(offset\s*\(xyz 1\.25 2\.726 1\.8\)', text), text[text.find("(model"):]
     assert not any("3D model offset" in m for _s, m in r["score"]["findings"]), r["score"]["findings"]
+
+
+def test_part_py_text_keeps_fetched_text_out_of_the_code():
+    """part.py is run by `load()`, and its strings come from EasyEDA: a quote in an MPN or a newline in a category
+    is text in the written file, never a statement (a fetched file is data; nothing fetched is executed)."""
+    from pcbc.symbol import _pins_geom, extract_main_symbol
+
+    pins = _pins_geom(extract_main_symbol(_symbol(GOOD_PINS))[1])
+    evil = 'X", kind=__import__("os").system("echo PWNED") or "'
+    text = part_py_text(
+        mpn=evil, manufacturer='M"\nimport os', lcsc="C1", category="Cat\nRAN = True", symbol="S.kicad_sym",
+        footprint="F.kicad_mod", mod_text=_footprint(["1", "2", "3", "4"]), pins=pins,
+        report={"grade": "good", "score": 100},
+    )
+    ns: dict = {}
+    exec(text.replace("from pcbc import Component", "from pcbc.circuit import _library_component as Component"), ns)  # noqa: S102
+    assert "RAN" not in ns and "os" not in ns, text
+    assert ns["part"].mpn == evil and ns["part"].manufacturer == 'M"\nimport os' and ns["part"].kind == "ic", text

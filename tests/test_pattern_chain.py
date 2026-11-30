@@ -95,23 +95,25 @@ def _ctx(name: str) -> PatternCtx:
     return PatternCtx(scene=scene, design=design, job=job, cs=job.constraints, board=_uuid_name(name), stage="mid")
 
 
+# On the 0.05 mm grid (r3-grid, docs/direction.md §5d): each pre-decision-4 pose at its nearest grid point, J1's three
+# (U3, R_CC1, R_CC2) first moved with J1, which docks 0.02 mm higher on the grid.
 _C3_PRE_D4 = (
-    ('\nPlace("U3", to="J1.DP1"', '\nPlace("U3", at=(19.6125, 18.6385), rot=180'),
-    ('\nPlace("R_CC1", to="J1.CC1"', '\nPlace("R_CC1", at=(15.99, 19.8685), rot=180'),
-    ('\nPlace("R_CC2", to="J1.CC2"', '\nPlace("R_CC2", at=(22.75, 19.4085), rot=90'),
-    ('\nPlace("C_VBUS_HF", to="U2.VIN"', '\nPlace("C_VBUS_HF", at=(30.863, 12.17), rot=90'),
-    ('\nPlace("C_VBUS", to="U2.VIN"', '\nPlace("C_VBUS", at=(29.843, 10.25), rot=180'),
-    ('\nPlace("C_3V3_HF", to="U2.VOUT"', '\nPlace("C_3V3_HF", at=(36.66, 11.23), rot=270'),
-    ('\nPlace("C_3V3", to="U2.VOUT"', '\nPlace("C_3V3", at=(35.8625, 9.07), rot=0'),
-    ('\nPlace("C_MCU_HF", to="U1.3V3"', '\nPlace("C_MCU_HF", at=(9.37, 15.36), rot=180'),
-    ('\nPlace("C_MCU", to="U1.3V3"', '\nPlace("C_MCU", at=(11.35, 16.38), rot=270'),
-    ('\nPlace("R_EN", to="U1.EN"', '\nPlace("R_EN", at=(13.34, 15.37), rot=0'),
-    ('\nPlace("C_EN", to="U1.EN"', '\nPlace("C_EN", at=(15.58, 15.36), rot=0'),
+    ('\nPlace("U3", to="J1.DP1"', '\nPlace("U3", at=(19.6, 18.6), rot=180'),
+    ('\nPlace("R_CC1", to="J1.CC1"', '\nPlace("R_CC1", at=(16, 19.85), rot=180'),
+    ('\nPlace("R_CC2", to="J1.CC2"', '\nPlace("R_CC2", at=(22.75, 19.4), rot=90'),
+    ('\nPlace("C_VBUS_HF", to="U2.VIN"', '\nPlace("C_VBUS_HF", at=(30.85, 12.15), rot=90'),
+    ('\nPlace("C_VBUS", to="U2.VIN"', '\nPlace("C_VBUS", at=(29.85, 10.25), rot=180'),
+    ('\nPlace("C_3V3_HF", to="U2.VOUT"', '\nPlace("C_3V3_HF", at=(36.65, 11.25), rot=270'),
+    ('\nPlace("C_3V3", to="U2.VOUT"', '\nPlace("C_3V3", at=(35.85, 9.05), rot=0'),
+    ('\nPlace("C_MCU_HF", to="U1.3V3"', '\nPlace("C_MCU_HF", at=(9.35, 15.35), rot=180'),
+    ('\nPlace("C_MCU", to="U1.3V3"', '\nPlace("C_MCU", at=(11.35, 16.4), rot=270'),
+    ('\nPlace("R_EN", to="U1.EN"', '\nPlace("R_EN", at=(13.35, 15.35), rot=0'),
+    ('\nPlace("C_EN", to="U1.EN"', '\nPlace("C_EN", at=(15.6, 15.35), rot=0'),
     ('\nPlace("SW_RST", to="U1.EN"', '\nPlace("SW_RST", at=(13.1, 20.55), rot=270'),
-    ('\nPlace("R_BOOT", to="U1.IO9"', '\nPlace("R_BOOT", at=(18.77, 4.36), rot=90'),
+    ('\nPlace("R_BOOT", to="U1.IO9"', '\nPlace("R_BOOT", at=(18.75, 4.35), rot=90'),
     ('\nPlace("SW_BOOT", to="U1.IO9"', '\nPlace("SW_BOOT", at=(19.95, 8.05), rot=270'),
-    ('\nPlace("R_LED", to="U1.IO10"', '\nPlace("R_LED", at=(19.23, 11.2), rot=0'),
-    ('\nPlace("D1", to="R_LED.2"', '\nPlace("D1", at=(21.84, 11.45), rot=180'),
+    ('\nPlace("R_LED", to="U1.IO10"', '\nPlace("R_LED", at=(19.25, 11.2), rot=0'),
+    ('\nPlace("D1", to="R_LED.2"', '\nPlace("D1", at=(21.85, 11.45), rot=180'),
 )
 """Every part c3_usb attaches with Place(to=), declared where the relation placer put it before decision 4
 (2026-10-01; placement now keeps the USB pair's exit corridors at J1 and U1 clear and moved four of them), so the
@@ -215,25 +217,36 @@ a current on a pour, node's 3V3: the pour is the copper between its stations, an
 field (a current here: c3_usb's VBUS and 3V3, node's VBUS and LOAD) is the router's, whose links have their own widths:
 a chain writes at the class width (node's 1 A LOAD was drawn at the 0.16 mm floor, measured 2026-10-02)."""
 
-CHAIN_OWNS = {"blinky": (0, 0.0), "buck": (9, 3.237), "c3_usb": (16, 14.646), "node": (35, 19.692), "ds2": (13, 16.373)}  # node (28, 17.759) until 2026-10-03: the silkscreen no longer re-places a part whose reference has no room (node's C_EN, R_EN and R_LED went 0.6 mm further out before)  # node (29, 20.909) while the chain drew LOAD's 1 A link at the class floor (2026-10-02, fixed the same day)  # c3_usb (18, 15.024), node (26, 17.493) while decision 4's corridor ran to the board edge (2026-10-01); checkpoint placement again since 2026-10-02
+# r3-grid (2026-10-18, every origin on the 0.05 mm grid; a sub-grid jog is no short leg): buck (9, 3.359), c3_usb (16, 12.363),
+# node (36, 21.338), ds2 (14, 16.291); were buck (9, 3.237), c3_usb (16, 14.646), node (35, 19.692), ds2 (13, 16.373).
+# buck (7, 3.477) where r3-grid and parts-r3 meet (round 4, 2026-10-19, verify/r4-router/t-pattern_chain-m0.log, the
+# same before and after round 4's chain change): FB's two links are drawn in fewer, longer segments.
+# c3_usb (18, 10.49) in round 4 (2026-10-19, verify/r4-router/chain-attribution.txt): its EN chain closes again where
+# r3-grid and parts-r3 meet (`chain._straight`; C_EN.1 -> U1.8 was refused on copper), BOOT and EN on the met placement.
+# node (30, 17.708) in round 4 too: its EN chain is drawn shorter (`chain._straight`), BOOT and T_OUT on the met placement.
+CHAIN_OWNS = {"blinky": (0, 0.0), "buck": (7, 3.477), "c3_usb": (18, 10.49), "node": (30, 17.708), "ds2": (14, 16.291)}  # node (28, 17.759) until 2026-10-03: the silkscreen no longer re-places a part whose reference has no room (node's C_EN, R_EN and R_LED went 0.6 mm further out before)  # node (29, 20.909) while the chain drew LOAD's 1 A link at the class floor (2026-10-02, fixed the same day)  # c3_usb (18, 15.024), node (26, 17.493) while decision 4's corridor ran to the board edge (2026-10-01); checkpoint placement again since 2026-10-02
 """`(segments, mm)` this pattern writes on each placed board, exact. A chain that stops claiming a net
 shows up here before it shows up anywhere else."""
 
 CHAIN_LINKS = {
     "blinky": {},
-    "buck": {"5V": (0, 4, 0.0), "FB": (2, 2, 1.0955), "SW": (0, 2, 0.0), "VIN": (0, 4, 0.0)},  # 5V, VIN since 2026-10-02 (physics-subjects PR 3); FB 2 of 2 since PR 5
-    "c3_usb": {"BOOT": (2, 2, 1.1046), "EN": (3, 3, 1.5245)},  # VBUS and 3V3 carry a current: the router's  # EN 1.3702 on 2026-10-01 only (decision 4's corridor to the board edge moved C_EN)
+        # BOOT 1.1046, EN 0.8531, T_DIV 1.3633, T_OUT 1.2975 until the parts round (2026-10-17): the module's EasyEDA land
+    "buck": {"5V": (0, 4, 0.0), "FB": (2, 2, 1.1667), "SW": (0, 2, 0.0), "VIN": (0, 4, 0.0)},  # FB 1.1274 on r3-grid alone, 1.1667 where it meets parts-r3 (round 4, verify/r4-router/t-pattern_chain-m0.log); 1.0955 before r3-grid  # 5V, VIN since 2026-10-02 (physics-subjects PR 3); FB 2 of 2 since PR 5
+    "c3_usb": {"BOOT": (2, 2, 1.1115), "EN": (3, 3, 1.1592)},  # round 4 (r3-grid met parts-r3; EN closes by `chain._straight`); BOOT 1.1317, EN 1.1441 on r3-grid alone; BOOT 1.1046, EN 1.5245 before  # VBUS and 3V3 carry a current: the router's  # EN 1.3702 on 2026-10-01 only (decision 4's corridor to the board edge moved C_EN)
     "node": {
         # VBUS and LOAD carry a current: the router's (skipped since 2026-10-02)
-        "BOOT": (2, 2, 1.1046), "EN": (2, 3, 0.8531), "GATE": (1, 2, 0.9063), "SCL": (0, 2, 0.0),  # EN 1.532 on 2026-10-01 only
-        "SDA": (0, 2, 0.0), "T_DIV": (2, 2, 1.3633), "T_OUT": (2, 2, 1.2975),
+        # r3-grid: EN and GATE close (were 2 of 3 and 1 of 2) and T_DIV no longer does (was 2 of 2, 1.3633); BOOT 1.1046 before.
+        # Round 4 (2026-10-19, verify/r4-router/chain-attribution.txt): where r3-grid and parts-r3 meet BOOT 1.1115, EN
+        # 1.4833, T_OUT 1.0 (r3-grid alone: 1.1317, 1.4557, 1.2975); EN 1.1297 with `chain._straight`.
+        "BOOT": (2, 2, 1.1115), "EN": (3, 3, 1.1297), "GATE": (2, 2, 1.8338), "SCL": (0, 2, 0.0),  # EN 1.532 on 2026-10-01 only
+        "SDA": (0, 2, 0.0), "T_DIV": (0, 2, 0.0), "T_OUT": (2, 2, 1.0),
         # EN (3, 3, 1.5648), T_DIV (2, 2, 0.951), T_OUT (0, 2, 0.0) until 2026-10-03: the silkscreen no longer re-places a part whose reference has no room (node's C_EN, R_EN and R_LED went 0.6 mm further out before)
     },
     # Every ds2 number here is a zero or a fragment, and that is the slice's finding rather than a
     # disappointment: `CHAIN_HOP_MM` bounds a link to the 8 mm a placed chain hop reaches, and ds2's
     # parts are further apart than that. `VDDA` is 0 of 2 because its own first link is 13.04 mm.
     "ds2": {
-        "VDDA": (0, 2, 0.0), "3V3": (1, 4, 0.355), "AIN0": (2, 3, 0.1819), "AIN1": (2, 3, 0.1673),  # 3V3 0.3548 on 2026-10-01 only
+        "VDDA": (0, 2, 0.0), "3V3": (1, 4, 0.3527), "AIN0": (2, 3, 0.1841), "AIN1": (2, 3, 0.1637),  # 3V3 0.3548 on 2026-10-01 only; 0.355 / 0.1819 / 0.1673 before r3-grid
         "AIN2": (0, 3, 0.0), "AIN3": (0, 3, 0.0), "REFN_F": (0, 3, 0.0), "REFP_F": (0, 3, 0.0),
         "VSS": (0, 8, 0.0),
     },
@@ -251,9 +264,9 @@ CHAIN_REFUSED = {
     # c3_usb's VBUS and 3V3 and node's VBUS carry a current and are skipped (the router's), so they refuse nothing here.
     "c3_usb": [],
     # node's C_EN.1->SW_RST.1 refuses and U1.12->U5.4 closes since 2026-10-03: the silkscreen no longer re-places a part whose reference has no room (node's C_EN, R_EN and R_LED went 0.6 mm further out before).
+    # r3-grid: C_EN.1->SW_RST.1 and R_G.2->Q1.1 close (a sub-grid jog is no short leg), U5.1->R_NTC.2 is refused.
     "node": [
-        ("C_EN.1->SW_RST.1", "no candidate", False), ("R_G.2->Q1.1", "no candidate", False),
-        ("U1.19->U4.4", "not local", False), ("U1.18->U4.3", "not local", False),
+        ("U1.19->U4.4", "not local", False), ("U1.18->U4.3", "not local", False), ("U5.1->R_NTC.2", "no candidate", False),
     ],
     # Eight of ds2's nine are `not local`, including the declared `VDDA`: its first link is 13.04 mm
     # centre to centre, past the 8 mm `CHAIN_HOP_MM` bounds a chain hop to. That is what the bound
@@ -409,14 +422,15 @@ def test_the_ds2_addon_declared_chain_refuses_on_distance_and_the_order_is_check
     spec = next(s for s in chain_specs(ctx) if s.net == "VDDA")
     assert spec.declared and spec.where == "Path line 97" and spec.labels == ("J2.1", "C4.1", "U1.12"), spec
     assert tuple(t.owner for t in spec.stations) == ("J2.1", "C4.1", "U1.12"), "the Path()'s order, verbatim"
-    # 15.9678 and 2.9847 on 2026-10-01 only, while decision 4's corridor ran to the board edge (C4.1 at 23.58,6.4411).
-    assert spec.spans == (13.0402, 3.8204), spec.spans
+    # 15.9678 and 2.9847 on 2026-10-01 only, while decision 4's corridor ran to the board edge (C4.1 at 23.58,6.4411);
+    # (13.0402, 3.8204) until r3-grid put J2, U1 and C4 on the 0.05 mm grid.
+    assert spec.spans == (13.0381, 3.8549), spec.spans
     res = chain_run(ctx, spec)
     assert res.pieces == () and res.joins == () and res.links == (0, 2), (res.pieces, res.joins, res.links)
     assert res.refusal is not None and not res.refusal.hard and res.refusal.what == "J2.1->C4.1", res.refusal
     assert res.refusal.rule == "not local" and res.refusal.clash is None, res.refusal
     assert res.refusal.move.splitlines() == [
-        "chain VDDA: link 1 of 2, J2.1 at (8.89,12.7) cannot reach C4.1 at (20.33,6.4411) on F.Cu at 0.16 mm "  # the class floor since physics-subjects PR 3
+        "chain VDDA: link 1 of 2, J2.1 at (8.91,12.7) cannot reach C4.1 at (20.325,6.4) on F.Cu at 0.16 mm "  # the class floor since physics-subjects PR 3
         "(Path line 97).",
         "  In the way: J2.1 and C4.1 are 13.04 mm apart, past the 8 mm a chain hop the placement made reaches — "
         "this pattern draws a short local link well and a long one badly, so the run is the router's and the order "
@@ -459,15 +473,18 @@ def test_the_no_stub_rule_fires_on_a_later_stop_and_leaves_the_order_the_pads_gi
     assert res.pieces == (), "B.0: a pattern emits nothing at all when nothing clears"
     assert res.refusal is not None and res.refusal.rule == "no_stub" and res.refusal.what == "SW_RST.1->U1.8", res.refusal
     assert res.refusal.move.splitlines() == [
-        "chain EN: link 1 of 3, SW_RST.1 at (13.1,18.85) cannot reach U1.8 at (13.85,13.75) on F.Cu at 0.16 mm "
+        # Positions since the parts round (2026-10-17): U1.8 on EasyEDA's ESP32-C3-MINI-1 land, its EN group with it.
+        # R_EN.2 at (13.61,14.9) since r3-grid met parts-r3 (round 4, 2026-10-19, verify/r4-router/t-pattern_chain-c2.log;
+        # (13.86,15.4) before): every origin on the 0.05 mm grid. The overlap it is left is -0.215 mm as before.
+        "chain EN: link 1 of 3, SW_RST.1 at (13.6,17.3) cannot reach U1.8 at (13.6,13.5) on F.Cu at 0.16 mm "
         "(4 pads on their own principal axis).",
-        "  In the way: R_EN.2 [EN] at 13.85,15.37 is a later stop on this chain, and every candidate leaves it "
+        "  In the way: R_EN.2 [EN] at 13.61,14.9 is a later stop on this chain, and every candidate leaves it "
         "-0.215 mm of the 0.207 mm a chain keeps off a stop it has not reached yet — so this link would run past it "
         "and the feed would come back, which is the stub B.2 forbids: a chain goes through its pads in order "
         "(rule: no_stub)",
         "  Nothing of this chain is down: link 1 of 3 is its first, and a chain is an order pcbc does not re-order "
         "to close",
-        f"  Tried 13 candidates of at most 3 x {MAX_PER_LINK}.",
+        f"  Tried 9 candidates of at most 3 x {MAX_PER_LINK}.",
     ], res.refusal.move
 
 
@@ -514,7 +531,8 @@ def test_r_x4s_distance_is_the_process_floor_and_blocked_could_not_have_been_ask
         if clash is None:
             continue
         fired += 1
-        assert clash.rule == "no_stub" and clash.item.owner == "R_EN.2", clash
+        # A later stop, whichever the candidate passes first: R_EN.2, or C_EN.1 beyond it since the parts round's lands.
+        assert clash.rule == "no_stub" and clash.item.owner in ("R_EN.2", "C_EN.1"), clash
         assert clash.need == round(stub_need(scene, bad.width), 4) and clash.have < clash.need, clash
         # The same pieces, the same pad in scope, and `blocked` reports nothing about it.
         reported = [c for c in (blocked(scene, pieces, "EN", ignore=mine),) if c is not None]
@@ -553,7 +571,11 @@ def test_r_x4_fires_on_no_board_in_this_repo_and_that_is_recorded_rather_than_as
             _mid(name)
     finally:
         chain_mod.stub_clash = real
-    assert hits == [], hits
+    # The first board to fire it in anger (r3-grid, 2026-10-18): node's GATE, two candidates of R_G.2 -> Q1.1 run past
+    # Q1.1 and are refused; the chain closes on another candidate (CHAIN_LINKS["node"]["GATE"] is 2 of 2). Three since
+    # round 4 (2026-10-19, verify/r4-router/t-pattern_chain-c2.log): a link's straight-through vertices are merged before
+    # the mitre (`chain._straight`), so a third candidate of R_G.2 -> Q1.1 is a legal shape and reaches the rule.
+    assert hits == [("GATE", "Q1.1 [GATE]"), ("GATE", "Q1.1 [GATE]"), ("GATE", "Q1.1 [GATE]")], hits
 
 
 # --- the order, and what a partial chain does -----------------------------------------------------
@@ -765,8 +787,8 @@ def test_the_elbows_are_offered_after_every_shape_the_shared_builder_has():
 def test_an_elbow_finishes_a_chain_the_shared_shapes_cannot():
     """What the deviation buys, measured rather than argued.
 
-    c3_usb's `EN` is the clearest of the four cases: with B.0's shapes alone it makes 2 of its 3 links
-    and refuses, and with the elbows it makes **3 of 3** and c3_usb's chain refusals go 1 to 0. The
+    c3_usb's `EN` was the clearest of the four cases: with B.0's shapes alone it made 2 of its 3 links
+    and refused, and with the elbows it made **3 of 3** and c3_usb's chain refusals went 1 to 0 (until r3-grid). The
     test drives the pattern with the elbows suppressed, so the comparison is on this board and this
     copper rather than on a remembered number.
     """
@@ -783,8 +805,9 @@ def test_an_elbow_finishes_a_chain_the_shared_shapes_cannot():
         without = chain_run(ctx, spec)
     finally:
         chain_mod.link_shapes = real
-    assert without.links == (2, 3) and without.refusal is not None, without
-    assert without.refusal.what == "C_EN.1->U1.8", without.refusal.what
+    # Since r3-grid the shared shapes close it too: the sub-grid jog (`route_geom.SUBGRID_JOG_MM`) is no short leg, so the
+    # link the elbow used to finish has a legal shared shape now. The elbow's gain is not measurable on this board any more.
+    assert without.links == (3, 3) and without.refusal is None, without
 
 
 # --- the spec record ------------------------------------------------------------------------------

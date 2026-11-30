@@ -20,7 +20,7 @@ from .copper import _rotate
 from .model import Design
 from .pcb_place import _pins_of, _EDGE_OUT
 from .route_emit import Piece, seg_piece, via_piece
-from .route_scene import Scene
+from .route_scene import ADVISORY, Scene, clashes
 from .sexp import stable_uuid
 from .stackup import fanout_stagger
 
@@ -124,8 +124,18 @@ def fanout_pieces(design: Design, job: CompiledJob, board: str, scene: Scene, cl
                     vx = round(px, 4)
                 width = max(min(_width(job, net, default), across), stack.track_min)
                 owner = f"{ref}.{p.num}"
-                pieces.append(seg_piece(net, "fanout", layer, (px, py), (vx, vy), width, owner=owner, uuid=stable_uuid(board, "fanout", ref, p.num, "stub")))
-                pieces.append(via_piece(net, "fanout", (vx, vy), stack.via_diameter, stack.via_drill, owner=owner, uuid=stable_uuid(board, "fanout", ref, p.num, "via")))
+                stub = seg_piece(net, "fanout", layer, (px, py), (vx, vy), width, owner=owner, uuid=stable_uuid(board, "fanout", ref, p.num, "stub"))
+                via = via_piece(net, "fanout", (vx, vy), stack.via_diameter, stack.via_drill, owner=owner, uuid=stable_uuid(board, "fanout", ref, p.num, "via"))
+                # The lane is the hop's first (`_excluded`): copper already laid where this escape would stand (a hop of
+                # another net run along the row, core copper) keeps it, and the pad is left bare for the router to link
+                # directly. Nothing else here is checked: the escape is sized against its own row's pads. (r3-grid: on
+                # the DS2 Addon, R10 a grid step over put nRESET's hop through U1.4's GND escape, a short.)
+                laid = [c for c in clashes(scene, [stub, via], net) if c.rule not in ADVISORY and c.item.kind in ("track", "via")]
+                if laid:
+                    c = laid[0]
+                    notes.append({"ref": ref, "pad": p.num, "net": net, "via": (vx, vy), "skipped": f"{c.item.net or 'no net'} {c.item.kind} of {c.item.owner or 'no owner'} at {c.have:.3f} mm of {c.need:.3f} mm ({c.rule})"})
+                    continue
+                pieces.extend((stub, via))
                 notes.append({"ref": ref, "pad": p.num, "net": net, "via": (vx, vy)})
     return (pieces, notes)
 

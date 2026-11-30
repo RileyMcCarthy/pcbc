@@ -1,0 +1,24 @@
+[
+ {
+  "type": "net_conflict",
+  "severity": "warning",
+  "description": "No corresponding pin found in schematic",
+  "items": [
+   {
+    "description": "Pad 99 [BOOT] of U1 on F.Cu",
+    "uuid": "f830e335-6dfa-46e8-b66e-80b2c5252c72"
+   }
+  ]
+ },
+ {
+  "type": "net_conflict",
+  "severity": "warning",
+  "description": "No pad found for pin 6 (BOOT) in schematic",
+  "items": [
+   {
+    "description": "Footprint U1",
+    "uuid": "64961516-d820-43c9-839b-3b8f8ea27338"
+   }
+  ]
+ }
+]

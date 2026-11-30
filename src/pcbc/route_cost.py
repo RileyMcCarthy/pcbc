@@ -35,7 +35,8 @@ import math
 from dataclasses import dataclass, field
 
 from .route_emit import seg_piece, via_piece
-from .route_geom import MICRO_MM, aabb, clears, clip_len_in_box, hull_dist2, octile_path, qp, via_shape
+from .route_geom import MICRO_MM, aabb, clears, clip_len_in_box, far_apart, hull_dist2, is_octilinear, octile_path, pts_box, qp, via_shape
+from .route_grid import entry_breach, entry_pads, inside as _inside_shape
 from .route_scene import _MAX_NEED, antipad_clash, blocked
 
 DIRS = ((1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1))
@@ -280,8 +281,10 @@ def _ang(a, b, c) -> float:
 
 def short_legs(pts) -> int:
     """Legs under `MICRO_MM` — pcbc's own `track_segment_length (min 0.2mm)` rule: a bound on the
-    search, never a term in the objective."""
-    return sum(1 for a, b in zip(pts, pts[1:]) if 0.0 < math.dist(a, b) < MICRO_MM)
+    search, never a term in the objective. One sub-grid jog is forgiven (`route_geom.short_legs_beyond_jog`)."""
+    from .route_geom import short_legs_beyond_jog
+
+    return short_legs_beyond_jog(pts)
 
 
 def run_cost(pts, nc: NetCost, layer: str | None = None) -> float:
@@ -290,6 +293,11 @@ def run_cost(pts, nc: NetCost, layer: str | None = None) -> float:
     for i in range(1, len(pts) - 1):
         c += nc.bend_on(_ang(pts[i - 1], pts[i], pts[i + 1]), layer)
     return c
+
+
+def _sharp(pts) -> bool:
+    """Does the polyline turn by more than 90 degrees anywhere (a doubling back)?"""
+    return any(_ang(pts[i - 1], pts[i], pts[i + 1]) > 90.5 for i in range(1, len(pts) - 1))
 
 
 def _dedup(pts):
@@ -347,9 +355,9 @@ class Slack:
             if it.copper is None:
                 got = []
             elif it.kind == "track" and len(it.copper.pts) == 2:
-                got = _deep_parts(("track", it.copper.pts[0], it.copper.pts[-1], round(2 * it.copper.r, 6)), it.copper, self.rule.allowed, self.rule.clearance)
+                got = _deep_parts(("track", it.copper.pts[0], it.copper.pts[-1], round(2 * it.copper.r, 6)), it.copper, self.rule.allowed, self.rule.d)
             elif it.kind == "via":
-                got = _deep_parts(("via", it.at(), round(2 * it.copper.r, 6)), it.copper, self.rule.allowed, self.rule.clearance)
+                got = _deep_parts(("via", it.at(), round(2 * it.copper.r, 6)), it.copper, self.rule.allowed, self.rule.d)
             else:
                 got = [it.copper]
             self._parts[i] = got
@@ -389,6 +397,72 @@ class Slack:
                 best, who = d, -1
         return best, who
 
+    def holders(self, x: float, y: float, half: float) -> tuple[int, ...]:
+        """Every item that brings `at(x, y)` under `half` (-1 for the board edge), by id: what `ok` refuses this point
+        for, all of it. A point one item alone holds is freed by lifting that item; a point two hold is freed by
+        neither alone (`route_native.lift_blockers`)."""
+        out: list[int] = []
+        p = ((x, y),)
+        rule = self.rule
+        inside = rule.in_allowed((x, y)) if rule is not None else True
+        for i in self.scene.query(self.layer, (x, y, x, y), self.pad):
+            if i in self.ignore:
+                continue
+            it = self.scene.items[i]
+            if it.kind in ("lane", "edge") or self.layer not in it.layers:
+                continue
+            same = bool(self.net) and it.net == self.net
+            if same and not inside and rule.foreign(it):
+                if any(math.sqrt(hull_dist2(p, sh.pts)) - sh.r - rule.clearance < half for sh in self._foreign_parts(i, it)):
+                    out.append(i)
+                continue
+            if it.copper is not None and not same and math.sqrt(hull_dist2(p, it.copper.pts)) - it.copper.r - self.need(it.net) < half:
+                out.append(i)
+                continue
+            if it.hole is not None and not same and math.sqrt(hull_dist2(p, it.hole.pts)) - it.hole.r - self.h2c < half:
+                out.append(i)
+        o = self.scene.outline
+        if any(d < half for d in (x - o[0], y - o[1], o[2] - x, o[3] - y)):
+            out.append(-1)
+        return tuple(sorted(out))
+
+    def ok(self, x: float, y: float, half: float) -> bool:
+        """`at(x, y) >= half`, the same verdict, without the distances that cannot decide it: an item whose
+        point box is farther than `half` + its radius + what it is owed (`route_geom.far_apart`) cannot be
+        the one that brings `at` under `half`, and the first one that does ends the question."""
+        p = ((x, y),)
+        pb = (x, y, x, y)
+        rule = self.rule
+        inside = rule.in_allowed((x, y)) if rule is not None else True
+        for i in self.scene.query(self.layer, pb, self.pad):
+            if i in self.ignore:
+                continue
+            it = self.scene.items[i]
+            if it.kind in ("lane", "edge") or self.layer not in it.layers:
+                continue
+            same = bool(self.net) and it.net == self.net
+            if same and not inside and rule.foreign(it):
+                for sh in self._foreign_parts(i, it):
+                    if far_apart(pb, pts_box(sh), half + sh.r + rule.clearance):
+                        continue
+                    if math.sqrt(hull_dist2(p, sh.pts)) - sh.r - rule.clearance < half:
+                        return False
+                continue
+            if it.copper is not None and not same:
+                need = self.need(it.net)
+                sh = it.copper
+                if not far_apart(pb, pts_box(sh), half + sh.r + need) and math.sqrt(hull_dist2(p, sh.pts)) - sh.r - need < half:
+                    return False
+            if it.hole is not None and not same:
+                sh = it.hole
+                if not far_apart(pb, pts_box(sh), half + sh.r + self.h2c) and math.sqrt(hull_dist2(p, sh.pts)) - sh.r - self.h2c < half:
+                    return False
+        o = self.scene.outline
+        for d in (x - o[0], y - o[1], o[2] - x, o[3] - y):
+            if d < half:
+                return False
+        return True
+
     def at(self, x: float, y: float) -> float:
         best = math.inf
         p = ((x, y),)
@@ -427,6 +501,41 @@ class Slack:
         return best
 
 
+def own_entry_pads(scene, net: str, layer: str) -> tuple:
+    """`route_grid.entry_pads` of the net's pads on `layer`, kept on the scene (pads never change in a scene)."""
+    if not net:
+        return ()
+    memo = scene.__dict__.setdefault("_own_entry_pads", {})
+    got = memo.get((net, layer))
+    if got is None:
+        got = memo[(net, layer)] = entry_pads(it for it in scene.pads_of(net) if layer in it.layers)
+    return got
+
+
+def own_pad_cells(scene, lat, net: str, layer: str) -> frozenset:
+    """The lattice cells whose point lies inside the copper of a pad of `net` on `layer`: no lattice move
+    stands in a pad of its own net (the grid rule on pads; `Router.cell_free`). Kept on the scene per
+    (net, layer, lattice), since pads never change while a scene routes."""
+    if not net:
+        return frozenset()
+    memo = scene.__dict__.setdefault("_own_pad_cells", {})
+    key = (net, layer, lat.step, lat.x0, lat.y0, lat.nx, lat.ny)
+    got = memo.get(key)
+    if got is not None:
+        return got
+    cells = set()
+    for it in scene.pads_of(net):
+        if layer not in it.layers or it.copper is None:
+            continue
+        x0, y0, x1, y1 = aabb(it.copper)
+        for ix in range(max(0, math.ceil((x0 - lat.x0) / lat.step - 1e-9)), min(lat.nx - 1, math.floor((x1 - lat.x0) / lat.step + 1e-9)) + 1):
+            for iy in range(max(0, math.ceil((y0 - lat.y0) / lat.step - 1e-9)), min(lat.ny - 1, math.floor((y1 - lat.y0) / lat.step + 1e-9)) + 1):
+                if _inside_shape(it.copper, lat.pt(ix, iy)):
+                    cells.add((ix, iy))
+    got = memo[key] = frozenset(cells)
+    return got
+
+
 @dataclass
 class Lattice:
     step: float
@@ -460,6 +569,89 @@ def lattice_step(stack) -> float:
     return round(stack.track_min + stack.clearance_min, 6)
 
 
+# --- verdicts kept across links -------------------------------------------------------------------
+
+
+class Verdicts:
+    """Lattice-cell and via verdicts kept across the routers of one scene (`Scene.verdicts`), so a net's
+    second link does not judge again the cells its first link already judged (the waist board,
+    2026-10-16: the per-link caches were thrown away 247 times; on node half the cell and via verdicts
+    were repeats across links).
+
+    A verdict is a pure function of the scene near its point, of the net's numbers (the table's key)
+    and of `Scene._max_r` (the query pad). Copper is only ever added mid-route, so when `Scene.add`
+    writes an item every verdict whose query could have returned it is dropped — every point within
+    the table's radius of the item's box, the radius being the query pad plus one index cell, which is
+    how far `Scene.query` can reach — and a change of `_max_r` drops everything. Two kinds of item
+    cannot change a verdict of the net's own tables, so they drop nothing: copper of the net itself for
+    a cell (`Slack.ok` skips its own net when there is no junction rule, and a shared table never has
+    one), and copper of the net with no hole for a via (`route_scene._pair_clashes` judges a same-net
+    item by its hole alone, rule 3; `antipad_clash` asks only of holes). That is what makes the tables
+    last: every item a net's links add is the net's own. Only one net's tables are kept at a time
+    (`focus`): a net is routed once, and the tables of every net would not fit."""
+
+    BUCKET_MM = 2.0
+
+    def __init__(self, max_r: float):
+        self.max_r = max_r
+        self.net: str | None = None
+        self.tables: dict = {}  # key -> (radius, {bucket: {point key: verdict}})
+
+    def focus(self, net: str) -> None:
+        if net != self.net:
+            self.net = net
+            self.tables = {}
+
+    def table(self, key, radius: float) -> dict:
+        got = self.tables.get(key)
+        if got is None:
+            got = (radius, {})
+            self.tables[key] = got
+        return got[1]
+
+    @classmethod
+    def bucket(cls, p) -> tuple[int, int]:
+        return (math.floor(p[0] / cls.BUCKET_MM), math.floor(p[1] / cls.BUCKET_MM))
+
+    def added(self, scene, items) -> None:
+        if scene._max_r != self.max_r:
+            scene.verdicts = None
+            return
+        B = self.BUCKET_MM
+        for it in items:
+            x0, y0, x1, y1 = it.box()
+            own = bool(self.net) and it.net == self.net
+            for key, (radius, buckets) in self.tables.items():
+                if not buckets:
+                    continue
+                if own and (key[0] == "cell" or it.hole is None):
+                    continue
+                i0, i1 = math.floor((x0 - radius) / B), math.floor((x1 + radius) / B)
+                j0, j1 = math.floor((y0 - radius) / B), math.floor((y1 + radius) / B)
+                if (i1 - i0 + 1) * (j1 - j0 + 1) > len(buckets):
+                    for k in [k for k in buckets if i0 <= k[0] <= i1 and j0 <= k[1] <= j1]:
+                        del buckets[k]
+                else:
+                    for i in range(i0, i1 + 1):
+                        for j in range(j0, j1 + 1):
+                            buckets.pop((i, j), None)
+
+
+SHARE_VERDICTS = True
+"""Keep verdicts across links (`Verdicts`). A switch only so a test can route with and without and compare
+the copper: the answers must be the same either way."""
+
+
+def shared_verdicts(scene, net: str):
+    """The scene's `Verdicts`, focused on `net` (made when there is none)."""
+    v = scene.verdicts
+    if v is None:
+        v = Verdicts(scene._max_r)
+        scene.verdicts = v
+    v.focus(net)
+    return v
+
+
 # --- the router --------------------------------------------------------------------------------------
 
 
@@ -486,11 +678,12 @@ class Router:
     """One net's router over the live scene. `link(a, b)` returns a list of `(layer, pts)` runs joined
     by vias at their shared ends, or None."""
 
-    def __init__(self, scene, nc: NetCost, layers, *, ignore=frozenset(), exempt=frozenset(), vias_left: int | None = None, budget: int | None = None):
+    def __init__(self, scene, nc: NetCost, layers, *, ignore=frozenset(), exempt=frozenset(), vias_left: int | None = None, budget: int | None = None, step: float | None = None):
         self.scene = scene
         self.nc = nc
         self.layers = tuple(layers)
-        self.step = lattice_step(scene.stack)
+        # `step` is for measurement only (`route_native.lift_blockers`): the router lays copper on `lattice_step`'s.
+        self.step = lattice_step(scene.stack) if step is None else step
         o = scene.outline
         self.lat = Lattice(self.step, o[0], o[1], max(2, int((o[2] - o[0]) / self.step) + 1), max(2, int((o[3] - o[1]) / self.step) + 1))
         self.ignore = frozenset(ignore)
@@ -506,8 +699,20 @@ class Router:
         self.budget = BUDGET if budget is None else budget
         self.calls = 0
         self.expanded = 0
+        self.exhausted = False  # a search of this router stopped at `budget` (its "no route" is unproven)
+        self.closest = math.inf  # the least estimate to the goal any expanded cell had: how near a failed search came
+        # Measurement only (`route_native.lift_blockers`): {cell (ix, iy, layer): its lattice distance to the goal}, the
+        # search's estimate in place of the straight one (a lower bound, so the search finds what it would; a cell with
+        # none cannot reach the goal and is not pushed).
+        self.hfield: dict | None = None
         self.lanes = [(it.owner.split(" ")[0], aabb(it.copper), min(aabb(it.copper)[2] - aabb(it.copper)[0], aabb(it.copper)[3] - aabb(it.copper)[1])) for it in scene.items if it.kind == "lane" and it.copper is not None]
         self.smd = [it for it in scene.items if it.kind == "pad" and it.net == nc.net and it.hole is None and it.copper is not None]
+        # The grid rule on pads (owner, 2026-10-17): copper enters a pad of its own net straight, along a pad
+        # axis through the pad's centre, and jogs outside it. `legal` refuses any other entry
+        # (`route_grid.entry_breach`), and the lattice has no cell inside a pad of the net (`own_pad_cells`):
+        # a pad is reached only by the axis stubs `_ends` builds, never by a lattice move across it.
+        self.own_pads = {L: own_entry_pads(scene, nc.net, L) for L in self.layers}
+        self.pad_cells = {L: own_pad_cells(scene, self.lat, nc.net, L) for L in self.layers}
         self.last_hits: dict[int, int] = {}
         # A layer change carrying a current places its via group (§4.3): a flow-through line, laid as
         # one macro move of the search. One barrel holds it otherwise, as before.
@@ -521,15 +726,42 @@ class Router:
         # most `constraints.PAD_NECK_MAX_MM` from the pad's edge, and then runs at full width (`_neck_ends`).
         self.necks: dict = {}
         self.allow_neck = False  # set by `link` for its second search only: a neck is a compromise, used only when no full-width route exists
+        # Verdicts shared with the other links of this net (`Verdicts`): only for a router whose answers
+        # depend on nothing but the scene and the net's numbers — no junction rule (it is the link's own),
+        # no ignored items.
+        self._cells_kept: dict = {}
+        self._vias_kept = None
+        if SHARE_VERDICTS and nc.rule is None and not self.ignore and step is None:
+            from .route_scene import ANTIPAD_QUERY_MM, CELL_MM
+
+            ver = shared_verdicts(scene, nc.net)
+            reach = scene._max_r + _MAX_NEED + CELL_MM  # `Slack.pad` and one index cell: as far as `Scene.query` looks
+            self._cells_kept = {L: ver.table(("cell", L, self.nc.width_on(L)), reach) for L in self.layers}
+            anti = [
+                2 * max(z.pad_clearance, scene.table.between(z.net, nc.net)[0]) + z.min_thickness + nc.via_dia + ANTIPAD_QUERY_MM
+                for z in scene.zone_rules
+                if z.net != nc.net and z.layer in scene.layers and z.min_thickness > 0.0
+            ]
+            self._vias_kept = ver.table(("via", nc.via_dia, nc.via_drill, self.exempt, tuple(scene.zone_rules)), max([nc.via_dia / 2.0 + reach, *(a + CELL_MM for a in anti)]))
 
     # -- legality --------------------------------------------------------------------------------
 
     def cell_free(self, L, ix, iy) -> bool:
         f = self.free[L]
         v = f.get((ix, iy))
+        if v is None and (ix, iy) in self.pad_cells[L]:
+            v = f[(ix, iy)] = False
         if v is None:
             p = self.lat.pt(ix, iy)
-            v = self.slack[L].at(p[0], p[1]) >= self.nc.width_on(L) / 2.0
+            kept = self._cells_kept.get(L)
+            if kept is not None:
+                b = Verdicts.bucket(p)
+                got = kept.get(b)
+                v = got.get((ix, iy)) if got is not None else None
+            if v is None:
+                v = self.slack[L].ok(p[0], p[1], self.nc.width_on(L) / 2.0)
+                if kept is not None:
+                    kept.setdefault(b, {})[(ix, iy)] = v
             f[(ix, iy)] = v
         return v
 
@@ -552,6 +784,11 @@ class Router:
         for p in ps:
             if not self._lane_ok(p.a, p.b, L, p.w):
                 return False
+        if any(not is_octilinear((p.a, p.b)) for p in ps):
+            return False  # the grid rule: every segment 0, 45 or 90 degrees, exactly
+        pads = self.own_pads.get(L)
+        if pads and any(entry_breach((p.a, p.b), pads) is not None for p in ps):
+            return False  # the grid rule: a pad of the net is entered along its axis through its centre
         hit = blocked(self.scene, ps, self.nc.net, ignore=ignore)
         if hit is not None:
             self.last_hits[hit.item.id] = self.last_hits.get(hit.item.id, 0) + 1
@@ -568,34 +805,48 @@ class Router:
         v = self.via_ok.get(at)
         if v is not None:
             return v
-        v = self._via_legal(at)
+        kept = self._vias_kept
+        got = None
+        if kept is not None:
+            b = Verdicts.bucket(at)
+            row = kept.get(b)
+            got = row.get(at) if row is not None else None
+        if got is None:
+            got = self._via_legal(at)
+            if kept is not None:
+                kept.setdefault(b, {})[at] = got
+        v, hit = got
+        if hit is not None:
+            # What blocked it is counted once per router, kept verdict or not, as the router's own
+            # cache always counted it (`last_hits` names a failed link's blockers).
+            self.last_hits[hit] = self.last_hits.get(hit, 0) + 1
         self.via_ok[at] = v
         return v
 
-    def _via_legal(self, at) -> bool:
+    def _via_legal(self, at) -> tuple[bool, int | None]:
+        """(the verdict, the id of the item `blocked` names when that is what refuses it)."""
         nc = self.nc
         p = via_piece(nc.net, "route", at, nc.via_dia, nc.via_drill)
         hit = blocked(self.scene, [p], nc.net, ignore=self.ignore)
         if hit is not None:
-            self.last_hits[hit.item.id] = self.last_hits.get(hit.item.id, 0) + 1
-            return False
+            return False, hit.item.id
         ring = via_shape(at, nc.via_dia)
         floor = self.scene.stack.clearance_min
         for it in self.smd:
             if not clears(ring, it.copper, floor):
-                return False  # a via in (or against) an SMD pad of its own net: fab refuses via-in-pad
+                return False, None  # a via in (or against) an SMD pad of its own net: fab refuses via-in-pad
         for ref, box, _span in self.lanes:
             if ref in self.exempt:
                 continue
             x0, y0, x1, y1 = box
             r = nc.via_dia / 2.0
             if at[0] + r > x0 and at[0] - r < x1 and at[1] + r > y0 and at[1] - r < y1:
-                return False
+                return False, None
         if antipad_clash(self.scene, at, nc.via_dia, nc.net, ignore=self.ignore) is not None:
-            return False
+            return False, None
         if self.junction is not None and self.junction.clashes(self.scene, [p], ignore=self.ignore) is not None:
-            return False
-        return True
+            return False, None
+        return True, None
 
     # -- the via group (§4.3) ----------------------------------------------------------------------
 
@@ -669,6 +920,19 @@ class Router:
             goal_cells.setdefault(L, []).append((jx, jy))
         allg = sorted({c for v in goal_cells.values() for c in v})
         goal_cells["*"] = allg
+        hmemo: dict = {}
+
+        hfield = self.hfield
+
+        def h(ix, iy, L) -> float:
+            # `_h` is a pure function of the cell for this search's goals; a cell is pushed once per
+            # (arrival direction, via count), so its value is kept (the waist board: 22 % of the CPU).
+            k = (ix, iy, L)
+            v = hmemo.get(k)
+            if v is None:
+                v = self._h(goal_cells, ix, iy, L) if hfield is None else hfield.get(k, math.inf)
+                hmemo[k] = v
+            return v
         pq: list = []
         seen: dict = {}
         seq = 0
@@ -678,10 +942,17 @@ class Router:
             st = (ix, iy, L, d0, 0)
             if c < seen.get(st, math.inf):
                 seen[st] = c
-                heapq.heappush(pq, (c + self._h(goal_cells, ix, iy, L), c, seq, st, None))
+                heapq.heappush(pq, (c + h(ix, iy, L), c, seq, st, None))
                 seq += 1
         came: dict = {}
         n = 0
+        # The loop's constants, computed once with the same expressions the loop used to evaluate per
+        # move (so every cost is the same float): the step per direction, the turn cost per (layer,
+        # arriving direction + 1, leaving direction) — an entry stub may arrive with no direction (-1).
+        steps = [self.step * SQ2 if (dx and dy) else self.step for dx, dy in DIRS]
+        turns = {L: [[nc.turn_on(_turn_k(d0, di), L) for di in range(8)] for d0 in range(-1, 8)] for L in self.layers}
+        banned, free, cell_free = self.banned, self.free, self.cell_free
+        nx, ny = lat.nx, lat.ny
         while pq:
             f, c, _s, st, par = heapq.heappop(pq)
             if st in came:
@@ -689,6 +960,8 @@ class Router:
             if seen.get(st, math.inf) < c - 1e-12:
                 continue
             came[st] = par
+            if f - c < self.closest:
+                self.closest = f - c
             ix, iy, L, d0, nv = st
             if (ix, iy, L) in goal:
                 self.expanded += n
@@ -696,19 +969,24 @@ class Router:
             n += 1
             if n > self.budget:
                 self.expanded += n
+                self.exhausted = True
                 return None
+            turn = turns[L][d0 + 1]
+            fL = free[L]
             for di, (dx, dy) in enumerate(DIRS):
                 jx, jy = ix + dx, iy + dy
-                if not (0 <= jx < lat.nx and 0 <= jy < lat.ny):
+                if not (0 <= jx < nx and 0 <= jy < ny):
                     continue
-                if (L, jx, jy) in self.banned or not self.cell_free(L, jx, jy):
+                if (L, jx, jy) in banned:
                     continue
-                stepc = self.step * SQ2 if (dx and dy) else self.step
-                nc2 = c + stepc + nc.turn_on(_turn_k(d0, di), L)
+                v = fL.get((jx, jy))
+                if not (cell_free(L, jx, jy) if v is None else v):
+                    continue
+                nc2 = c + steps[di] + turn[di]
                 ns = (jx, jy, L, di, nv)
                 if nc2 < seen.get(ns, math.inf) - 1e-12:
                     seen[ns] = nc2
-                    heapq.heappush(pq, (nc2 + self._h(goal_cells, jx, jy, L), nc2, seq, ns, st))
+                    heapq.heappush(pq, (nc2 + h(jx, jy, L), nc2, seq, ns, st))
                     seq += 1
             if nv < self.via_cap:
                 for L2 in self.layers:
@@ -727,7 +1005,7 @@ class Router:
                             ns = (jx, jy, L2, gd, nv + 1)
                             if nc2 < seen.get(ns, math.inf) - 1e-12:
                                 seen[ns] = nc2
-                                heapq.heappush(pq, (nc2 + self._h(goal_cells, jx, jy, L2), nc2, seq, ns, st))
+                                heapq.heappush(pq, (nc2 + h(jx, jy, L2), nc2, seq, ns, st))
                                 seq += 1
                         continue
                     if not self.cell_free(L2, ix, iy):
@@ -738,7 +1016,7 @@ class Router:
                     ns = (ix, iy, L2, d0, nv + 1)
                     if nc2 < seen.get(ns, math.inf) - 1e-12:
                         seen[ns] = nc2
-                        heapq.heappush(pq, (nc2 + self._h(goal_cells, ix, iy, L2), nc2, seq, ns, st))
+                        heapq.heappush(pq, (nc2 + h(ix, iy, L2), nc2, seq, ns, st))
                         seq += 1
         self.expanded += n
         return None
@@ -756,7 +1034,11 @@ class Router:
         out = {}
         for L in (self.layers if only is None else tuple(x for x in self.layers if x in only)):
             got = 0
-            for (ix, iy) in self.lat.near(p, rings=3):
+            if pad is not None and L in pad.layers:
+                # A pad is left along one of its axes through its centre, and turns only outside it (the
+                # grid rule on pads): the stubs from its centre straight out past its edge, then on to a cell.
+                self._axis_ends(p, pad, L, out)
+            for (ix, iy) in (() if pad is not None and L in pad.layers else self.lat.near(p, rings=3)):
                 if got >= 6:
                     break
                 if (L, ix, iy) in self.banned or not self.cell_free(L, ix, iy):
@@ -785,6 +1067,82 @@ class Router:
                     out[(ix, iy, L)] = (pts, run_cost(pts, self.nc, L), _dir8(pts[-2], pts[-1]))
             self._neck_ends(p, pad, L, out)
         return out
+
+    AXIS_STUB_STEPS = 4
+    """How many points along each axis of a pad, past its edge at half-lattice steps, a stub may turn at."""
+
+    def _axis_ends(self, p, pad, L, out) -> None:
+        """The stubs out of a pad along its four axis directions: straight from the centre to a point on the axis at
+        or past the pad's edge (the copper's own box), then on to a lattice cell. The turn is outside the pad by
+        construction and `legal` (with `route_grid.entry_breach`) is the judge.
+
+        Two kinds, in this order. First the two-leg stubs: the straight run goes exactly as far as puts the cell on
+        a 45 degree line (or on the axis itself) from the turn, so the stub is one straight leg and one diagonal and
+        no leg is under `MICRO_MM` (the min-leg rule, which the dev tidy used to meet by joining vertices at
+        whatever angle they made); at most six per side. Then the turn at the edge (and half lattice steps past it)
+        with the octile path on to a nearby cell, kept for a cell when it is cheaper than the first kind's stub
+        there; its short leg is the tidy's to spend. Measured on the three boards (r2-grid wip6 -> wip8), the first
+        kind took KiCad's `track_segment_length` warnings from 4/4/9 to 2/1/4 on buck/c3_usb/node."""
+        from .route_scene import _SIDE_ORDER, _SIDES
+
+        # What refuses these stubs is not what blocked the search: a stuck pad's error names what holds the cells
+        # around it (`route_native._escape_blockers`, the refuters' buck33), so the stubs' refusals are not counted.
+        hits = dict(self.last_hits)
+        try:
+            self._axis_stubs(p, pad, L, out)
+        finally:
+            self.last_hits = hits
+
+    def _axis_stubs(self, p, pad, L, out) -> None:
+        from .route_scene import _SIDE_ORDER, _SIDES
+
+        cx, cy = qp(p)
+        x0, y0, x1, y1 = aabb(pad.copper)
+        rings = 3
+        for side in _SIDE_ORDER:
+            dx, dy = _SIDES[side]
+            edge = max((x1 - cx) if dx > 0 else (cx - x0) if dx < 0 else (y1 - cy) if dy > 0 else (cy - y0), 0.0)
+            reached = 0
+            e0 = qp((cx + dx * edge, cy + dy * edge))
+            for (ix, iy) in self.lat.near(e0, rings=rings + 1):
+                if (ix, iy, L) in out or (L, ix, iy) in self.banned or not self.cell_free(L, ix, iy):
+                    continue
+                c = self.lat.pt(ix, iy)
+                along = (c[0] - cx) * dx + (c[1] - cy) * dy  # how far out the cell is, along the axis
+                across = abs((c[0] - cx) * dy - (c[1] - cy) * dx)  # how far off the axis line
+                s = along - across  # the turn that puts the cell on a 45 degree line from it
+                if s < edge - 1e-9:
+                    continue
+                e = qp((cx + dx * s, cy + dy * s))
+                pts = _dedup([(cx, cy), e, c])
+                if len(pts) < 2 or not is_octilinear(pts) or short_legs(pts) or _sharp(pts):
+                    continue
+                if not self.legal(L, pts):
+                    continue
+                out[(ix, iy, L)] = (pts, run_cost(pts, self.nc, L), _dir8(pts[-2], pts[-1]))
+                reached += 1
+                if reached >= 6:
+                    break
+            for j in range(self.AXIS_STUB_STEPS):
+                s = edge + j * self.step / 2.0
+                e = qp((cx + dx * s, cy + dy * s))
+                for (ix, iy) in self.lat.near(e, rings=1)[:4]:
+                    if (L, ix, iy) in self.banned or not self.cell_free(L, ix, iy):
+                        continue
+                    c = self.lat.pt(ix, iy)
+                    for diag in (True, False):
+                        tail = [] if c == e else list(octile_path(e, c, diagonal_first=diag))
+                        pts = _straight(_dedup([(cx, cy), e, *tail]))
+                        if len(pts) < 2 or _sharp(pts):
+                            continue
+                        cost = run_cost(pts, self.nc, L)
+                        had = out.get((ix, iy, L))
+                        if had is not None and had[1] <= cost:
+                            break
+                        if not self.legal(L, pts):
+                            continue
+                        out[(ix, iy, L)] = (pts, cost, _dir8(pts[-2], pts[-1]))
+                        break
 
     def _neck_ends(self, p, pad, L, out) -> None:
         """Decision 1: the stubs out of a pad narrower than this link's width on `L`, each a neck at the pad's
@@ -895,17 +1253,28 @@ class Router:
 
     def tidy(self, L, pts):
         """Spend cost, if it must, to satisfy the min-leg rule: a bound outranks the objective."""
-        for _ in range(12):
+        for _ in range(24):
             n = short_legs(pts)
             if n == 0 or len(pts) < 3:
                 return pts
             moved = False
-            for i in range(1, len(pts) - 1):
-                cand = _straight(_dedup(list(pts[:i]) + list(pts[i + 1 :])))
-                if len(cand) < 2 or short_legs(cand) >= n:
-                    continue
-                if self.legal(L, cand):
-                    pts, moved = cand, True
+            # A window of one to three interior vertices dropped and the two vertices either side joined by an
+            # octile path, never by a straight line at whatever angle they make (the grid rule: every segment 0,
+            # 45 or 90 degrees). One vertex first, as before; a short leg between two corners needs both gone.
+            for span in (1, 2, 3):
+                for i in range(1, len(pts) - span):
+                    a, b = qp(pts[i - 1]), qp(pts[i + span])
+                    for diag in (True, False):
+                        mid = octile_path(a, b, diagonal_first=diag) if a != b else (a,)
+                        cand = _straight(_dedup(list(pts[: i - 1]) + list(mid) + list(pts[i + span + 1 :])))
+                        if len(cand) < 2 or short_legs(cand) >= n or not is_octilinear(cand):
+                            continue
+                        if self.legal(L, cand):
+                            pts, moved = cand, True
+                            break
+                    if moved:
+                        break
+                if moved:
                     break
             if not moved:
                 return pts
@@ -920,16 +1289,20 @@ class Router:
         self.groups = []
         self.neck_facts: list[str] = []
         both = tuple(L for L in self.layers if (la is None or L in la) and (lb is None or L in lb))
+        hits = dict(self.last_hits)
         if qp(a) != qp(b):
             for L in both:
-                for diag in (True, False):
-                    pts = octile_path(qp(a), qp(b), diagonal_first=diag)
+                for c, pts in self._direct(a, b, pa, pb, L):
+                    if best is not None and c >= best[0]:
+                        break
                     if short_legs(pts) == 0 and self.legal(L, pts):
-                        c = run_cost(pts, self.nc, L)
-                        if best is None or c < best[0]:
-                            best = (c, [(L, pts)])
+                        best = (c, [(L, pts)])
+                        break
         if best is not None:
             return best[1]
+        # The direct paths are tried before the search and are not it: a failed link names what blocked the search
+        # (more direct candidates are tried than on dev, one per pair of axis exits, and their refusals are not that).
+        self.last_hits = hits
         got = self._search(a, b, la=la, lb=lb, pa=pa, pb=pb)
         if got is None and self.nc.link and (pa is not None or pb is not None) and self._narrow_pad(pa, pb):
             # Decision 1: only when no full-width route exists does the link leave (or reach) a pad narrower
@@ -939,6 +1312,40 @@ class Router:
             got = self._search(a, b, la=la, lb=lb, pa=pa, pb=pb)
             if got is None:
                 self.neck_facts = [f for x, pad in ((a, pa), (b, pb)) if pad is not None for f in self._neck_short(x, pad)]
+        return got
+
+    def _direct(self, a, b, pa, pb, L):
+        """The single-layer paths straight from a to b, cheapest first, as (cost, pts): the octile paths between
+        them, and for a pad end its four axis exits (centre to the pad's edge along an axis, the turn outside the
+        pad, the grid rule on pads) joined by an octile path. `legal` still judges each."""
+
+        def exits(p, pad):
+            p = qp(p)
+            if pad is None or L not in pad.layers or pad.copper is None:
+                return [(p,)]
+            from .route_scene import _SIDE_ORDER, _SIDES
+
+            x0, y0, x1, y1 = aabb(pad.copper)
+            out = []
+            for side in _SIDE_ORDER:
+                dx, dy = _SIDES[side]
+                edge = (x1 - p[0]) if dx > 0 else (p[0] - x0) if dx < 0 else (y1 - p[1]) if dy > 0 else (p[1] - y0)
+                out.append((p, qp((p[0] + dx * max(edge, 0.0), p[1] + dy * max(edge, 0.0)))))
+            return out
+
+        seen = set()
+        got = []
+        for h in exits(a, pa):
+            for t in exits(b, pb):
+                ha, tb = h[-1], t[-1]
+                mids = [()] if ha == tb else [octile_path(ha, tb, diagonal_first=d) for d in (True, False)]
+                for mid in mids:
+                    pts = _straight(_dedup([*h, *mid, *reversed(t)]))
+                    if len(pts) < 2 or pts in seen or _sharp(pts) or not is_octilinear(pts):
+                        continue
+                    seen.add(pts)
+                    got.append((run_cost(pts, self.nc, L), pts))
+        got.sort(key=lambda cp: (cp[0], cp[1]))
         return got
 
     NECK_PROBE_MM = 5.0

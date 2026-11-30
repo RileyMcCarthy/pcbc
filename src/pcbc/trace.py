@@ -52,7 +52,7 @@ ENV_NAMES = frozenset({"SOURCE_DATE_EPOCH"})
 # pcbc's own `PCBC_*` switches are read by pcbc (and recorded where they are read), not by the tools.
 CHILD_ENV_PREFIXES = ("KICAD",)
 # The records the build writes about its own outputs: never an input, and rewritten by later stages.
-STAMP_NAMES = frozenset({"inputs.json", "schematic.inputs.json"})
+STAMP_NAMES = frozenset({"inputs.json", "schematic.inputs.json", "emitted.json", "schematic.refused.json"})
 
 _ACTIVE: list["Trace"] = []
 _LOCK = threading.Lock()

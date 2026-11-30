@@ -14,3 +14,5 @@ def test_ci_workflow_exists():
     assert "c3_usb" in text
     assert "pcbc build" in text
     assert "ppa:kicad/kicad-10.0-releases" in text
+    # ngspice solves every current split the build judges (audit A2, `pcbc.ngspice`): both jobs install it.
+    assert text.count("ngspice") >= 2 and "--no-install-recommends ngspice" in text and "librsvg2-bin ngspice" in text

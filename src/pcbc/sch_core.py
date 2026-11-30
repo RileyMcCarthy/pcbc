@@ -521,20 +521,60 @@ def check_facts(design, board_name: str = "board.py") -> None:
             f"{f}:{ls[1]}: SchPlace({r!r}) is already written {'on this line' if ls[1] == ls[0] else f'at line {ls[0]}'}; a part takes one SchPlace(), and pcbc does not pick between them"
             for r, ls in twice
         ))
+    # A part of more than one unit is one sheet symbol per unit, named REF:UNIT (sch_units, §3.7).
+    from .sch_units import canonicalize, keys, multi, pin_fact, resolve_part, split_key, whole_fact
+
+    def part_of(label: str, key: str, what: str, *, whole: bool = False):
+        inst, _unit, fact = resolve_part(insts, key)
+        if inst is None:
+            return None
+        if fact:
+            raise ValueError(f"{label}: {fact}")
+        if not whole and _unit is None and multi(inst):
+            raise ValueError(f"{label}: {whole_fact(inst, what)}")
+        return inst
+
     for p in design.sch_places:
-        if p.ref not in insts:
-            raise ValueError(f"{f}:{p.line}: SchPlace({p.ref!r}): {board_name} has no part {p.ref}")
+        label = f"{f}:{p.line}: SchPlace({p.ref!r})"
+        if part_of(label, p.ref, "a SchPlace") is None:
+            raise ValueError(f"{label}: {board_name} has no part {p.ref}")
+        fact = pin_fact(insts, f"{p.ref}.{p.pin}") if p.pin else None
+        if fact:
+            raise ValueError(f"{label}: pin={p.pin!r}: {fact}")
         for key in ("to", "along", "align"):
             v = getattr(p, key)
-            if v and v.split(".", 1)[0] not in insts:
-                raise ValueError(f"{f}:{p.line}: SchPlace({p.ref!r}): {key}={v!r} names {v.split('.', 1)[0]}, and {board_name} has no such part")
-        if p.below and p.below not in insts:
-            raise ValueError(f"{f}:{p.line}: SchPlace({p.ref!r}): below={p.below!r}, and {board_name} has no such part")
+            if v and part_of(label, v.split(".", 1)[0], f"{key}=", whole=True) is None:
+                raise ValueError(f"{label}: {key}={v!r} names {v.split('.', 1)[0]}, and {board_name} has no such part")
+            fact = pin_fact(insts, v) if v else None
+            if fact:
+                raise ValueError(f"{label}: {key}={v!r}: {fact}")
+        if p.below and part_of(label, p.below, "below=") is None:
+            raise ValueError(f"{label}: below={p.below!r}, and {board_name} has no such part")
+    for t in design.sch_texts:
+        label = f"{f}:{t.line}: SchText({t.ref!r}, {t.field!r})"
+        if part_of(label, t.ref, "a SchText") is None:
+            raise ValueError(f"{label}: {board_name} has no part {t.ref}")
+    for r in design.sch_regions:
+        for m in r.members:
+            if part_of(f"{f}:{r.line}: SchRegion({r.name!r})", m, "members", whole=True) is None:
+                raise ValueError(f"{f}:{r.line}: SchRegion({r.name!r}): members names {m}, and {board_name} has no such part")
+    for s in (*design.sch_labels, *design.sch_powers):
+        fact = pin_fact(insts, s.pin)
+        if fact:
+            raise ValueError(f"{f}:{s.line}: {type(s).__name__[:-4]}({s.net!r}, pin={s.pin!r}): {fact}")
+    # A part of units in `members` stands for its units no other region names; when other regions name every one, it
+    # stands for none, and the line says nothing.
+    unit_home = {m: r for r in design.sch_regions for m in r.members if split_key(m)[1] is not None}
+    for r in design.sch_regions:
+        for m in r.members:
+            inst = insts.get(m)
+            if inst is not None and multi(inst) and all(k in unit_home and unit_home[k] is not r for k in keys(inst)):
+                where = ", ".join(f"{k} in SchRegion({unit_home[k].name!r}) at line {unit_home[k].line}" for k in keys(inst))
+                raise ValueError(f"{f}:{r.line}: SchRegion({r.name!r}): members names {m}, and every unit of {m} is a member of another region by name ({where})")
+    canonicalize(design)
     region_of: dict[str, object] = {}
     for r in design.sch_regions:
         for m in r.members:
-            if m not in insts:
-                raise ValueError(f"{f}:{r.line}: SchRegion({r.name!r}): members names {m}, and {board_name} has no such part")
             if m in region_of:
                 other = region_of[m]
                 raise ValueError(f"{f}:{r.line}: SchRegion({r.name!r}): {m} is already a member of SchRegion({other.name!r}) at line {other.line}; a part is in one region")
@@ -578,15 +618,13 @@ def check_facts(design, board_name: str = "board.py") -> None:
     for n in design.sch_nets:
         if n.net not in nets:
             raise ValueError(f"{f}:{n.line}: SchNet({n.net!r}): {board_name} has no net {n.net}")
-    for t in design.sch_texts:
-        if t.ref not in insts:
-            raise ValueError(f"{f}:{t.line}: SchText({t.ref!r}, {t.field!r}): {board_name} has no part {t.ref}")
     for what, specs in (("SchLabel", design.sch_labels), ("SchPower", design.sch_powers)):
         for s in specs:
             label = f"{f}:{s.line}: {what}({s.net!r}, pin={s.pin!r})"
             if s.net not in nets:
                 raise ValueError(f"{label}: {board_name} has no net {s.net}")
             ref, tok = s.pin.split(".", 1)
+            ref = ref.split(":", 1)[0]
             inst = insts.get(ref)
             if inst is None:
                 raise ValueError(f"{label}: {board_name} has no part {ref}")

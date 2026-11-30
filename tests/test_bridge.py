@@ -231,11 +231,14 @@ def test_the_example_boards_say_nothing_about_bridges(name: str):
 # claim the design rests on is the weaker and true one: **all four overlap**, so there is no moat to
 # cut (`docs/stitch-plan.md` §8 item 5).
 DS2_AXES = (
-    ("x", (13.270, 37.750), (1.520, 41.928), 24.480),
+    # Re-measured 2026-10-18 (r3-grid: every origin on the 0.05 mm grid; each interval end moved under 0.25 mm, all four
+    # axes still overlap). Was x (13.270, 37.750) / (1.520, 41.928) 24.480, y (4.916, 24.130) / (3.200, 20.360) 15.444,
+    # u (21.058, 43.756) / (13.470, 41.668) 20.610, v (-2.291, 14.506) / (-13.322, 20.195) 16.797.
+    ("x", (13.300, 37.750), (1.300, 41.850), 24.450),
     # (2026-10-02: the 2026-10-01 re-record for decision 4's moves is undone; ds2 is placed as at the checkpoint.)
-    ("y", (4.916, 24.130), (3.200, 20.360), 15.444),
-    ("u", (21.058, 43.756), (13.470, 41.668), 20.610),
-    ("v", (-2.291, 14.506), (-13.322, 20.195), 16.797),
+    ("y", (4.875, 24.090), (3.250, 20.400), 15.525),
+    ("u", (21.079, 43.727), (13.485, 41.613), 20.534),
+    ("v", (-2.270, 14.549), (-13.506, 20.117), 16.819),
 )
 
 
@@ -254,7 +257,7 @@ def test_ds2_has_no_axis_that_separates_its_two_grounds():
     # The overall nearest GND/VSS pads are `U1.4` and `U1.5`, 0.3070 mm apart on a 0.65 mm TSSOP
     # pitch — a distance that names why the two grounds have to be tied somewhere, not a place to
     # tie them, because no part goes between two pins of one package.
-    assert "J1.2 and C7.2 come closest, 2.6675 mm apart" in move
+    assert "J1.2 and C7.2 come closest, 2.6500 mm apart" in move  # 2.6675 before r3-grid (J1 and C7 on the 0.05 mm grid)
     assert "no Bridge() names a part that ties them" in move and "Resistor(" not in move and "Place(\"" not in move, move
 
 

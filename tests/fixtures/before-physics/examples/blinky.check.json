@@ -1,0 +1,206 @@
+{
+ "board": "examples/blinky/blinky.star",
+ "facts": [
+  {
+   "at": {
+    "col": 1,
+    "file": "blinky.star",
+    "line": 34
+   },
+   "code": "rail.partial",
+   "items": [
+    "ripple_mv",
+    "transient_mv",
+    "step_a",
+    "step_ns"
+   ],
+   "message": "Rail(VCC): no ripple_mv=, transient_mv=, step_a=, step_ns=; the rail's budgets they set are not checked and the decoupling and loop budgets that derive from them are not derived (its voltage, which spacing derives from, is given)",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": "Rail(VCC)",
+   "severity": "warning",
+   "subject": {
+    "kind": "rail",
+    "net": "VCC"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 8,
+    "file": "components/KENTO/KT-0603R/part.star",
+    "line": 3
+   },
+   "code": "part.no_3d",
+   "items": [
+    "LED-SMD_L1.6-W0.8-R-RD.step"
+   ],
+   "message": "KT-0603R: its footprint names 3D model(s) not in the part directory: LED-SMD_L1.6-W0.8-R-RD.step; the board's render and assembly review have no body for it",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": {
+    "kind": "library",
+    "part": "components/KENTO/KT-0603R"
+   },
+   "trace": []
+  },
+  {
+   "at": {
+    "col": 1,
+    "file": "blinky.star",
+    "line": 7
+   },
+   "code": "part.registration",
+   "items": [],
+   "message": "0402WGF1001TCE (C21190): CPL rotation not registered: no JLC footprint for C21190 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C21190); the board footprint is not JLC's (it records no LCSC Part); KiCad's rotation is written: the part is its own turned self",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "note",
+   "subject": {
+    "kind": "library",
+    "part": "passive:R:0402:0402WGF1001TCE:C21190:UniOhm"
+   },
+   "trace": []
+  }
+ ],
+ "ok": true,
+ "registrations": [
+  {
+   "evidence": "no JLC footprint for C21190 in the part's directory or under the board's components/ (a .kicad_mod whose LCSC Part is C21190); the board footprint is not JLC's (it records no LCSC Part)",
+   "jlc_footprint": null,
+   "lcsc": "C21190",
+   "orientation_matters": false,
+   "part": "passive:R:0402:0402WGF1001TCE:C21190:UniOhm",
+   "shift": [
+    0.0,
+    0.0
+   ],
+   "status": "not_registered",
+   "theta": null
+  },
+  {
+   "evidence": "the board footprint is JLC's own for C2286 (its LCSC Part)",
+   "jlc_footprint": null,
+   "lcsc": "C2286",
+   "orientation_matters": true,
+   "part": "components/KENTO/KT-0603R",
+   "shift": [
+    0.0,
+    0.0
+   ],
+   "status": "identity",
+   "theta": 0
+  }
+ ],
+ "requirements": [
+  {
+   "at": {
+    "col": 1,
+    "file": "blinky.star",
+    "line": 34
+   },
+   "body": {
+    "Rail": {
+     "nominal": {
+      "source": {
+       "cite": "the host's Diodes AP2112K-3.3: AP2112 datasheet (2017-06), AP2112-3.3 Electrical Characteristics: VOUT 3.3 V, min x98.5 %, max x101.5 % (1 mA to 30 mA)",
+       "kind": "written"
+      },
+      "unit": "V",
+      "value": 3.3
+     },
+     "peak": null,
+     "ripple_mv": null,
+     "step_a": null,
+     "step_ns": null,
+     "tol_pct": {
+      "source": {
+       "cite": "the host's Diodes AP2112K-3.3: AP2112 datasheet (2017-06), AP2112-3.3 Electrical Characteristics: VOUT 3.3 V, min x98.5 %, max x101.5 % (1 mA to 30 mA)",
+       "kind": "written"
+      },
+      "unit": "%",
+      "value": 1.5
+     },
+     "transient_mv": null
+    }
+   },
+   "cite": "the host's Diodes AP2112K-3.3: AP2112 datasheet (2017-06), AP2112-3.3 Electrical Characteristics: VOUT 3.3 V, min x98.5 %, max x101.5 % (1 mA to 30 mA)",
+   "id": "Rail(VCC)",
+   "merges": [],
+   "subject": {
+    "kind": "rail",
+    "net": "VCC"
+   },
+   "trace": []
+  }
+ ],
+ "schema": "pcbc.check/1",
+ "stamp": {
+  "build": "32fa2178ee25fc83",
+  "inputs": {},
+  "options": {},
+  "pcbc_version": "0.1.0",
+  "reads": {
+   "@pcbc//fab/jlcpcb.star": "d40aa3be1b500c53b15ba87d039cc4d7fdaa071da9eba85b41af53a5ff235277",
+   "@pcbc//footprints/R_0402_1005Metric.kicad_mod": "e05c7605248c220836f642ed1f526133edf0374acdfd5bb2631e58b4e377acfb",
+   "@pcbc//symbols/Device_R.kicad_sym": "db1dd3eb60dbcc9e239d107e2d123ee253aefdd841186076e9df39444d4e11c7",
+   "blinky.star": "496c291d8f5eae53a28211c0c16cf1e12c1c0923f04848e98a463f26641373c6",
+   "components/KENTO/KT-0603R/KT-0603R.kicad_sym": "f5935cb4746785fb1c45fef3d73b617a9af130b4335a76a22fc40b21b7a46870",
+   "components/KENTO/KT-0603R/LED-SMD_L1.6-W0.8-R-RD.kicad_mod": "d91d61678348a488b6e4820ee6c3d7538ec1b5d47da13ebac4416a2c4b21fe1a",
+   "components/KENTO/KT-0603R/LED-SMD_L1.6-W0.8-R-RD.step?3d": "5ad38304b535c2987dbd24657c1a11b884984ff600d9f389deb0d4e634fee792",
+   "components/KENTO/KT-0603R/part.star": "18a6740fa29b3a19a08947af11566b8865dbde8a4dd72e458bf3c43b67f7b2d7"
+  },
+  "sha": "55fe4f665916261ff4feca2f8582b6259b5bb6fdbcc5a990c03254cdbf56ec5b",
+  "stage": "check",
+  "tools": {}
+ },
+ "summary": {
+  "errors": 0,
+  "instances": 2,
+  "nets": 3,
+  "notes": 1,
+  "parts": 2,
+  "requirements": 1,
+  "warnings": 2
+ },
+ "verdicts": [
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "blinky.star",
+     "line": 34
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "clearance",
+   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement",
+   "req": "Rail(VCC)",
+   "stage": "verify",
+   "status": "not_checked"
+  },
+  {
+   "affects": [
+    {
+     "col": 1,
+     "file": "blinky.star",
+     "line": 34
+    }
+   ],
+   "checker": null,
+   "evidence": [],
+   "property": "tolerance",
+   "reason": "judged at verify by ngspice (IR drop); check runs before placement",
+   "req": "Rail(VCC)",
+   "stage": "verify",
+   "status": "not_checked"
+  }
+ ]
+}

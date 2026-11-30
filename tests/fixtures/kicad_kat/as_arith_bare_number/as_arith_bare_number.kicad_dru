@@ -1,0 +1,6 @@
+(version 1)
+
+(rule "ar"
+	(constraint assertion "A.End_X - A.Start_X == 10")
+	(condition "A.Type == 'Track'")
+)

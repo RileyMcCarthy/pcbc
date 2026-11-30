@@ -1,0 +1,650 @@
+[
+ {
+  "item": {
+   "id": {
+    "value": "ce599d9f-9e96-56f0-8a5f-9260d8bca26d"
+   },
+   "intersheet_refs_field": {
+    "allow_auto_place": true,
+    "name": "Sheet References",
+    "text": {
+     "attributes": {
+      "angle": {},
+      "horizontal_alignment": "HA_CENTER",
+      "line_spacing": 1.0,
+      "multiline": true,
+      "size": {
+       "x_nm": "1270000",
+       "y_nm": "1270000"
+      },
+      "stroke_width": {},
+      "vertical_alignment": "VA_CENTER",
+      "visible": true
+     },
+     "position": {
+      "x_nm": "152400000",
+      "y_nm": "71120000"
+     },
+     "text": "${INTERSHEET_REFS}"
+    }
+   },
+   "locked": "LS_UNLOCKED",
+   "position": {
+    "x_nm": "152400000",
+    "y_nm": "71120000"
+   },
+   "shape": "SLSH_PASSIVE",
+   "spin_style": "SLSS_UP",
+   "text": {
+    "attributes": {
+     "angle": {
+      "value_degrees": 90.0
+     },
+     "horizontal_alignment": "HA_LEFT",
+     "line_spacing": 1.0,
+     "size": {
+      "x_nm": "1270000",
+      "y_nm": "1270000"
+     },
+     "stroke_width": {},
+     "vertical_alignment": "VA_CENTER",
+     "visible": true
+    },
+    "position": {
+     "x_nm": "152400000",
+     "y_nm": "71120000"
+    },
+    "text": "BOOT"
+   }
+  },
+  "type": "GlobalLabel"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "03990151-d14d-516f-aff8-ad5c229e6be3"
+   },
+   "intersheet_refs_field": {
+    "allow_auto_place": true,
+    "name": "Sheet References",
+    "text": {
+     "attributes": {
+      "angle": {},
+      "horizontal_alignment": "HA_CENTER",
+      "line_spacing": 1.0,
+      "multiline": true,
+      "size": {
+       "x_nm": "1270000",
+       "y_nm": "1270000"
+      },
+      "stroke_width": {},
+      "vertical_alignment": "VA_CENTER",
+      "visible": true
+     },
+     "position": {
+      "x_nm": "147320000",
+      "y_nm": "78740000"
+     },
+     "text": "${INTERSHEET_REFS}"
+    }
+   },
+   "locked": "LS_UNLOCKED",
+   "position": {
+    "x_nm": "147320000",
+    "y_nm": "78740000"
+   },
+   "shape": "SLSH_PASSIVE",
+   "spin_style": "SLSS_BOTTOM",
+   "text": {
+    "attributes": {
+     "angle": {
+      "value_degrees": 90.0
+     },
+     "horizontal_alignment": "HA_RIGHT",
+     "line_spacing": 1.0,
+     "size": {
+      "x_nm": "1270000",
+      "y_nm": "1270000"
+     },
+     "stroke_width": {},
+     "vertical_alignment": "VA_CENTER",
+     "visible": true
+    },
+    "position": {
+     "x_nm": "147320000",
+     "y_nm": "78740000"
+    },
+    "text": "FB"
+   }
+  },
+  "type": "GlobalLabel"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "59d7b307-7a2a-5914-85bd-d11663fbe75d"
+   },
+   "intersheet_refs_field": {
+    "allow_auto_place": true,
+    "name": "Sheet References",
+    "text": {
+     "attributes": {
+      "angle": {},
+      "horizontal_alignment": "HA_CENTER",
+      "line_spacing": 1.0,
+      "multiline": true,
+      "size": {
+       "x_nm": "1270000",
+       "y_nm": "1270000"
+      },
+      "stroke_width": {},
+      "vertical_alignment": "VA_CENTER",
+      "visible": true
+     },
+     "position": {
+      "x_nm": "147320000",
+      "y_nm": "73660000"
+     },
+     "text": "${INTERSHEET_REFS}"
+    }
+   },
+   "locked": "LS_UNLOCKED",
+   "position": {
+    "x_nm": "147320000",
+    "y_nm": "73660000"
+   },
+   "shape": "SLSH_PASSIVE",
+   "spin_style": "SLSS_RIGHT",
+   "text": {
+    "attributes": {
+     "angle": {},
+     "horizontal_alignment": "HA_LEFT",
+     "line_spacing": 1.0,
+     "size": {
+      "x_nm": "1270000",
+      "y_nm": "1270000"
+     },
+     "stroke_width": {},
+     "vertical_alignment": "VA_CENTER",
+     "visible": true
+    },
+    "position": {
+     "x_nm": "147320000",
+     "y_nm": "73660000"
+    },
+    "text": "EN"
+   }
+  },
+  "type": "GlobalLabel"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "65241a77-5852-5eaf-923f-c49485acf1b6"
+   },
+   "intersheet_refs_field": {
+    "allow_auto_place": true,
+    "name": "Sheet References",
+    "text": {
+     "attributes": {
+      "angle": {},
+      "horizontal_alignment": "HA_CENTER",
+      "line_spacing": 1.0,
+      "multiline": true,
+      "size": {
+       "x_nm": "1270000",
+       "y_nm": "1270000"
+      },
+      "stroke_width": {},
+      "vertical_alignment": "VA_CENTER",
+      "visible": true
+     },
+     "position": {
+      "x_nm": "152400000",
+      "y_nm": "88900000"
+     },
+     "text": "${INTERSHEET_REFS}"
+    }
+   },
+   "locked": "LS_UNLOCKED",
+   "position": {
+    "x_nm": "152400000",
+    "y_nm": "88900000"
+   },
+   "shape": "SLSH_PASSIVE",
+   "spin_style": "SLSS_LEFT",
+   "text": {
+    "attributes": {
+     "angle": {},
+     "horizontal_alignment": "HA_RIGHT",
+     "line_spacing": 1.0,
+     "size": {
+      "x_nm": "1270000",
+      "y_nm": "1270000"
+     },
+     "stroke_width": {},
+     "vertical_alignment": "VA_CENTER",
+     "visible": true
+    },
+    "position": {
+     "x_nm": "152400000",
+     "y_nm": "88900000"
+    },
+    "text": "SW"
+   }
+  },
+  "type": "GlobalLabel"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "72d7a8f5-bb0f-50e8-b454-0f20ec4a2c0f"
+   },
+   "intersheet_refs_field": {
+    "allow_auto_place": true,
+    "name": "Sheet References",
+    "text": {
+     "attributes": {
+      "angle": {},
+      "horizontal_alignment": "HA_CENTER",
+      "line_spacing": 1.0,
+      "multiline": true,
+      "size": {
+       "x_nm": "1270000",
+       "y_nm": "1270000"
+      },
+      "stroke_width": {},
+      "vertical_alignment": "VA_CENTER",
+      "visible": true
+     },
+     "position": {
+      "x_nm": "208280000",
+      "y_nm": "110490000"
+     },
+     "text": "${INTERSHEET_REFS}"
+    }
+   },
+   "locked": "LS_UNLOCKED",
+   "position": {
+    "x_nm": "208280000",
+    "y_nm": "110490000"
+   },
+   "shape": "SLSH_PASSIVE",
+   "spin_style": "SLSS_RIGHT",
+   "text": {
+    "attributes": {
+     "angle": {},
+     "horizontal_alignment": "HA_LEFT",
+     "line_spacing": 1.0,
+     "size": {
+      "x_nm": "1270000",
+      "y_nm": "1270000"
+     },
+     "stroke_width": {},
+     "vertical_alignment": "VA_CENTER",
+     "visible": true
+    },
+    "position": {
+     "x_nm": "208280000",
+     "y_nm": "110490000"
+    },
+    "text": "FB"
+   }
+  },
+  "type": "GlobalLabel"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "28800211-13e5-56a6-a939-9aa549eb14c5"
+   },
+   "intersheet_refs_field": {
+    "allow_auto_place": true,
+    "name": "Sheet References",
+    "text": {
+     "attributes": {
+      "angle": {},
+      "horizontal_alignment": "HA_CENTER",
+      "line_spacing": 1.0,
+      "multiline": true,
+      "size": {
+       "x_nm": "1270000",
+       "y_nm": "1270000"
+      },
+      "stroke_width": {},
+      "vertical_alignment": "VA_CENTER",
+      "visible": true
+     },
+     "position": {
+      "x_nm": "228600000",
+      "y_nm": "88900000"
+     },
+     "text": "${INTERSHEET_REFS}"
+    }
+   },
+   "locked": "LS_UNLOCKED",
+   "position": {
+    "x_nm": "228600000",
+    "y_nm": "88900000"
+   },
+   "shape": "SLSH_PASSIVE",
+   "spin_style": "SLSS_UP",
+   "text": {
+    "attributes": {
+     "angle": {
+      "value_degrees": 90.0
+     },
+     "horizontal_alignment": "HA_LEFT",
+     "line_spacing": 1.0,
+     "size": {
+      "x_nm": "1270000",
+      "y_nm": "1270000"
+     },
+     "stroke_width": {},
+     "vertical_alignment": "VA_CENTER",
+     "visible": true
+    },
+    "position": {
+     "x_nm": "228600000",
+     "y_nm": "88900000"
+    },
+    "text": "5V"
+   }
+  },
+  "type": "GlobalLabel"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "2b9ed5f9-2f10-5065-a914-833a0b281947"
+   },
+   "intersheet_refs_field": {
+    "allow_auto_place": true,
+    "name": "Sheet References",
+    "text": {
+     "attributes": {
+      "angle": {},
+      "horizontal_alignment": "HA_CENTER",
+      "line_spacing": 1.0,
+      "multiline": true,
+      "size": {
+       "x_nm": "1270000",
+       "y_nm": "1270000"
+      },
+      "stroke_width": {},
+      "vertical_alignment": "VA_CENTER",
+      "visible": true
+     },
+     "position": {
+      "x_nm": "109220000",
+      "y_nm": "71120000"
+     },
+     "text": "${INTERSHEET_REFS}"
+    }
+   },
+   "locked": "LS_UNLOCKED",
+   "position": {
+    "x_nm": "109220000",
+    "y_nm": "71120000"
+   },
+   "shape": "SLSH_PASSIVE",
+   "spin_style": "SLSS_LEFT",
+   "text": {
+    "attributes": {
+     "angle": {},
+     "horizontal_alignment": "HA_RIGHT",
+     "line_spacing": 1.0,
+     "size": {
+      "x_nm": "1270000",
+      "y_nm": "1270000"
+     },
+     "stroke_width": {},
+     "vertical_alignment": "VA_CENTER",
+     "visible": true
+    },
+    "position": {
+     "x_nm": "109220000",
+     "y_nm": "71120000"
+    },
+    "text": "GND"
+   }
+  },
+  "type": "GlobalLabel"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "861bf1aa-f6e3-5373-810e-1ee4deacd253"
+   },
+   "intersheet_refs_field": {
+    "allow_auto_place": true,
+    "name": "Sheet References",
+    "text": {
+     "attributes": {
+      "angle": {},
+      "horizontal_alignment": "HA_CENTER",
+      "line_spacing": 1.0,
+      "multiline": true,
+      "size": {
+       "x_nm": "1270000",
+       "y_nm": "1270000"
+      },
+      "stroke_width": {},
+      "vertical_alignment": "VA_CENTER",
+      "visible": true
+     },
+     "position": {
+      "x_nm": "60960000",
+      "y_nm": "76200000"
+     },
+     "text": "${INTERSHEET_REFS}"
+    }
+   },
+   "locked": "LS_UNLOCKED",
+   "position": {
+    "x_nm": "60960000",
+    "y_nm": "76200000"
+   },
+   "shape": "SLSH_PASSIVE",
+   "spin_style": "SLSS_UP",
+   "text": {
+    "attributes": {
+     "angle": {
+      "value_degrees": 90.0
+     },
+     "horizontal_alignment": "HA_LEFT",
+     "line_spacing": 1.0,
+     "size": {
+      "x_nm": "1270000",
+      "y_nm": "1270000"
+     },
+     "stroke_width": {},
+     "vertical_alignment": "VA_CENTER",
+     "visible": true
+    },
+    "position": {
+     "x_nm": "60960000",
+     "y_nm": "76200000"
+    },
+    "text": "VIN"
+   }
+  },
+  "type": "GlobalLabel"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "5c487d42-2976-531e-92c8-9d7206bcfa53"
+   },
+   "intersheet_refs_field": {
+    "allow_auto_place": true,
+    "name": "Sheet References",
+    "text": {
+     "attributes": {
+      "angle": {},
+      "horizontal_alignment": "HA_CENTER",
+      "line_spacing": 1.0,
+      "multiline": true,
+      "size": {
+       "x_nm": "1270000",
+       "y_nm": "1270000"
+      },
+      "stroke_width": {},
+      "vertical_alignment": "VA_CENTER",
+      "visible": true
+     },
+     "position": {
+      "x_nm": "111760000",
+      "y_nm": "73660000"
+     },
+     "text": "${INTERSHEET_REFS}"
+    }
+   },
+   "locked": "LS_UNLOCKED",
+   "position": {
+    "x_nm": "111760000",
+    "y_nm": "73660000"
+   },
+   "shape": "SLSH_PASSIVE",
+   "spin_style": "SLSS_LEFT",
+   "text": {
+    "attributes": {
+     "angle": {},
+     "horizontal_alignment": "HA_RIGHT",
+     "line_spacing": 1.0,
+     "size": {
+      "x_nm": "1270000",
+      "y_nm": "1270000"
+     },
+     "stroke_width": {},
+     "vertical_alignment": "VA_CENTER",
+     "visible": true
+    },
+    "position": {
+     "x_nm": "111760000",
+     "y_nm": "73660000"
+    },
+    "text": "SW"
+   }
+  },
+  "type": "GlobalLabel"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "16b7006d-108e-53c0-878a-b20fba3c0fce"
+   },
+   "intersheet_refs_field": {
+    "allow_auto_place": true,
+    "name": "Sheet References",
+    "text": {
+     "attributes": {
+      "angle": {},
+      "horizontal_alignment": "HA_CENTER",
+      "line_spacing": 1.0,
+      "multiline": true,
+      "size": {
+       "x_nm": "1270000",
+       "y_nm": "1270000"
+      },
+      "stroke_width": {},
+      "vertical_alignment": "VA_CENTER",
+      "visible": true
+     },
+     "position": {
+      "x_nm": "101600000",
+      "y_nm": "97790000"
+     },
+     "text": "${INTERSHEET_REFS}"
+    }
+   },
+   "locked": "LS_UNLOCKED",
+   "position": {
+    "x_nm": "101600000",
+    "y_nm": "97790000"
+   },
+   "shape": "SLSH_PASSIVE",
+   "spin_style": "SLSS_RIGHT",
+   "text": {
+    "attributes": {
+     "angle": {},
+     "horizontal_alignment": "HA_LEFT",
+     "line_spacing": 1.0,
+     "size": {
+      "x_nm": "1270000",
+      "y_nm": "1270000"
+     },
+     "stroke_width": {},
+     "vertical_alignment": "VA_CENTER",
+     "visible": true
+    },
+    "position": {
+     "x_nm": "101600000",
+     "y_nm": "97790000"
+    },
+    "text": "EN"
+   }
+  },
+  "type": "GlobalLabel"
+ },
+ {
+  "item": {
+   "id": {
+    "value": "7146a3d3-eb48-5b61-846b-8a0964fada90"
+   },
+   "intersheet_refs_field": {
+    "allow_auto_place": true,
+    "name": "Sheet References",
+    "text": {
+     "attributes": {
+      "angle": {},
+      "horizontal_alignment": "HA_CENTER",
+      "line_spacing": 1.0,
+      "multiline": true,
+      "size": {
+       "x_nm": "1270000",
+       "y_nm": "1270000"
+      },
+      "stroke_width": {},
+      "vertical_alignment": "VA_CENTER",
+      "visible": true
+     },
+     "position": {
+      "x_nm": "60960000",
+      "y_nm": "127000000"
+     },
+     "text": "${INTERSHEET_REFS}"
+    }
+   },
+   "locked": "LS_UNLOCKED",
+   "position": {
+    "x_nm": "60960000",
+    "y_nm": "127000000"
+   },
+   "shape": "SLSH_PASSIVE",
+   "spin_style": "SLSS_BOTTOM",
+   "text": {
+    "attributes": {
+     "angle": {
+      "value_degrees": 90.0
+     },
+     "horizontal_alignment": "HA_RIGHT",
+     "line_spacing": 1.0,
+     "size": {
+      "x_nm": "1270000",
+      "y_nm": "1270000"
+     },
+     "stroke_width": {},
+     "vertical_alignment": "VA_CENTER",
+     "visible": true
+    },
+    "position": {
+     "x_nm": "60960000",
+     "y_nm": "127000000"
+    },
+    "text": "GND"
+   }
+  },
+  "type": "GlobalLabel"
+ }
+]

@@ -49,6 +49,48 @@ _PROP = re.compile(r"\(property\s+(pad_prop_\w+)\)")
 _NET = re.compile(r'\(net\s+(?:\d+\s+)?"([^"]*)"\)')
 _PRIM_PTS = re.compile(r"\(xy\s+([-0-9.e+]+)\s+([-0-9.e+]+)\)")
 _PRIM_WIDTH = re.compile(r"\(width\s+([-0-9.e+]+)\)")
+_ZONE_CONNECT = re.compile(r"\(zone_connect\s+(\d+)\)")
+_THERMAL_GAP = re.compile(r"\(thermal_gap\s+([-0-9.e+]+)\)")
+_SPOKE_WIDTH = re.compile(r"\(thermal_(?:bridge_)?width\s+([-0-9.e+]+)\)")
+_SPOKE_ANGLE = re.compile(r"\(thermal_bridge_angle\s+([-0-9.e+]+)\)")
+
+
+@dataclass(frozen=True)
+class Relief:
+    """What KiCad 10 builds a thermal relief from, for a pad whose spokes `route_scene.pad_spokes` can draw
+    (`circle`, `rect`, `roundrect`, an `oval` that is not round): the pad's centre, its half size in its own
+    frame, its absolute angle, and the pad's own overrides of the zone's numbers (None where the pad says
+    nothing). `angle` is the spoke angle in the pad's frame: the pad's `(thermal_bridge_angle)`, else what
+    KiCad gives a pad that writes none, measured with pcbnew 10.0.6 on `tests/fixtures/plane_th`'s emitted
+    board (`PAD.GetThermalSpokeAngle()`): 45 on a circle, 90 on a roundrect.
+
+    None on a pad it does not describe (custom, trapezoid, a round oval): KiCad's spokes there follow
+    proxy segments or a bounding box this model does not draw, and a pad with no modelled spoke joins no
+    thermal fill, which can only leave the router a link KiCad would not need (`plane_islands_of`)."""
+
+    at: Pt
+    hx: float
+    hy: float
+    rot: float
+    circular: bool
+    angle: float
+    pth: bool
+    connect: int | None = None
+    """`(zone_connect n)`: 0 none, 1 thermal, 2 solid, 3 thermal on a through-hole pad only."""
+    gap: float | None = None
+    spoke: float | None = None
+
+
+def relief_of(sp: "PadSpec", at: Pt, rot: float) -> Relief | None:
+    """The pad's `Relief`, or None for a shape whose spokes are not modelled (see `Relief`)."""
+    if sp.kind not in ("smd", "thru_hole") or sp.shape not in ("circle", "rect", "roundrect", "oval"):
+        return None
+    if sp.shape == "oval" and sp.w == sp.h:
+        return None
+    circular = sp.shape == "circle"
+    w, h = (min(sp.w, sp.h), min(sp.w, sp.h)) if circular else (sp.w, sp.h)
+    angle = sp.spoke_angle if sp.spoke_angle is not None else (45.0 if circular else 90.0)
+    return Relief(at, w / 2.0, h / 2.0, rot, circular, angle, sp.kind == "thru_hole", sp.zone_connect, sp.thermal_gap, sp.spoke_width)
 
 DEFAULT_LAYERS = ("F.Cu", "B.Cu")
 """What `*.Cu` expands to when the caller does not say; `build_scene` always says."""
@@ -95,6 +137,8 @@ class PadGeom:
     (`pad_prop_bga`, `pad_prop_fiducial_glob`, `pad_prop_fiducial_loc`, `pad_prop_testpoint`,
     `pad_prop_heatsink`, `pad_prop_castellated`) and a reader that collapses them to one question
     would have to be widened by the next reader rather than asked a second question."""
+    relief: Relief | None = None
+    """What KiCad builds this pad's thermal relief from (`Relief`), None where it is not modelled."""
 
     @property
     def id(self) -> str:
@@ -181,6 +225,10 @@ class PadSpec:
     mask_margin: float = 0.0
     props: frozenset[str] = frozenset()
     net: str = ""
+    zone_connect: int | None = None  # `(zone_connect n)`, the pad's own override of the zone's mode
+    thermal_gap: float | None = None  # `(thermal_gap x)`, the pad's own override
+    spoke_width: float | None = None  # `(thermal_bridge_width x)` (or the older `(thermal_width x)`)
+    spoke_angle: float | None = None  # `(thermal_bridge_angle a)`
 
 
 def pad_spec(pad: str) -> PadSpec | None:
@@ -208,6 +256,9 @@ def pad_spec(pad: str) -> PadSpec | None:
     lm = _LAYERS.search(pad)
     mm = _MASK_MARGIN.search(pad)
     netm = _NET.search(pad)
+    # The four thermal overrides are the pad's own tokens, never a primitive's: read outside `(primitives`.
+    own = pad[:i] if i >= 0 else pad
+    zc, tg, sw, sa = (rx.search(own) for rx in (_ZONE_CONNECT, _THERMAL_GAP, _SPOKE_WIDTH, _SPOKE_ANGLE))
     return PadSpec(
         num=head.group(1),
         kind=head.group(2),
@@ -226,6 +277,10 @@ def pad_spec(pad: str) -> PadSpec | None:
         mask_margin=float(mm.group(1)) if mm else 0.0,
         props=frozenset(_PROP.findall(pad)),
         net=netm.group(1) if netm else "",
+        zone_connect=int(zc.group(1)) if zc else None,
+        thermal_gap=float(tg.group(1)) if tg else None,
+        spoke_width=float(sw.group(1)) if sw else None,
+        spoke_angle=float(sa.group(1)) if sa else None,
     )
 
 
@@ -358,6 +413,7 @@ def geoms_of(
                 mask_layers=mask,
                 mask_margin=sp.mask_margin,
                 prop=sp.props,
+                relief=relief_of(sp, (cx, cy), rot),
             )
         )
     return tuple(out)

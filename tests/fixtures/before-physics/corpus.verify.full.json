@@ -1,0 +1,6026 @@
+{
+ "buck/kicad-r1": {
+  "buck.gate-h2h.star": {
+   "facts": {
+    "analog.no_noise": {
+     "warning": 1
+    },
+    "arbiter.fill_stale": {
+     "warning": 2
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 5
+    },
+    "hygiene.fiducial": {
+     "error": 3
+    },
+    "hygiene.grid": {
+     "error": 3
+    },
+    "judge.angle": {
+     "error": 1
+    },
+    "judge.entry": {
+     "error": 5
+    },
+    "judge.junction": {
+     "error": 4
+    },
+    "judge.width": {
+     "error": 1
+    },
+    "parity.board_only": {
+     "note": 7
+    },
+    "parity.no_stackup": {
+     "warning": 1
+    },
+    "parity.pad_override": {
+     "note": 3
+    },
+    "part.no_3d": {
+     "warning": 3
+    },
+    "part.rating_volts": {
+     "error": 1
+    },
+    "part.registration": {
+     "note": 4
+    },
+    "switch.no_input": {
+     "warning": 1
+    },
+    "under.body_check": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 21
+    },
+    "verify.erc": {
+     "warning": 12
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 39,
+    "fail": 4,
+    "improvements": 0,
+    "not_checked": 0,
+    "notes": 14,
+    "pass": 10,
+    "regressions": 0,
+    "requirements": 10,
+    "warnings": 27
+   },
+   "verdicts": [
+    [
+     "NetReq(VIN)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(5V)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(SW)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(SW)",
+     "span",
+     "pass"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "current",
+     "fail"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "current",
+     "pass"
+    ],
+    [
+     "Path(5V:C_OUT1.1>R_FB_TOP.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "current",
+     "pass"
+    ],
+    [
+     "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
+     "inductance",
+     "pass"
+    ],
+    [
+     "NetReq(BOOT)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "Under(U1)",
+     "under",
+     "fail"
+    ]
+   ]
+  },
+  "buck.gate.star": {
+   "facts": {
+    "analog.no_noise": {
+     "warning": 1
+    },
+    "arbiter.fill_stale": {
+     "warning": 2
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 5
+    },
+    "hygiene.fiducial": {
+     "error": 3
+    },
+    "hygiene.grid": {
+     "error": 3
+    },
+    "judge.angle": {
+     "error": 1
+    },
+    "judge.entry": {
+     "error": 5
+    },
+    "judge.junction": {
+     "error": 4
+    },
+    "judge.width": {
+     "error": 1
+    },
+    "parity.board_only": {
+     "note": 7
+    },
+    "parity.field": {
+     "warning": 2
+    },
+    "parity.no_stackup": {
+     "warning": 1
+    },
+    "parity.pad_override": {
+     "note": 3
+    },
+    "parity.part_missing": {
+     "error": 1
+    },
+    "part.no_3d": {
+     "warning": 3
+    },
+    "part.registration": {
+     "note": 6
+    },
+    "switch.no_input": {
+     "warning": 1
+    },
+    "under.body_check": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 21
+    },
+    "verify.erc": {
+     "warning": 12
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 39,
+    "fail": 4,
+    "improvements": 0,
+    "not_checked": 0,
+    "notes": 16,
+    "pass": 10,
+    "regressions": 0,
+    "requirements": 10,
+    "warnings": 29
+   },
+   "verdicts": [
+    [
+     "NetReq(VIN)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(5V)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(SW)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(SW)",
+     "span",
+     "pass"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "current",
+     "fail"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "current",
+     "pass"
+    ],
+    [
+     "Path(5V:C_OUT1.1>R_FB_TOP.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "current",
+     "pass"
+    ],
+    [
+     "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
+     "inductance",
+     "pass"
+    ],
+    [
+     "NetReq(BOOT)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "Under(U1)",
+     "under",
+     "fail"
+    ]
+   ]
+  },
+  "buck.star": {
+   "facts": {
+    "analog.no_noise": {
+     "warning": 1
+    },
+    "arbiter.fill_stale": {
+     "warning": 2
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 5
+    },
+    "hygiene.fiducial": {
+     "error": 3
+    },
+    "hygiene.grid": {
+     "error": 3
+    },
+    "judge.angle": {
+     "error": 1
+    },
+    "judge.entry": {
+     "error": 5
+    },
+    "judge.junction": {
+     "error": 4
+    },
+    "loop.no_budget": {
+     "warning": 1
+    },
+    "net.volts_not_derived": {
+     "error": 1
+    },
+    "parity.board_only": {
+     "note": 7
+    },
+    "parity.no_stackup": {
+     "warning": 1
+    },
+    "parity.pad_override": {
+     "note": 3
+    },
+    "part.no_3d": {
+     "warning": 3
+    },
+    "part.rating_not_checked": {
+     "warning": 1
+    },
+    "part.rating_volts": {
+     "error": 1
+    },
+    "part.registration": {
+     "note": 4
+    },
+    "path.no_temp_rise": {
+     "error": 3
+    },
+    "switch.no_input": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 21
+    },
+    "verify.erc": {
+     "warning": 12
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 42,
+    "fail": 2,
+    "improvements": 0,
+    "not_checked": 6,
+    "notes": 14,
+    "pass": 3,
+    "regressions": 0,
+    "requirements": 8,
+    "warnings": 28
+   },
+   "verdicts": [
+    [
+     "NetReq(VIN)",
+     "clearance",
+     "not_checked"
+    ],
+    [
+     "NetReq(5V)",
+     "clearance",
+     "not_checked"
+    ],
+    [
+     "NetReq(SW)",
+     "span",
+     "pass"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Path(5V:C_OUT1.1>R_FB_TOP.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
+     "inductance",
+     "not_checked"
+    ]
+   ]
+  }
+ },
+ "buck/kicad-r2": {
+  "buck.gate-h2h.star": {
+   "facts": {
+    "analog.no_noise": {
+     "warning": 1
+    },
+    "arbiter.fill_stale": {
+     "warning": 2
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 5
+    },
+    "hygiene.fiducial": {
+     "error": 1
+    },
+    "hygiene.grid": {
+     "error": 4
+    },
+    "judge.angle": {
+     "error": 2
+    },
+    "judge.entry": {
+     "error": 19
+    },
+    "judge.junction": {
+     "error": 6
+    },
+    "judge.neck": {
+     "note": 1
+    },
+    "judge.sliver": {
+     "error": 1
+    },
+    "loop.withheld": {
+     "warning": 1
+    },
+    "parity.pad_override": {
+     "note": 1
+    },
+    "part.no_3d": {
+     "warning": 3
+    },
+    "part.rating_volts": {
+     "error": 1
+    },
+    "part.registration": {
+     "note": 4
+    },
+    "switch.no_input": {
+     "warning": 1
+    },
+    "under.body_check": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 23
+    },
+    "verify.erc": {
+     "warning": 12
+    },
+    "verify.narrow_branch": {
+     "note": 1
+    },
+    "verify.via_current": {
+     "error": 1
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 58,
+    "fail": 3,
+    "improvements": 0,
+    "not_checked": 1,
+    "notes": 7,
+    "pass": 10,
+    "regressions": 0,
+    "requirements": 10,
+    "warnings": 27
+   },
+   "verdicts": [
+    [
+     "NetReq(VIN)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(5V)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(SW)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(SW)",
+     "span",
+     "pass"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "current",
+     "fail"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "current",
+     "pass"
+    ],
+    [
+     "Path(5V:C_OUT1.1>R_FB_TOP.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "current",
+     "pass"
+    ],
+    [
+     "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
+     "inductance",
+     "not_checked"
+    ],
+    [
+     "NetReq(BOOT)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "Under(U1)",
+     "under",
+     "pass"
+    ]
+   ]
+  },
+  "buck.gate.star": {
+   "facts": {
+    "analog.no_noise": {
+     "warning": 1
+    },
+    "arbiter.fill_stale": {
+     "warning": 2
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 5
+    },
+    "hygiene.fiducial": {
+     "error": 1
+    },
+    "hygiene.grid": {
+     "error": 4
+    },
+    "judge.angle": {
+     "error": 2
+    },
+    "judge.entry": {
+     "error": 19
+    },
+    "judge.junction": {
+     "error": 6
+    },
+    "judge.neck": {
+     "note": 1
+    },
+    "judge.sliver": {
+     "error": 1
+    },
+    "loop.withheld": {
+     "warning": 1
+    },
+    "parity.field": {
+     "warning": 3
+    },
+    "parity.pad_override": {
+     "note": 1
+    },
+    "parity.part_missing": {
+     "error": 1
+    },
+    "part.no_3d": {
+     "warning": 3
+    },
+    "part.registration": {
+     "note": 6
+    },
+    "switch.no_input": {
+     "warning": 1
+    },
+    "under.body_check": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 23
+    },
+    "verify.erc": {
+     "warning": 12
+    },
+    "verify.narrow_branch": {
+     "note": 1
+    },
+    "verify.via_current": {
+     "error": 1
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 58,
+    "fail": 3,
+    "improvements": 0,
+    "not_checked": 1,
+    "notes": 9,
+    "pass": 10,
+    "regressions": 0,
+    "requirements": 10,
+    "warnings": 30
+   },
+   "verdicts": [
+    [
+     "NetReq(VIN)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(5V)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(SW)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(SW)",
+     "span",
+     "pass"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "current",
+     "fail"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "current",
+     "pass"
+    ],
+    [
+     "Path(5V:C_OUT1.1>R_FB_TOP.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "current",
+     "pass"
+    ],
+    [
+     "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
+     "inductance",
+     "not_checked"
+    ],
+    [
+     "NetReq(BOOT)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "Under(U1)",
+     "under",
+     "pass"
+    ]
+   ]
+  },
+  "buck.star": {
+   "facts": {
+    "analog.no_noise": {
+     "warning": 1
+    },
+    "arbiter.fill_stale": {
+     "warning": 2
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 5
+    },
+    "hygiene.fiducial": {
+     "error": 1
+    },
+    "hygiene.grid": {
+     "error": 4
+    },
+    "judge.angle": {
+     "error": 2
+    },
+    "judge.entry": {
+     "error": 19
+    },
+    "judge.junction": {
+     "error": 6
+    },
+    "judge.sliver": {
+     "error": 1
+    },
+    "loop.no_budget": {
+     "warning": 1
+    },
+    "loop.withheld": {
+     "warning": 1
+    },
+    "net.volts_not_derived": {
+     "error": 1
+    },
+    "parity.pad_override": {
+     "note": 1
+    },
+    "part.no_3d": {
+     "warning": 3
+    },
+    "part.rating_not_checked": {
+     "warning": 1
+    },
+    "part.rating_volts": {
+     "error": 1
+    },
+    "part.registration": {
+     "note": 4
+    },
+    "path.no_temp_rise": {
+     "error": 3
+    },
+    "switch.no_input": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 23
+    },
+    "verify.erc": {
+     "warning": 12
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 61,
+    "fail": 2,
+    "improvements": 0,
+    "not_checked": 6,
+    "notes": 5,
+    "pass": 3,
+    "regressions": 0,
+    "requirements": 8,
+    "warnings": 28
+   },
+   "verdicts": [
+    [
+     "NetReq(VIN)",
+     "clearance",
+     "not_checked"
+    ],
+    [
+     "NetReq(5V)",
+     "clearance",
+     "not_checked"
+    ],
+    [
+     "NetReq(SW)",
+     "span",
+     "pass"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Path(5V:C_OUT1.1>R_FB_TOP.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
+     "inductance",
+     "not_checked"
+    ]
+   ]
+  }
+ },
+ "buck/limits-r1": {
+  "buck.gate-h2h.star": {
+   "facts": {
+    "analog.no_noise": {
+     "warning": 1
+    },
+    "arbiter.fill_stale": {
+     "warning": 2
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 5
+    },
+    "hygiene.fiducial": {
+     "error": 2
+    },
+    "hygiene.grid": {
+     "error": 2
+    },
+    "judge.entry": {
+     "error": 8
+    },
+    "judge.junction": {
+     "error": 2
+    },
+    "parity.board_only": {
+     "note": 3
+    },
+    "parity.pad_override": {
+     "note": 4
+    },
+    "part.no_3d": {
+     "warning": 3
+    },
+    "part.rating_volts": {
+     "error": 1
+    },
+    "part.registration": {
+     "note": 4
+    },
+    "switch.no_input": {
+     "warning": 1
+    },
+    "under.body_check": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 20
+    },
+    "verify.erc": {
+     "warning": 12
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 35,
+    "fail": 2,
+    "improvements": 0,
+    "not_checked": 0,
+    "notes": 11,
+    "pass": 12,
+    "regressions": 0,
+    "requirements": 10,
+    "warnings": 26
+   },
+   "verdicts": [
+    [
+     "NetReq(VIN)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(5V)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(SW)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(SW)",
+     "span",
+     "pass"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "current",
+     "pass"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "current",
+     "pass"
+    ],
+    [
+     "Path(5V:C_OUT1.1>R_FB_TOP.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "current",
+     "pass"
+    ],
+    [
+     "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
+     "inductance",
+     "pass"
+    ],
+    [
+     "NetReq(BOOT)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "Under(U1)",
+     "under",
+     "fail"
+    ]
+   ]
+  },
+  "buck.gate.star": {
+   "facts": {
+    "analog.no_noise": {
+     "warning": 1
+    },
+    "arbiter.fill_stale": {
+     "warning": 2
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 5
+    },
+    "hygiene.fiducial": {
+     "error": 2
+    },
+    "hygiene.grid": {
+     "error": 2
+    },
+    "judge.entry": {
+     "error": 8
+    },
+    "judge.junction": {
+     "error": 2
+    },
+    "parity.board_only": {
+     "note": 3
+    },
+    "parity.field": {
+     "warning": 2
+    },
+    "parity.pad_override": {
+     "note": 4
+    },
+    "parity.part_missing": {
+     "error": 1
+    },
+    "part.no_3d": {
+     "warning": 3
+    },
+    "part.registration": {
+     "note": 6
+    },
+    "switch.no_input": {
+     "warning": 1
+    },
+    "under.body_check": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 20
+    },
+    "verify.erc": {
+     "warning": 12
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 35,
+    "fail": 2,
+    "improvements": 0,
+    "not_checked": 0,
+    "notes": 13,
+    "pass": 12,
+    "regressions": 0,
+    "requirements": 10,
+    "warnings": 28
+   },
+   "verdicts": [
+    [
+     "NetReq(VIN)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(5V)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(SW)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(SW)",
+     "span",
+     "pass"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "current",
+     "pass"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "current",
+     "pass"
+    ],
+    [
+     "Path(5V:C_OUT1.1>R_FB_TOP.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "current",
+     "pass"
+    ],
+    [
+     "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
+     "inductance",
+     "pass"
+    ],
+    [
+     "NetReq(BOOT)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "Under(U1)",
+     "under",
+     "fail"
+    ]
+   ]
+  },
+  "buck.star": {
+   "facts": {
+    "analog.no_noise": {
+     "warning": 1
+    },
+    "arbiter.fill_stale": {
+     "warning": 2
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 5
+    },
+    "hygiene.fiducial": {
+     "error": 2
+    },
+    "hygiene.grid": {
+     "error": 2
+    },
+    "judge.entry": {
+     "error": 8
+    },
+    "judge.junction": {
+     "error": 2
+    },
+    "loop.no_budget": {
+     "warning": 1
+    },
+    "net.volts_not_derived": {
+     "error": 1
+    },
+    "parity.board_only": {
+     "note": 3
+    },
+    "parity.pad_override": {
+     "note": 4
+    },
+    "part.no_3d": {
+     "warning": 3
+    },
+    "part.rating_not_checked": {
+     "warning": 1
+    },
+    "part.rating_volts": {
+     "error": 1
+    },
+    "part.registration": {
+     "note": 4
+    },
+    "path.no_temp_rise": {
+     "error": 3
+    },
+    "switch.no_input": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 20
+    },
+    "verify.erc": {
+     "warning": 12
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 39,
+    "fail": 1,
+    "improvements": 0,
+    "not_checked": 6,
+    "notes": 11,
+    "pass": 4,
+    "regressions": 0,
+    "requirements": 8,
+    "warnings": 27
+   },
+   "verdicts": [
+    [
+     "NetReq(VIN)",
+     "clearance",
+     "not_checked"
+    ],
+    [
+     "NetReq(5V)",
+     "clearance",
+     "not_checked"
+    ],
+    [
+     "NetReq(SW)",
+     "span",
+     "pass"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Path(5V:C_OUT1.1>R_FB_TOP.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
+     "inductance",
+     "not_checked"
+    ]
+   ]
+  }
+ },
+ "buck/limits-r2": {
+  "buck.gate-h2h.star": {
+   "facts": {
+    "analog.no_noise": {
+     "warning": 1
+    },
+    "arbiter.fill_stale": {
+     "warning": 2
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 5
+    },
+    "hygiene.fiducial": {
+     "error": 3
+    },
+    "hygiene.grid": {
+     "error": 5
+    },
+    "judge.entry": {
+     "error": 8
+    },
+    "judge.junction": {
+     "error": 3
+    },
+    "parity.board_only": {
+     "note": 3
+    },
+    "parity.pad_override": {
+     "note": 4
+    },
+    "part.no_3d": {
+     "warning": 3
+    },
+    "part.rating_volts": {
+     "error": 1
+    },
+    "part.registration": {
+     "note": 4
+    },
+    "switch.no_input": {
+     "warning": 1
+    },
+    "under.body_check": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 22
+    },
+    "verify.erc": {
+     "warning": 12
+    },
+    "verify.narrow_branch": {
+     "note": 2
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 42,
+    "fail": 3,
+    "improvements": 0,
+    "not_checked": 0,
+    "notes": 13,
+    "pass": 11,
+    "regressions": 0,
+    "requirements": 10,
+    "warnings": 26
+   },
+   "verdicts": [
+    [
+     "NetReq(VIN)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(5V)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(SW)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(SW)",
+     "span",
+     "pass"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "current",
+     "pass"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "current",
+     "pass"
+    ],
+    [
+     "Path(5V:C_OUT1.1>R_FB_TOP.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "current",
+     "pass"
+    ],
+    [
+     "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
+     "inductance",
+     "pass"
+    ],
+    [
+     "NetReq(BOOT)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "Under(U1)",
+     "under",
+     "fail"
+    ]
+   ]
+  },
+  "buck.gate.star": {
+   "facts": {
+    "analog.no_noise": {
+     "warning": 1
+    },
+    "arbiter.fill_stale": {
+     "warning": 2
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 5
+    },
+    "hygiene.fiducial": {
+     "error": 3
+    },
+    "hygiene.grid": {
+     "error": 5
+    },
+    "judge.entry": {
+     "error": 8
+    },
+    "judge.junction": {
+     "error": 3
+    },
+    "parity.board_only": {
+     "note": 3
+    },
+    "parity.field": {
+     "warning": 2
+    },
+    "parity.pad_override": {
+     "note": 4
+    },
+    "parity.part_missing": {
+     "error": 1
+    },
+    "part.no_3d": {
+     "warning": 3
+    },
+    "part.registration": {
+     "note": 6
+    },
+    "switch.no_input": {
+     "warning": 1
+    },
+    "under.body_check": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 22
+    },
+    "verify.erc": {
+     "warning": 12
+    },
+    "verify.narrow_branch": {
+     "note": 2
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 42,
+    "fail": 3,
+    "improvements": 0,
+    "not_checked": 0,
+    "notes": 15,
+    "pass": 11,
+    "regressions": 0,
+    "requirements": 10,
+    "warnings": 28
+   },
+   "verdicts": [
+    [
+     "NetReq(VIN)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(5V)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(SW)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(SW)",
+     "span",
+     "pass"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "current",
+     "pass"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "current",
+     "pass"
+    ],
+    [
+     "Path(5V:C_OUT1.1>R_FB_TOP.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "current",
+     "pass"
+    ],
+    [
+     "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
+     "inductance",
+     "pass"
+    ],
+    [
+     "NetReq(BOOT)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "Under(U1)",
+     "under",
+     "fail"
+    ]
+   ]
+  },
+  "buck.star": {
+   "facts": {
+    "analog.no_noise": {
+     "warning": 1
+    },
+    "arbiter.fill_stale": {
+     "warning": 2
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 5
+    },
+    "hygiene.fiducial": {
+     "error": 3
+    },
+    "hygiene.grid": {
+     "error": 5
+    },
+    "judge.entry": {
+     "error": 8
+    },
+    "judge.junction": {
+     "error": 3
+    },
+    "loop.no_budget": {
+     "warning": 1
+    },
+    "net.volts_not_derived": {
+     "error": 1
+    },
+    "parity.board_only": {
+     "note": 3
+    },
+    "parity.pad_override": {
+     "note": 4
+    },
+    "part.no_3d": {
+     "warning": 3
+    },
+    "part.rating_not_checked": {
+     "warning": 1
+    },
+    "part.rating_volts": {
+     "error": 1
+    },
+    "part.registration": {
+     "note": 4
+    },
+    "path.no_temp_rise": {
+     "error": 3
+    },
+    "switch.no_input": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 22
+    },
+    "verify.erc": {
+     "warning": 12
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 46,
+    "fail": 2,
+    "improvements": 0,
+    "not_checked": 6,
+    "notes": 11,
+    "pass": 3,
+    "regressions": 0,
+    "requirements": 8,
+    "warnings": 27
+   },
+   "verdicts": [
+    [
+     "NetReq(VIN)",
+     "clearance",
+     "not_checked"
+    ],
+    [
+     "NetReq(5V)",
+     "clearance",
+     "not_checked"
+    ],
+    [
+     "NetReq(SW)",
+     "span",
+     "pass"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Path(5V:C_OUT1.1>R_FB_TOP.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
+     "inductance",
+     "not_checked"
+    ]
+   ]
+  }
+ },
+ "buck/pcbc-r1": {
+  "buck.gate-h2h.star": {
+   "facts": {
+    "analog.no_noise": {
+     "warning": 1
+    },
+    "arbiter.fill_stale": {
+     "warning": 2
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 7
+    },
+    "hygiene.fiducial": {
+     "error": 3
+    },
+    "parity.board_only": {
+     "note": 3
+    },
+    "parity.board_only_attr": {
+     "error": 3
+    },
+    "parity.pad_override": {
+     "note": 3
+    },
+    "part.no_3d": {
+     "warning": 3
+    },
+    "part.rating_volts": {
+     "error": 1
+    },
+    "part.registration": {
+     "note": 4
+    },
+    "switch.no_input": {
+     "warning": 1
+    },
+    "under.body_check": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 4
+    },
+    "verify.erc": {
+     "warning": 10
+    },
+    "verify.sch_pcb": {
+     "error": 25
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 36,
+    "fail": 3,
+    "improvements": 0,
+    "not_checked": 0,
+    "notes": 10,
+    "pass": 11,
+    "regressions": 0,
+    "requirements": 10,
+    "warnings": 26
+   },
+   "verdicts": [
+    [
+     "NetReq(VIN)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(5V)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(SW)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(SW)",
+     "span",
+     "fail"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "current",
+     "pass"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "current",
+     "pass"
+    ],
+    [
+     "Path(5V:C_OUT1.1>R_FB_TOP.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "current",
+     "pass"
+    ],
+    [
+     "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
+     "inductance",
+     "fail"
+    ],
+    [
+     "NetReq(BOOT)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "Under(U1)",
+     "under",
+     "fail"
+    ]
+   ]
+  },
+  "buck.gate.star": {
+   "facts": {
+    "analog.no_noise": {
+     "warning": 1
+    },
+    "arbiter.fill_stale": {
+     "warning": 2
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 7
+    },
+    "hygiene.fiducial": {
+     "error": 3
+    },
+    "parity.board_only": {
+     "note": 3
+    },
+    "parity.board_only_attr": {
+     "error": 3
+    },
+    "parity.field": {
+     "warning": 3
+    },
+    "parity.pad_override": {
+     "note": 3
+    },
+    "parity.part_missing": {
+     "error": 1
+    },
+    "part.no_3d": {
+     "warning": 3
+    },
+    "part.registration": {
+     "note": 6
+    },
+    "switch.no_input": {
+     "warning": 1
+    },
+    "under.body_check": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 4
+    },
+    "verify.erc": {
+     "warning": 10
+    },
+    "verify.sch_pcb": {
+     "error": 25
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 36,
+    "fail": 3,
+    "improvements": 0,
+    "not_checked": 0,
+    "notes": 12,
+    "pass": 11,
+    "regressions": 0,
+    "requirements": 10,
+    "warnings": 29
+   },
+   "verdicts": [
+    [
+     "NetReq(VIN)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(5V)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(SW)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(SW)",
+     "span",
+     "fail"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "current",
+     "pass"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "current",
+     "pass"
+    ],
+    [
+     "Path(5V:C_OUT1.1>R_FB_TOP.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "current",
+     "pass"
+    ],
+    [
+     "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
+     "inductance",
+     "fail"
+    ],
+    [
+     "NetReq(BOOT)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "Under(U1)",
+     "under",
+     "fail"
+    ]
+   ]
+  },
+  "buck.star": {
+   "facts": {
+    "analog.no_noise": {
+     "warning": 1
+    },
+    "arbiter.fill_stale": {
+     "warning": 2
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 7
+    },
+    "hygiene.fiducial": {
+     "error": 3
+    },
+    "loop.no_budget": {
+     "warning": 1
+    },
+    "net.volts_not_derived": {
+     "error": 1
+    },
+    "parity.board_only": {
+     "note": 3
+    },
+    "parity.board_only_attr": {
+     "error": 3
+    },
+    "parity.pad_override": {
+     "note": 3
+    },
+    "part.no_3d": {
+     "warning": 3
+    },
+    "part.rating_not_checked": {
+     "warning": 1
+    },
+    "part.rating_volts": {
+     "error": 1
+    },
+    "part.registration": {
+     "note": 4
+    },
+    "path.no_temp_rise": {
+     "error": 3
+    },
+    "switch.no_input": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 4
+    },
+    "verify.erc": {
+     "warning": 10
+    },
+    "verify.sch_pcb": {
+     "error": 25
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 40,
+    "fail": 1,
+    "improvements": 0,
+    "not_checked": 6,
+    "notes": 10,
+    "pass": 4,
+    "regressions": 0,
+    "requirements": 8,
+    "warnings": 27
+   },
+   "verdicts": [
+    [
+     "NetReq(VIN)",
+     "clearance",
+     "not_checked"
+    ],
+    [
+     "NetReq(5V)",
+     "clearance",
+     "not_checked"
+    ],
+    [
+     "NetReq(SW)",
+     "span",
+     "fail"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Path(5V:C_OUT1.1>R_FB_TOP.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
+     "inductance",
+     "not_checked"
+    ]
+   ]
+  }
+ },
+ "buck/pcbc-r2": {
+  "buck.gate-h2h.star": {
+   "facts": {
+    "analog.no_noise": {
+     "warning": 1
+    },
+    "arbiter.fill_stale": {
+     "warning": 1
+    },
+    "arbiter.groups_replaced": {
+     "note": 1
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 7
+    },
+    "hygiene.fiducial": {
+     "error": 3
+    },
+    "judge.neck": {
+     "note": 1
+    },
+    "judge.sliver": {
+     "error": 1
+    },
+    "judge.width": {
+     "error": 1
+    },
+    "link.hint_form": {
+     "note": 3
+    },
+    "parity.board_only": {
+     "note": 2
+    },
+    "parity.board_only_attr": {
+     "error": 2
+    },
+    "parity.pad_override": {
+     "note": 2
+    },
+    "part.no_3d": {
+     "warning": 3
+    },
+    "part.rating_volts": {
+     "error": 1
+    },
+    "part.registration": {
+     "note": 4
+    },
+    "switch.no_input": {
+     "warning": 1
+    },
+    "under.body_check": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 8
+    },
+    "verify.erc": {
+     "warning": 10
+    },
+    "verify.sch_pcb": {
+     "error": 24
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 40,
+    "fail": 5,
+    "improvements": 0,
+    "not_checked": 0,
+    "notes": 13,
+    "pass": 9,
+    "regressions": 0,
+    "requirements": 10,
+    "warnings": 25
+   },
+   "verdicts": [
+    [
+     "NetReq(VIN)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(5V)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(SW)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(SW)",
+     "span",
+     "fail"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "current",
+     "fail"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "current",
+     "fail"
+    ],
+    [
+     "Path(5V:C_OUT1.1>R_FB_TOP.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "current",
+     "pass"
+    ],
+    [
+     "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
+     "inductance",
+     "fail"
+    ],
+    [
+     "NetReq(BOOT)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "Under(U1)",
+     "under",
+     "fail"
+    ]
+   ]
+  },
+  "buck.gate.star": {
+   "facts": {
+    "analog.no_noise": {
+     "warning": 1
+    },
+    "arbiter.fill_stale": {
+     "warning": 1
+    },
+    "arbiter.groups_replaced": {
+     "note": 1
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 7
+    },
+    "hygiene.fiducial": {
+     "error": 3
+    },
+    "judge.neck": {
+     "note": 1
+    },
+    "judge.sliver": {
+     "error": 1
+    },
+    "judge.width": {
+     "error": 1
+    },
+    "link.hint_form": {
+     "note": 3
+    },
+    "parity.board_only": {
+     "note": 2
+    },
+    "parity.board_only_attr": {
+     "error": 2
+    },
+    "parity.field": {
+     "warning": 3
+    },
+    "parity.pad_override": {
+     "note": 2
+    },
+    "parity.part_missing": {
+     "error": 1
+    },
+    "part.no_3d": {
+     "warning": 3
+    },
+    "part.registration": {
+     "note": 6
+    },
+    "switch.no_input": {
+     "warning": 1
+    },
+    "under.body_check": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 8
+    },
+    "verify.erc": {
+     "warning": 10
+    },
+    "verify.sch_pcb": {
+     "error": 24
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 40,
+    "fail": 5,
+    "improvements": 0,
+    "not_checked": 0,
+    "notes": 15,
+    "pass": 9,
+    "regressions": 0,
+    "requirements": 10,
+    "warnings": 28
+   },
+   "verdicts": [
+    [
+     "NetReq(VIN)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(5V)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(SW)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(SW)",
+     "span",
+     "fail"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "current",
+     "fail"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "current",
+     "fail"
+    ],
+    [
+     "Path(5V:C_OUT1.1>R_FB_TOP.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "current",
+     "pass"
+    ],
+    [
+     "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
+     "inductance",
+     "fail"
+    ],
+    [
+     "NetReq(BOOT)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "Under(U1)",
+     "under",
+     "fail"
+    ]
+   ]
+  },
+  "buck.star": {
+   "facts": {
+    "analog.no_noise": {
+     "warning": 1
+    },
+    "arbiter.fill_stale": {
+     "warning": 1
+    },
+    "arbiter.groups_replaced": {
+     "note": 1
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 7
+    },
+    "hygiene.fiducial": {
+     "error": 3
+    },
+    "judge.sliver": {
+     "error": 1
+    },
+    "link.hint_form": {
+     "note": 3
+    },
+    "loop.no_budget": {
+     "warning": 1
+    },
+    "net.volts_not_derived": {
+     "error": 1
+    },
+    "parity.board_only": {
+     "note": 2
+    },
+    "parity.board_only_attr": {
+     "error": 2
+    },
+    "parity.pad_override": {
+     "note": 2
+    },
+    "part.no_3d": {
+     "warning": 3
+    },
+    "part.rating_not_checked": {
+     "warning": 1
+    },
+    "part.rating_volts": {
+     "error": 1
+    },
+    "part.registration": {
+     "note": 4
+    },
+    "path.no_temp_rise": {
+     "error": 3
+    },
+    "switch.no_input": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 8
+    },
+    "verify.erc": {
+     "warning": 10
+    },
+    "verify.sch_pcb": {
+     "error": 24
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 43,
+    "fail": 1,
+    "improvements": 0,
+    "not_checked": 6,
+    "notes": 12,
+    "pass": 4,
+    "regressions": 0,
+    "requirements": 8,
+    "warnings": 26
+   },
+   "verdicts": [
+    [
+     "NetReq(VIN)",
+     "clearance",
+     "not_checked"
+    ],
+    [
+     "NetReq(5V)",
+     "clearance",
+     "not_checked"
+    ],
+    [
+     "NetReq(SW)",
+     "span",
+     "fail"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(SW:U1.SW>L1.1)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Path(5V:C_OUT1.1>R_FB_TOP.1)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
+     "inductance",
+     "not_checked"
+    ]
+   ]
+  }
+ },
+ "c3_usb/kicad-r1": {
+  "c3_usb.gate-h2h-land.star": {
+   "facts": {
+    "arbiter.fill_stale": {
+     "warning": 1
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 5
+    },
+    "arbiter.setup": {
+     "error": 1
+    },
+    "hygiene.fiducial": {
+     "error": 1
+    },
+    "hygiene.grid": {
+     "error": 11
+    },
+    "impedance.no_layer": {
+     "warning": 1
+    },
+    "judge.angle": {
+     "error": 9
+    },
+    "judge.entry": {
+     "error": 22
+    },
+    "judge.junction": {
+     "error": 30
+    },
+    "judge.sliver": {
+     "error": 21
+    },
+    "judge.tee": {
+     "error": 1
+    },
+    "pair.no_gap": {
+     "warning": 1
+    },
+    "pair.outside_validity": {
+     "warning": 5
+    },
+    "parity.pad_override": {
+     "note": 13
+    },
+    "part.mask_bridge": {
+     "error": 1
+    },
+    "part.no_3d": {
+     "warning": 6
+    },
+    "part.pad_gap_fab": {
+     "warning": 1
+    },
+    "part.pin_roles": {
+     "note": 3
+    },
+    "part.pin_spacing": {
+     "error": 1
+    },
+    "part.pin_spacing_bound": {
+     "error": 1
+    },
+    "part.registration": {
+     "note": 8
+    },
+    "thermal.no_rise": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 92
+    },
+    "verify.erc": {
+     "warning": 56
+    },
+    "verify.within_uncertainty": {
+     "warning": 1
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 191,
+    "fail": 7,
+    "improvements": 0,
+    "not_checked": 1,
+    "notes": 24,
+    "pass": 12,
+    "regressions": 0,
+    "requirements": 16,
+    "warnings": 79
+   },
+   "verdicts": [
+    [
+     "Pair(USB_DP/USB_DN)",
+     "impedance",
+     "fail"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "skew",
+     "pass"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "uncoupled",
+     "fail"
+    ],
+    [
+     "Path(USB_DP:J1.A6>U3.I/O1>U1.27)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(USB_DN:J1.A7>U3.I/O2>U1.26)",
+     "topology",
+     "fail"
+    ],
+    [
+     "NetReq(VBUS)",
+     "clearance",
+     "fail"
+    ],
+    [
+     "NetReq(3V3)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "current",
+     "pass"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "current",
+     "pass"
+    ],
+    [
+     "Thermal(U1.49)",
+     "thermal",
+     "not_checked"
+    ],
+    [
+     "Under(U1)",
+     "under",
+     "pass"
+    ],
+    [
+     "NetReq(USB_DP)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(USB_DN)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(CC1)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(CC2)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(BOOT)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(LED)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(LED_A)",
+     "clearance",
+     "pass"
+    ]
+   ]
+  },
+  "c3_usb.gate.star": {
+   "facts": {
+    "arbiter.fill_stale": {
+     "warning": 1
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 5
+    },
+    "arbiter.setup": {
+     "error": 1
+    },
+    "hygiene.fiducial": {
+     "error": 1
+    },
+    "hygiene.grid": {
+     "error": 11
+    },
+    "impedance.no_layer": {
+     "warning": 1
+    },
+    "judge.angle": {
+     "error": 9
+    },
+    "judge.entry": {
+     "error": 22
+    },
+    "judge.junction": {
+     "error": 18
+    },
+    "judge.open": {
+     "error": 5
+    },
+    "judge.sliver": {
+     "error": 21
+    },
+    "pair.no_gap": {
+     "warning": 1
+    },
+    "pair.outside_validity": {
+     "warning": 5
+    },
+    "parity.footprint": {
+     "error": 11
+    },
+    "parity.pad_gap": {
+     "error": 2,
+     "warning": 1
+    },
+    "parity.pad_override": {
+     "note": 13
+    },
+    "part.lcsc": {
+     "note": 1
+    },
+    "part.no_3d": {
+     "warning": 6
+    },
+    "part.pin_roles": {
+     "note": 3
+    },
+    "part.registration": {
+     "note": 8
+    },
+    "thermal.no_rise": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 92
+    },
+    "verify.erc": {
+     "warning": 56
+    },
+    "verify.within_uncertainty": {
+     "warning": 1
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 193,
+    "fail": 7,
+    "improvements": 0,
+    "not_checked": 2,
+    "notes": 25,
+    "pass": 11,
+    "regressions": 0,
+    "requirements": 16,
+    "warnings": 79
+   },
+   "verdicts": [
+    [
+     "Pair(USB_DP/USB_DN)",
+     "impedance",
+     "fail"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "skew",
+     "pass"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "uncoupled",
+     "fail"
+    ],
+    [
+     "Path(USB_DP:J1.A6>U3.I/O1>U1.27)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(USB_DN:J1.A7>U3.I/O2>U1.26)",
+     "topology",
+     "fail"
+    ],
+    [
+     "NetReq(VBUS)",
+     "clearance",
+     "fail"
+    ],
+    [
+     "NetReq(3V3)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "current",
+     "pass"
+    ],
+    [
+     "Thermal(U1.49)",
+     "thermal",
+     "not_checked"
+    ],
+    [
+     "Under(U1)",
+     "under",
+     "pass"
+    ],
+    [
+     "NetReq(USB_DP)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(USB_DN)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(CC1)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(CC2)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(BOOT)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(LED)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(LED_A)",
+     "clearance",
+     "pass"
+    ]
+   ]
+  },
+  "c3_usb.star": {
+   "facts": {
+    "arbiter.fill_stale": {
+     "warning": 1
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 5
+    },
+    "arbiter.setup": {
+     "error": 1
+    },
+    "hygiene.fiducial": {
+     "error": 1
+    },
+    "hygiene.grid": {
+     "error": 11
+    },
+    "judge.angle": {
+     "error": 9
+    },
+    "judge.entry": {
+     "error": 22
+    },
+    "judge.junction": {
+     "error": 30
+    },
+    "judge.sliver": {
+     "error": 21
+    },
+    "judge.tee": {
+     "error": 1
+    },
+    "net.volts_not_derived": {
+     "error": 1
+    },
+    "pair.no_gap": {
+     "warning": 1
+    },
+    "pair.no_skew": {
+     "warning": 1
+    },
+    "pair.no_tolerance": {
+     "warning": 1
+    },
+    "pair.no_uncoupled": {
+     "warning": 1
+    },
+    "parity.pad_override": {
+     "note": 13
+    },
+    "part.mask_bridge": {
+     "error": 1
+    },
+    "part.no_3d": {
+     "warning": 6
+    },
+    "part.pad_gap_fab": {
+     "warning": 1
+    },
+    "part.pin_roles": {
+     "note": 3
+    },
+    "part.pin_spacing": {
+     "error": 1
+    },
+    "part.pin_spacing_bound": {
+     "error": 1
+    },
+    "part.registration": {
+     "note": 8
+    },
+    "path.no_temp_rise": {
+     "error": 2
+    },
+    "thermal.no_rise": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 92
+    },
+    "verify.erc": {
+     "warning": 56
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 194,
+    "fail": 4,
+    "improvements": 0,
+    "not_checked": 8,
+    "notes": 24,
+    "pass": 0,
+    "regressions": 0,
+    "requirements": 8,
+    "warnings": 75
+   },
+   "verdicts": [
+    [
+     "Pair(USB_DP/USB_DN)",
+     "impedance",
+     "not_checked"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "skew",
+     "not_checked"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "uncoupled",
+     "not_checked"
+    ],
+    [
+     "Path(USB_DP:J1.A6>U3.1>U1.27)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(USB_DN:J1.A7>U3.3>U1.26)",
+     "topology",
+     "fail"
+    ],
+    [
+     "NetReq(VBUS)",
+     "clearance",
+     "not_checked"
+    ],
+    [
+     "NetReq(3V3)",
+     "clearance",
+     "not_checked"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Thermal(U1.49)",
+     "thermal",
+     "not_checked"
+    ]
+   ]
+  }
+ },
+ "c3_usb/kicad-r2": {
+  "c3_usb.gate-h2h-land.star": {
+   "facts": {
+    "arbiter.fill_stale": {
+     "warning": 1
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 7
+    },
+    "arbiter.setup": {
+     "error": 1
+    },
+    "hygiene.fiducial": {
+     "error": 1
+    },
+    "hygiene.grid": {
+     "error": 8
+    },
+    "impedance.no_layer": {
+     "warning": 1
+    },
+    "judge.angle": {
+     "error": 3
+    },
+    "judge.entry": {
+     "error": 9
+    },
+    "judge.junction": {
+     "error": 22
+    },
+    "judge.sliver": {
+     "error": 7
+    },
+    "judge.tee": {
+     "error": 1
+    },
+    "pair.asymmetric": {
+     "warning": 1
+    },
+    "pair.no_gap": {
+     "warning": 1
+    },
+    "pair.no_reference": {
+     "warning": 3
+    },
+    "pair.outside_validity": {
+     "warning": 3
+    },
+    "parity.no_stackup": {
+     "warning": 1
+    },
+    "parity.pad_override": {
+     "note": 5
+    },
+    "part.mask_bridge": {
+     "error": 1
+    },
+    "part.no_3d": {
+     "warning": 6
+    },
+    "part.pad_gap_fab": {
+     "warning": 1
+    },
+    "part.pin_roles": {
+     "note": 3
+    },
+    "part.pin_spacing": {
+     "error": 1
+    },
+    "part.pin_spacing_bound": {
+     "error": 1
+    },
+    "part.registration": {
+     "note": 8
+    },
+    "thermal.no_rise": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 71
+    },
+    "verify.erc": {
+     "warning": 56
+    },
+    "verify.within_uncertainty": {
+     "warning": 1
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 126,
+    "fail": 7,
+    "improvements": 0,
+    "not_checked": 1,
+    "notes": 16,
+    "pass": 12,
+    "regressions": 0,
+    "requirements": 16,
+    "warnings": 84
+   },
+   "verdicts": [
+    [
+     "Pair(USB_DP/USB_DN)",
+     "impedance",
+     "fail"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "skew",
+     "fail"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "uncoupled",
+     "fail"
+    ],
+    [
+     "Path(USB_DP:J1.A6>U3.I/O1>U1.27)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(USB_DN:J1.A7>U3.I/O2>U1.26)",
+     "topology",
+     "pass"
+    ],
+    [
+     "NetReq(VBUS)",
+     "clearance",
+     "fail"
+    ],
+    [
+     "NetReq(3V3)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "current",
+     "pass"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "current",
+     "pass"
+    ],
+    [
+     "Thermal(U1.49)",
+     "thermal",
+     "not_checked"
+    ],
+    [
+     "Under(U1)",
+     "under",
+     "pass"
+    ],
+    [
+     "NetReq(USB_DP)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(USB_DN)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(CC1)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(CC2)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(BOOT)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(LED)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(LED_A)",
+     "clearance",
+     "pass"
+    ]
+   ]
+  },
+  "c3_usb.gate.star": {
+   "facts": {
+    "arbiter.fill_stale": {
+     "warning": 1
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 7
+    },
+    "arbiter.setup": {
+     "error": 1
+    },
+    "hygiene.fiducial": {
+     "error": 1
+    },
+    "hygiene.grid": {
+     "error": 8
+    },
+    "impedance.no_layer": {
+     "warning": 1
+    },
+    "judge.angle": {
+     "error": 3
+    },
+    "judge.entry": {
+     "error": 9
+    },
+    "judge.junction": {
+     "error": 17
+    },
+    "judge.open": {
+     "error": 5
+    },
+    "judge.sliver": {
+     "error": 7
+    },
+    "pair.asymmetric": {
+     "warning": 1
+    },
+    "pair.no_gap": {
+     "warning": 1
+    },
+    "pair.no_reference": {
+     "warning": 3
+    },
+    "pair.outside_validity": {
+     "warning": 3
+    },
+    "parity.footprint": {
+     "error": 11
+    },
+    "parity.no_stackup": {
+     "warning": 1
+    },
+    "parity.pad_gap": {
+     "error": 2,
+     "warning": 1
+    },
+    "parity.pad_override": {
+     "note": 5
+    },
+    "part.lcsc": {
+     "note": 1
+    },
+    "part.no_3d": {
+     "warning": 6
+    },
+    "part.pin_roles": {
+     "note": 3
+    },
+    "part.registration": {
+     "note": 8
+    },
+    "thermal.no_rise": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 71
+    },
+    "verify.erc": {
+     "warning": 56
+    },
+    "verify.within_uncertainty": {
+     "warning": 1
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 135,
+    "fail": 7,
+    "improvements": 0,
+    "not_checked": 2,
+    "notes": 17,
+    "pass": 11,
+    "regressions": 0,
+    "requirements": 16,
+    "warnings": 84
+   },
+   "verdicts": [
+    [
+     "Pair(USB_DP/USB_DN)",
+     "impedance",
+     "fail"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "skew",
+     "fail"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "uncoupled",
+     "fail"
+    ],
+    [
+     "Path(USB_DP:J1.A6>U3.I/O1>U1.27)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(USB_DN:J1.A7>U3.I/O2>U1.26)",
+     "topology",
+     "pass"
+    ],
+    [
+     "NetReq(VBUS)",
+     "clearance",
+     "fail"
+    ],
+    [
+     "NetReq(3V3)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "current",
+     "pass"
+    ],
+    [
+     "Thermal(U1.49)",
+     "thermal",
+     "not_checked"
+    ],
+    [
+     "Under(U1)",
+     "under",
+     "pass"
+    ],
+    [
+     "NetReq(USB_DP)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(USB_DN)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(CC1)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(CC2)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(BOOT)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(LED)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(LED_A)",
+     "clearance",
+     "pass"
+    ]
+   ]
+  },
+  "c3_usb.star": {
+   "facts": {
+    "arbiter.fill_stale": {
+     "warning": 1
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 7
+    },
+    "arbiter.setup": {
+     "error": 1
+    },
+    "hygiene.fiducial": {
+     "error": 1
+    },
+    "hygiene.grid": {
+     "error": 8
+    },
+    "judge.angle": {
+     "error": 3
+    },
+    "judge.entry": {
+     "error": 9
+    },
+    "judge.junction": {
+     "error": 22
+    },
+    "judge.sliver": {
+     "error": 7
+    },
+    "judge.tee": {
+     "error": 1
+    },
+    "net.volts_not_derived": {
+     "error": 1
+    },
+    "pair.no_gap": {
+     "warning": 1
+    },
+    "pair.no_skew": {
+     "warning": 1
+    },
+    "pair.no_tolerance": {
+     "warning": 1
+    },
+    "pair.no_uncoupled": {
+     "warning": 1
+    },
+    "parity.no_stackup": {
+     "warning": 1
+    },
+    "parity.pad_override": {
+     "note": 5
+    },
+    "part.mask_bridge": {
+     "error": 1
+    },
+    "part.no_3d": {
+     "warning": 6
+    },
+    "part.pad_gap_fab": {
+     "warning": 1
+    },
+    "part.pin_roles": {
+     "note": 3
+    },
+    "part.pin_spacing": {
+     "error": 1
+    },
+    "part.pin_spacing_bound": {
+     "error": 1
+    },
+    "part.registration": {
+     "note": 8
+    },
+    "path.no_temp_rise": {
+     "error": 2
+    },
+    "thermal.no_rise": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 71
+    },
+    "verify.erc": {
+     "warning": 56
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 129,
+    "fail": 3,
+    "improvements": 0,
+    "not_checked": 8,
+    "notes": 16,
+    "pass": 1,
+    "regressions": 0,
+    "requirements": 8,
+    "warnings": 78
+   },
+   "verdicts": [
+    [
+     "Pair(USB_DP/USB_DN)",
+     "impedance",
+     "not_checked"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "skew",
+     "not_checked"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "uncoupled",
+     "not_checked"
+    ],
+    [
+     "Path(USB_DP:J1.A6>U3.1>U1.27)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(USB_DN:J1.A7>U3.3>U1.26)",
+     "topology",
+     "pass"
+    ],
+    [
+     "NetReq(VBUS)",
+     "clearance",
+     "not_checked"
+    ],
+    [
+     "NetReq(3V3)",
+     "clearance",
+     "not_checked"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Thermal(U1.49)",
+     "thermal",
+     "not_checked"
+    ]
+   ]
+  }
+ },
+ "c3_usb/limits-r1": {
+  "c3_usb.gate-h2h-land.star": {
+   "facts": {
+    "arbiter.fill_stale": {
+     "warning": 2
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 6
+    },
+    "hygiene.fiducial": {
+     "error": 3
+    },
+    "hygiene.grid": {
+     "error": 6
+    },
+    "impedance.no_layer": {
+     "warning": 1
+    },
+    "judge.angle": {
+     "error": 14
+    },
+    "judge.entry": {
+     "error": 28
+    },
+    "judge.junction": {
+     "error": 17
+    },
+    "judge.sliver": {
+     "error": 17
+    },
+    "judge.tee": {
+     "error": 1
+    },
+    "pair.asymmetric": {
+     "warning": 1
+    },
+    "pair.no_gap": {
+     "warning": 1
+    },
+    "pair.outside_validity": {
+     "warning": 5
+    },
+    "parity.board_only": {
+     "note": 2
+    },
+    "parity.no_stackup": {
+     "warning": 1
+    },
+    "parity.pad_override": {
+     "note": 36
+    },
+    "part.mask_bridge": {
+     "error": 1
+    },
+    "part.no_3d": {
+     "warning": 6
+    },
+    "part.pad_gap_fab": {
+     "warning": 1
+    },
+    "part.pin_roles": {
+     "note": 3
+    },
+    "part.pin_spacing": {
+     "error": 1
+    },
+    "part.pin_spacing_bound": {
+     "error": 1
+    },
+    "part.registration": {
+     "note": 8
+    },
+    "thermal.no_rise": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 35
+    },
+    "verify.erc": {
+     "warning": 56
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 124,
+    "fail": 7,
+    "improvements": 0,
+    "not_checked": 1,
+    "notes": 49,
+    "pass": 12,
+    "regressions": 0,
+    "requirements": 16,
+    "warnings": 82
+   },
+   "verdicts": [
+    [
+     "Pair(USB_DP/USB_DN)",
+     "impedance",
+     "fail"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "skew",
+     "pass"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "uncoupled",
+     "fail"
+    ],
+    [
+     "Path(USB_DP:J1.A6>U3.I/O1>U1.27)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(USB_DN:J1.A7>U3.I/O2>U1.26)",
+     "topology",
+     "pass"
+    ],
+    [
+     "NetReq(VBUS)",
+     "clearance",
+     "fail"
+    ],
+    [
+     "NetReq(3V3)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "current",
+     "pass"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "current",
+     "pass"
+    ],
+    [
+     "Thermal(U1.49)",
+     "thermal",
+     "not_checked"
+    ],
+    [
+     "Under(U1)",
+     "under",
+     "fail"
+    ],
+    [
+     "NetReq(USB_DP)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(USB_DN)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(CC1)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(CC2)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(BOOT)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(LED)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(LED_A)",
+     "clearance",
+     "pass"
+    ]
+   ]
+  },
+  "c3_usb.gate.star": {
+   "facts": {
+    "arbiter.fill_stale": {
+     "warning": 2
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 6
+    },
+    "hygiene.fiducial": {
+     "error": 3
+    },
+    "hygiene.grid": {
+     "error": 6
+    },
+    "impedance.no_layer": {
+     "warning": 1
+    },
+    "judge.angle": {
+     "error": 14
+    },
+    "judge.entry": {
+     "error": 28
+    },
+    "judge.junction": {
+     "error": 15
+    },
+    "judge.open": {
+     "error": 5
+    },
+    "judge.sliver": {
+     "error": 17
+    },
+    "pair.asymmetric": {
+     "warning": 1
+    },
+    "pair.no_gap": {
+     "warning": 1
+    },
+    "pair.outside_validity": {
+     "warning": 5
+    },
+    "parity.board_only": {
+     "note": 2
+    },
+    "parity.footprint": {
+     "error": 11
+    },
+    "parity.no_stackup": {
+     "warning": 1
+    },
+    "parity.pad_gap": {
+     "error": 2,
+     "warning": 1
+    },
+    "parity.pad_override": {
+     "note": 36
+    },
+    "part.lcsc": {
+     "note": 1
+    },
+    "part.no_3d": {
+     "warning": 6
+    },
+    "part.pin_roles": {
+     "note": 3
+    },
+    "part.registration": {
+     "note": 8
+    },
+    "thermal.no_rise": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 35
+    },
+    "verify.erc": {
+     "warning": 56
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 136,
+    "fail": 7,
+    "improvements": 0,
+    "not_checked": 2,
+    "notes": 50,
+    "pass": 11,
+    "regressions": 0,
+    "requirements": 16,
+    "warnings": 82
+   },
+   "verdicts": [
+    [
+     "Pair(USB_DP/USB_DN)",
+     "impedance",
+     "fail"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "skew",
+     "pass"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "uncoupled",
+     "fail"
+    ],
+    [
+     "Path(USB_DP:J1.A6>U3.I/O1>U1.27)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(USB_DN:J1.A7>U3.I/O2>U1.26)",
+     "topology",
+     "pass"
+    ],
+    [
+     "NetReq(VBUS)",
+     "clearance",
+     "fail"
+    ],
+    [
+     "NetReq(3V3)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "current",
+     "pass"
+    ],
+    [
+     "Thermal(U1.49)",
+     "thermal",
+     "not_checked"
+    ],
+    [
+     "Under(U1)",
+     "under",
+     "fail"
+    ],
+    [
+     "NetReq(USB_DP)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(USB_DN)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(CC1)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(CC2)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(BOOT)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(LED)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(LED_A)",
+     "clearance",
+     "pass"
+    ]
+   ]
+  },
+  "c3_usb.star": {
+   "facts": {
+    "arbiter.fill_stale": {
+     "warning": 2
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 6
+    },
+    "hygiene.fiducial": {
+     "error": 3
+    },
+    "hygiene.grid": {
+     "error": 6
+    },
+    "judge.angle": {
+     "error": 14
+    },
+    "judge.entry": {
+     "error": 28
+    },
+    "judge.junction": {
+     "error": 17
+    },
+    "judge.sliver": {
+     "error": 17
+    },
+    "judge.tee": {
+     "error": 1
+    },
+    "net.volts_not_derived": {
+     "error": 1
+    },
+    "pair.no_gap": {
+     "warning": 1
+    },
+    "pair.no_skew": {
+     "warning": 1
+    },
+    "pair.no_tolerance": {
+     "warning": 1
+    },
+    "pair.no_uncoupled": {
+     "warning": 1
+    },
+    "parity.board_only": {
+     "note": 2
+    },
+    "parity.no_stackup": {
+     "warning": 1
+    },
+    "parity.pad_override": {
+     "note": 36
+    },
+    "part.mask_bridge": {
+     "error": 1
+    },
+    "part.no_3d": {
+     "warning": 6
+    },
+    "part.pad_gap_fab": {
+     "warning": 1
+    },
+    "part.pin_roles": {
+     "note": 3
+    },
+    "part.pin_spacing": {
+     "error": 1
+    },
+    "part.pin_spacing_bound": {
+     "error": 1
+    },
+    "part.registration": {
+     "note": 8
+    },
+    "path.no_temp_rise": {
+     "error": 2
+    },
+    "thermal.no_rise": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 35
+    },
+    "verify.erc": {
+     "warning": 56
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 127,
+    "fail": 3,
+    "improvements": 0,
+    "not_checked": 8,
+    "notes": 49,
+    "pass": 1,
+    "regressions": 0,
+    "requirements": 8,
+    "warnings": 78
+   },
+   "verdicts": [
+    [
+     "Pair(USB_DP/USB_DN)",
+     "impedance",
+     "not_checked"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "skew",
+     "not_checked"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "uncoupled",
+     "not_checked"
+    ],
+    [
+     "Path(USB_DP:J1.A6>U3.1>U1.27)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(USB_DN:J1.A7>U3.3>U1.26)",
+     "topology",
+     "pass"
+    ],
+    [
+     "NetReq(VBUS)",
+     "clearance",
+     "not_checked"
+    ],
+    [
+     "NetReq(3V3)",
+     "clearance",
+     "not_checked"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Thermal(U1.49)",
+     "thermal",
+     "not_checked"
+    ]
+   ]
+  }
+ },
+ "c3_usb/limits-r2": {
+  "c3_usb.gate-h2h-land.star": {
+   "facts": {
+    "arbiter.fill_stale": {
+     "warning": 1
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 5
+    },
+    "hygiene.fiducial": {
+     "error": 3
+    },
+    "hygiene.grid": {
+     "error": 4
+    },
+    "impedance.no_layer": {
+     "warning": 1
+    },
+    "judge.angle": {
+     "error": 8
+    },
+    "judge.entry": {
+     "error": 19
+    },
+    "judge.junction": {
+     "error": 15
+    },
+    "judge.sliver": {
+     "error": 27
+    },
+    "pair.asymmetric": {
+     "warning": 1
+    },
+    "pair.no_gap": {
+     "warning": 1
+    },
+    "pair.no_reference": {
+     "warning": 5
+    },
+    "pair.outside_validity": {
+     "warning": 4
+    },
+    "parity.board_only": {
+     "note": 3
+    },
+    "parity.pad_override": {
+     "note": 11
+    },
+    "part.mask_bridge": {
+     "error": 1
+    },
+    "part.no_3d": {
+     "warning": 6
+    },
+    "part.pad_gap_fab": {
+     "warning": 1
+    },
+    "part.pin_roles": {
+     "note": 3
+    },
+    "part.pin_spacing": {
+     "error": 1
+    },
+    "part.pin_spacing_bound": {
+     "error": 1
+    },
+    "part.registration": {
+     "note": 8
+    },
+    "thermal.no_rise": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 66
+    },
+    "verify.erc": {
+     "warning": 56
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 145,
+    "fail": 7,
+    "improvements": 0,
+    "not_checked": 1,
+    "notes": 25,
+    "pass": 12,
+    "regressions": 0,
+    "requirements": 16,
+    "warnings": 83
+   },
+   "verdicts": [
+    [
+     "Pair(USB_DP/USB_DN)",
+     "impedance",
+     "fail"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "skew",
+     "fail"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "uncoupled",
+     "fail"
+    ],
+    [
+     "Path(USB_DP:J1.A6>U3.I/O1>U1.27)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(USB_DN:J1.A7>U3.I/O2>U1.26)",
+     "topology",
+     "fail"
+    ],
+    [
+     "NetReq(VBUS)",
+     "clearance",
+     "fail"
+    ],
+    [
+     "NetReq(3V3)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "current",
+     "pass"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "current",
+     "pass"
+    ],
+    [
+     "Thermal(U1.49)",
+     "thermal",
+     "not_checked"
+    ],
+    [
+     "Under(U1)",
+     "under",
+     "pass"
+    ],
+    [
+     "NetReq(USB_DP)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(USB_DN)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(CC1)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(CC2)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(BOOT)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(LED)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(LED_A)",
+     "clearance",
+     "pass"
+    ]
+   ]
+  },
+  "c3_usb.gate.star": {
+   "facts": {
+    "arbiter.fill_stale": {
+     "warning": 1
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 5
+    },
+    "hygiene.fiducial": {
+     "error": 3
+    },
+    "hygiene.grid": {
+     "error": 4
+    },
+    "impedance.no_layer": {
+     "warning": 1
+    },
+    "judge.angle": {
+     "error": 8
+    },
+    "judge.entry": {
+     "error": 19
+    },
+    "judge.junction": {
+     "error": 8
+    },
+    "judge.open": {
+     "error": 5
+    },
+    "judge.sliver": {
+     "error": 27
+    },
+    "pair.asymmetric": {
+     "warning": 1
+    },
+    "pair.no_gap": {
+     "warning": 1
+    },
+    "pair.no_reference": {
+     "warning": 5
+    },
+    "pair.outside_validity": {
+     "warning": 4
+    },
+    "parity.board_only": {
+     "note": 3
+    },
+    "parity.footprint": {
+     "error": 11
+    },
+    "parity.pad_gap": {
+     "error": 2,
+     "warning": 1
+    },
+    "parity.pad_override": {
+     "note": 11
+    },
+    "part.lcsc": {
+     "note": 1
+    },
+    "part.no_3d": {
+     "warning": 6
+    },
+    "part.pin_roles": {
+     "note": 3
+    },
+    "part.registration": {
+     "note": 8
+    },
+    "thermal.no_rise": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 66
+    },
+    "verify.erc": {
+     "warning": 56
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 153,
+    "fail": 7,
+    "improvements": 0,
+    "not_checked": 2,
+    "notes": 26,
+    "pass": 11,
+    "regressions": 0,
+    "requirements": 16,
+    "warnings": 83
+   },
+   "verdicts": [
+    [
+     "Pair(USB_DP/USB_DN)",
+     "impedance",
+     "fail"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "skew",
+     "fail"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "uncoupled",
+     "fail"
+    ],
+    [
+     "Path(USB_DP:J1.A6>U3.I/O1>U1.27)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(USB_DN:J1.A7>U3.I/O2>U1.26)",
+     "topology",
+     "fail"
+    ],
+    [
+     "NetReq(VBUS)",
+     "clearance",
+     "fail"
+    ],
+    [
+     "NetReq(3V3)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "current",
+     "pass"
+    ],
+    [
+     "Thermal(U1.49)",
+     "thermal",
+     "not_checked"
+    ],
+    [
+     "Under(U1)",
+     "under",
+     "pass"
+    ],
+    [
+     "NetReq(USB_DP)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(USB_DN)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(CC1)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(CC2)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(BOOT)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(LED)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(LED_A)",
+     "clearance",
+     "pass"
+    ]
+   ]
+  },
+  "c3_usb.star": {
+   "facts": {
+    "arbiter.fill_stale": {
+     "warning": 1
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 5
+    },
+    "hygiene.fiducial": {
+     "error": 3
+    },
+    "hygiene.grid": {
+     "error": 4
+    },
+    "judge.angle": {
+     "error": 8
+    },
+    "judge.entry": {
+     "error": 19
+    },
+    "judge.junction": {
+     "error": 15
+    },
+    "judge.sliver": {
+     "error": 27
+    },
+    "net.volts_not_derived": {
+     "error": 1
+    },
+    "pair.no_gap": {
+     "warning": 1
+    },
+    "pair.no_skew": {
+     "warning": 1
+    },
+    "pair.no_tolerance": {
+     "warning": 1
+    },
+    "pair.no_uncoupled": {
+     "warning": 1
+    },
+    "parity.board_only": {
+     "note": 3
+    },
+    "parity.pad_override": {
+     "note": 11
+    },
+    "part.mask_bridge": {
+     "error": 1
+    },
+    "part.no_3d": {
+     "warning": 6
+    },
+    "part.pad_gap_fab": {
+     "warning": 1
+    },
+    "part.pin_roles": {
+     "note": 3
+    },
+    "part.pin_spacing": {
+     "error": 1
+    },
+    "part.pin_spacing_bound": {
+     "error": 1
+    },
+    "part.registration": {
+     "note": 8
+    },
+    "path.no_temp_rise": {
+     "error": 2
+    },
+    "thermal.no_rise": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 66
+    },
+    "verify.erc": {
+     "warning": 56
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 148,
+    "fail": 3,
+    "improvements": 0,
+    "not_checked": 8,
+    "notes": 25,
+    "pass": 1,
+    "regressions": 0,
+    "requirements": 8,
+    "warnings": 75
+   },
+   "verdicts": [
+    [
+     "Pair(USB_DP/USB_DN)",
+     "impedance",
+     "not_checked"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "skew",
+     "not_checked"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "uncoupled",
+     "not_checked"
+    ],
+    [
+     "Path(USB_DP:J1.A6>U3.1>U1.27)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(USB_DN:J1.A7>U3.3>U1.26)",
+     "topology",
+     "fail"
+    ],
+    [
+     "NetReq(VBUS)",
+     "clearance",
+     "not_checked"
+    ],
+    [
+     "NetReq(3V3)",
+     "clearance",
+     "not_checked"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Thermal(U1.49)",
+     "thermal",
+     "not_checked"
+    ]
+   ]
+  }
+ },
+ "c3_usb/pcbc-r1": {
+  "c3_usb.gate-h2h-land.star": {
+   "facts": {
+    "arbiter.fill_stale": {
+     "warning": 1
+    },
+    "arbiter.groups_replaced": {
+     "note": 1
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 7
+    },
+    "hygiene.fiducial": {
+     "error": 3
+    },
+    "impedance.no_layer": {
+     "warning": 1
+    },
+    "judge.entry": {
+     "error": 7
+    },
+    "judge.junction": {
+     "error": 2
+    },
+    "judge.sliver": {
+     "error": 3
+    },
+    "judge.via_in_pad": {
+     "error": 9
+    },
+    "link.hint_form": {
+     "note": 52
+    },
+    "pair.no_gap": {
+     "warning": 1
+    },
+    "pair.outside_validity": {
+     "warning": 9
+    },
+    "parity.board_only": {
+     "note": 2
+    },
+    "parity.board_only_attr": {
+     "error": 2
+    },
+    "parity.pad_override": {
+     "note": 7
+    },
+    "part.mask_bridge": {
+     "error": 1
+    },
+    "part.no_3d": {
+     "warning": 6
+    },
+    "part.pad_gap_fab": {
+     "warning": 1
+    },
+    "part.pin_roles": {
+     "note": 3
+    },
+    "part.pin_spacing": {
+     "error": 1
+    },
+    "part.pin_spacing_bound": {
+     "error": 1
+    },
+    "part.registration": {
+     "note": 8
+    },
+    "thermal.no_rise": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 11
+    },
+    "verify.erc": {
+     "warning": 56
+    },
+    "verify.sch_pcb": {
+     "error": 46
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 86,
+    "fail": 5,
+    "improvements": 0,
+    "not_checked": 1,
+    "notes": 73,
+    "pass": 14,
+    "regressions": 0,
+    "requirements": 16,
+    "warnings": 84
+   },
+   "verdicts": [
+    [
+     "Pair(USB_DP/USB_DN)",
+     "impedance",
+     "fail"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "skew",
+     "fail"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "uncoupled",
+     "fail"
+    ],
+    [
+     "Path(USB_DP:J1.A6>U3.I/O1>U1.27)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(USB_DN:J1.A7>U3.I/O2>U1.26)",
+     "topology",
+     "fail"
+    ],
+    [
+     "NetReq(VBUS)",
+     "clearance",
+     "fail"
+    ],
+    [
+     "NetReq(3V3)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "current",
+     "pass"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "current",
+     "pass"
+    ],
+    [
+     "Thermal(U1.49)",
+     "thermal",
+     "not_checked"
+    ],
+    [
+     "Under(U1)",
+     "under",
+     "pass"
+    ],
+    [
+     "NetReq(USB_DP)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(USB_DN)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(CC1)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(CC2)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(BOOT)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(LED)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(LED_A)",
+     "clearance",
+     "pass"
+    ]
+   ]
+  },
+  "c3_usb.gate.star": {
+   "facts": {
+    "arbiter.fill_stale": {
+     "warning": 1
+    },
+    "arbiter.groups_replaced": {
+     "note": 1
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 7
+    },
+    "hygiene.fiducial": {
+     "error": 3
+    },
+    "impedance.no_layer": {
+     "warning": 1
+    },
+    "judge.entry": {
+     "error": 7
+    },
+    "judge.junction": {
+     "error": 2
+    },
+    "judge.open": {
+     "error": 5
+    },
+    "judge.sliver": {
+     "error": 3
+    },
+    "judge.via_in_pad": {
+     "error": 9
+    },
+    "link.hint_form": {
+     "note": 52
+    },
+    "pair.no_gap": {
+     "warning": 1
+    },
+    "pair.outside_validity": {
+     "warning": 9
+    },
+    "parity.board_only": {
+     "note": 2
+    },
+    "parity.board_only_attr": {
+     "error": 2
+    },
+    "parity.footprint": {
+     "error": 11
+    },
+    "parity.pad_gap": {
+     "error": 2,
+     "warning": 1
+    },
+    "parity.pad_override": {
+     "note": 7
+    },
+    "part.lcsc": {
+     "note": 1
+    },
+    "part.no_3d": {
+     "warning": 6
+    },
+    "part.pin_roles": {
+     "note": 3
+    },
+    "part.registration": {
+     "note": 8
+    },
+    "thermal.no_rise": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 11
+    },
+    "verify.erc": {
+     "warning": 56
+    },
+    "verify.sch_pcb": {
+     "error": 46
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 101,
+    "fail": 6,
+    "improvements": 0,
+    "not_checked": 2,
+    "notes": 74,
+    "pass": 12,
+    "regressions": 0,
+    "requirements": 16,
+    "warnings": 84
+   },
+   "verdicts": [
+    [
+     "Pair(USB_DP/USB_DN)",
+     "impedance",
+     "fail"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "skew",
+     "fail"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "uncoupled",
+     "fail"
+    ],
+    [
+     "Path(USB_DP:J1.A6>U3.I/O1>U1.27)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(USB_DN:J1.A7>U3.I/O2>U1.26)",
+     "topology",
+     "fail"
+    ],
+    [
+     "NetReq(VBUS)",
+     "clearance",
+     "fail"
+    ],
+    [
+     "NetReq(3V3)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "current",
+     "pass"
+    ],
+    [
+     "Thermal(U1.49)",
+     "thermal",
+     "not_checked"
+    ],
+    [
+     "Under(U1)",
+     "under",
+     "pass"
+    ],
+    [
+     "NetReq(USB_DP)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(USB_DN)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(CC1)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(CC2)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(BOOT)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(LED)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(LED_A)",
+     "clearance",
+     "pass"
+    ]
+   ]
+  },
+  "c3_usb.star": {
+   "facts": {
+    "arbiter.fill_stale": {
+     "warning": 1
+    },
+    "arbiter.groups_replaced": {
+     "note": 1
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 7
+    },
+    "hygiene.fiducial": {
+     "error": 3
+    },
+    "judge.entry": {
+     "error": 7
+    },
+    "judge.junction": {
+     "error": 2
+    },
+    "judge.sliver": {
+     "error": 3
+    },
+    "judge.via_in_pad": {
+     "error": 9
+    },
+    "link.hint_form": {
+     "note": 52
+    },
+    "net.volts_not_derived": {
+     "error": 1
+    },
+    "pair.no_gap": {
+     "warning": 1
+    },
+    "pair.no_skew": {
+     "warning": 1
+    },
+    "pair.no_tolerance": {
+     "warning": 1
+    },
+    "pair.no_uncoupled": {
+     "warning": 1
+    },
+    "parity.board_only": {
+     "note": 2
+    },
+    "parity.board_only_attr": {
+     "error": 2
+    },
+    "parity.pad_override": {
+     "note": 7
+    },
+    "part.mask_bridge": {
+     "error": 1
+    },
+    "part.no_3d": {
+     "warning": 6
+    },
+    "part.pad_gap_fab": {
+     "warning": 1
+    },
+    "part.pin_roles": {
+     "note": 3
+    },
+    "part.pin_spacing": {
+     "error": 1
+    },
+    "part.pin_spacing_bound": {
+     "error": 1
+    },
+    "part.registration": {
+     "note": 8
+    },
+    "path.no_temp_rise": {
+     "error": 2
+    },
+    "thermal.no_rise": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 11
+    },
+    "verify.erc": {
+     "warning": 56
+    },
+    "verify.sch_pcb": {
+     "error": 46
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 89,
+    "fail": 1,
+    "improvements": 0,
+    "not_checked": 8,
+    "notes": 73,
+    "pass": 3,
+    "regressions": 0,
+    "requirements": 8,
+    "warnings": 77
+   },
+   "verdicts": [
+    [
+     "Pair(USB_DP/USB_DN)",
+     "impedance",
+     "not_checked"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "skew",
+     "not_checked"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "uncoupled",
+     "not_checked"
+    ],
+    [
+     "Path(USB_DP:J1.A6>U3.1>U1.27)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(USB_DN:J1.A7>U3.3>U1.26)",
+     "topology",
+     "fail"
+    ],
+    [
+     "NetReq(VBUS)",
+     "clearance",
+     "not_checked"
+    ],
+    [
+     "NetReq(3V3)",
+     "clearance",
+     "not_checked"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Thermal(U1.49)",
+     "thermal",
+     "not_checked"
+    ]
+   ]
+  }
+ },
+ "c3_usb/pcbc-r2": {
+  "c3_usb.gate-h2h-land.star": {
+   "facts": {
+    "arbiter.fill_stale": {
+     "warning": 1
+    },
+    "arbiter.groups_replaced": {
+     "note": 1
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 7
+    },
+    "hygiene.fiducial": {
+     "error": 2
+    },
+    "impedance.no_layer": {
+     "warning": 1
+    },
+    "judge.bend": {
+     "error": 1
+    },
+    "judge.entry": {
+     "error": 7
+    },
+    "judge.junction": {
+     "error": 2
+    },
+    "judge.sliver": {
+     "error": 4
+    },
+    "judge.tee": {
+     "error": 1
+    },
+    "judge.via_in_pad": {
+     "error": 9
+    },
+    "link.hint_form": {
+     "note": 52
+    },
+    "pair.no_gap": {
+     "warning": 1
+    },
+    "pair.no_reference": {
+     "warning": 1
+    },
+    "pair.outside_validity": {
+     "warning": 8
+    },
+    "parity.board_only": {
+     "note": 1
+    },
+    "parity.board_only_attr": {
+     "error": 1
+    },
+    "parity.pad_override": {
+     "note": 6
+    },
+    "part.mask_bridge": {
+     "error": 1
+    },
+    "part.no_3d": {
+     "warning": 6
+    },
+    "part.pad_gap_fab": {
+     "warning": 1
+    },
+    "part.pin_roles": {
+     "note": 3
+    },
+    "part.pin_spacing": {
+     "error": 1
+    },
+    "part.pin_spacing_bound": {
+     "error": 1
+    },
+    "part.registration": {
+     "note": 8
+    },
+    "thermal.no_rise": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 13
+    },
+    "verify.erc": {
+     "warning": 56
+    },
+    "verify.sch_pcb": {
+     "error": 45
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 88,
+    "fail": 7,
+    "improvements": 0,
+    "not_checked": 1,
+    "notes": 71,
+    "pass": 12,
+    "regressions": 0,
+    "requirements": 16,
+    "warnings": 84
+   },
+   "verdicts": [
+    [
+     "Pair(USB_DP/USB_DN)",
+     "impedance",
+     "fail"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "skew",
+     "fail"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "uncoupled",
+     "fail"
+    ],
+    [
+     "Path(USB_DP:J1.A6>U3.I/O1>U1.27)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(USB_DN:J1.A7>U3.I/O2>U1.26)",
+     "topology",
+     "fail"
+    ],
+    [
+     "NetReq(VBUS)",
+     "clearance",
+     "fail"
+    ],
+    [
+     "NetReq(3V3)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "current",
+     "pass"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "current",
+     "pass"
+    ],
+    [
+     "Thermal(U1.49)",
+     "thermal",
+     "not_checked"
+    ],
+    [
+     "Under(U1)",
+     "under",
+     "fail"
+    ],
+    [
+     "NetReq(USB_DP)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(USB_DN)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(CC1)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(CC2)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(BOOT)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(LED)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(LED_A)",
+     "clearance",
+     "pass"
+    ]
+   ]
+  },
+  "c3_usb.gate.star": {
+   "facts": {
+    "arbiter.fill_stale": {
+     "warning": 1
+    },
+    "arbiter.groups_replaced": {
+     "note": 1
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 7
+    },
+    "hygiene.fiducial": {
+     "error": 2
+    },
+    "impedance.no_layer": {
+     "warning": 1
+    },
+    "judge.bend": {
+     "error": 1
+    },
+    "judge.entry": {
+     "error": 7
+    },
+    "judge.junction": {
+     "error": 2
+    },
+    "judge.open": {
+     "error": 5
+    },
+    "judge.sliver": {
+     "error": 4
+    },
+    "judge.via_in_pad": {
+     "error": 9
+    },
+    "link.hint_form": {
+     "note": 52
+    },
+    "pair.no_gap": {
+     "warning": 1
+    },
+    "pair.no_reference": {
+     "warning": 1
+    },
+    "pair.outside_validity": {
+     "warning": 8
+    },
+    "parity.board_only": {
+     "note": 1
+    },
+    "parity.board_only_attr": {
+     "error": 1
+    },
+    "parity.footprint": {
+     "error": 11
+    },
+    "parity.pad_gap": {
+     "error": 2,
+     "warning": 1
+    },
+    "parity.pad_override": {
+     "note": 6
+    },
+    "part.lcsc": {
+     "note": 1
+    },
+    "part.no_3d": {
+     "warning": 6
+    },
+    "part.pin_roles": {
+     "note": 3
+    },
+    "part.registration": {
+     "note": 8
+    },
+    "thermal.no_rise": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 13
+    },
+    "verify.erc": {
+     "warning": 56
+    },
+    "verify.sch_pcb": {
+     "error": 45
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 102,
+    "fail": 7,
+    "improvements": 0,
+    "not_checked": 2,
+    "notes": 72,
+    "pass": 11,
+    "regressions": 0,
+    "requirements": 16,
+    "warnings": 84
+   },
+   "verdicts": [
+    [
+     "Pair(USB_DP/USB_DN)",
+     "impedance",
+     "fail"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "skew",
+     "fail"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "uncoupled",
+     "fail"
+    ],
+    [
+     "Path(USB_DP:J1.A6>U3.I/O1>U1.27)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(USB_DN:J1.A7>U3.I/O2>U1.26)",
+     "topology",
+     "fail"
+    ],
+    [
+     "NetReq(VBUS)",
+     "clearance",
+     "fail"
+    ],
+    [
+     "NetReq(3V3)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "current",
+     "pass"
+    ],
+    [
+     "Thermal(U1.49)",
+     "thermal",
+     "not_checked"
+    ],
+    [
+     "Under(U1)",
+     "under",
+     "fail"
+    ],
+    [
+     "NetReq(USB_DP)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(USB_DN)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(CC1)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(CC2)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(BOOT)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(LED)",
+     "clearance",
+     "pass"
+    ],
+    [
+     "NetReq(LED_A)",
+     "clearance",
+     "pass"
+    ]
+   ]
+  },
+  "c3_usb.star": {
+   "facts": {
+    "arbiter.fill_stale": {
+     "warning": 1
+    },
+    "arbiter.groups_replaced": {
+     "note": 1
+    },
+    "arbiter.rules_differ": {
+     "warning": 1
+    },
+    "arbiter.setting_differs": {
+     "warning": 7
+    },
+    "hygiene.fiducial": {
+     "error": 2
+    },
+    "judge.bend": {
+     "error": 1
+    },
+    "judge.entry": {
+     "error": 7
+    },
+    "judge.junction": {
+     "error": 2
+    },
+    "judge.sliver": {
+     "error": 4
+    },
+    "judge.tee": {
+     "error": 1
+    },
+    "judge.via_in_pad": {
+     "error": 9
+    },
+    "link.hint_form": {
+     "note": 52
+    },
+    "net.volts_not_derived": {
+     "error": 1
+    },
+    "pair.no_gap": {
+     "warning": 1
+    },
+    "pair.no_skew": {
+     "warning": 1
+    },
+    "pair.no_tolerance": {
+     "warning": 1
+    },
+    "pair.no_uncoupled": {
+     "warning": 1
+    },
+    "parity.board_only": {
+     "note": 1
+    },
+    "parity.board_only_attr": {
+     "error": 1
+    },
+    "parity.pad_override": {
+     "note": 6
+    },
+    "part.mask_bridge": {
+     "error": 1
+    },
+    "part.no_3d": {
+     "warning": 6
+    },
+    "part.pad_gap_fab": {
+     "warning": 1
+    },
+    "part.pin_roles": {
+     "note": 3
+    },
+    "part.pin_spacing": {
+     "error": 1
+    },
+    "part.pin_spacing_bound": {
+     "error": 1
+    },
+    "part.registration": {
+     "note": 8
+    },
+    "path.no_temp_rise": {
+     "error": 2
+    },
+    "thermal.no_rise": {
+     "warning": 1
+    },
+    "verify.drc": {
+     "error": 13
+    },
+    "verify.erc": {
+     "warning": 56
+    },
+    "verify.sch_pcb": {
+     "error": 45
+    }
+   },
+   "mode": "full",
+   "ok": false,
+   "summary": {
+    "errors": 91,
+    "fail": 2,
+    "improvements": 0,
+    "not_checked": 8,
+    "notes": 71,
+    "pass": 2,
+    "regressions": 0,
+    "requirements": 8,
+    "warnings": 77
+   },
+   "verdicts": [
+    [
+     "Pair(USB_DP/USB_DN)",
+     "impedance",
+     "not_checked"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "skew",
+     "not_checked"
+    ],
+    [
+     "Pair(USB_DP/USB_DN)",
+     "uncoupled",
+     "not_checked"
+    ],
+    [
+     "Path(USB_DP:J1.A6>U3.1>U1.27)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(USB_DN:J1.A7>U3.3>U1.26)",
+     "topology",
+     "fail"
+    ],
+    [
+     "NetReq(VBUS)",
+     "clearance",
+     "not_checked"
+    ],
+    [
+     "NetReq(3V3)",
+     "clearance",
+     "not_checked"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "topology",
+     "fail"
+    ],
+    [
+     "Path(VBUS:J1.VBUS>U2.VIN)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "topology",
+     "pass"
+    ],
+    [
+     "Path(3V3:U2.VOUT>U1.3V3)",
+     "current",
+     "not_checked"
+    ],
+    [
+     "Thermal(U1.49)",
+     "thermal",
+     "not_checked"
+    ]
+   ]
+  }
+ }
+}

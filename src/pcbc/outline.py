@@ -22,7 +22,7 @@ IDX = {"left": 0, "top": 1, "right": 2, "bottom": 3}
 OUT = {"left": -1.0, "top": -1.0, "right": 1.0, "bottom": 1.0}  # the outward sign along the side's axis
 FAR = 300.0  # an edge group is shaped this far out from the interior, where nothing else is near (B.2 step 5)
 BIG = 1.0e4
-STEP = 0.01  # docking steps outward by this much until the group clears (B.2 step 5)
+# Docking steps outward one placement-grid step (`pcb_place.PLACE_GRID_MM`) at a time until the group clears (B.2 step 5).
 
 
 class OutlineError(ValueError):
@@ -68,7 +68,9 @@ def pad_boxes(foot, *, numbered: bool = True):
 
 def rule_areas(design) -> list[tuple[object, tuple]]:
     """The core rule areas (`Pour(None, keepout=...)` in layout.core.py) as (spec, box): `spec.name` names it in the
-    keepout-face facts, `spec.line` is its line, `spec.label` the fit's label, `spec.kind` "rule area"."""
+    keepout-face facts, `spec.line` is its line, `spec.label` the fit's label, `spec.kind` "rule area", and
+    `spec.footprints` whether it keeps footprints out (KiCad's `footprints: not_allowed`): only such an area is a
+    placement keepout; every one counts toward the fit."""
     from types import SimpleNamespace
 
     out = []
@@ -82,7 +84,8 @@ def rule_areas(design) -> list[tuple[object, tuple]]:
         where = c.where or "layout.core.py"
         line = int(where.rsplit(":", 1)[1]) if ":" in where and where.rsplit(":", 1)[1].isdigit() else 0
         name = c.name or "rule area"
-        out.append((SimpleNamespace(name=name, line=line, kind="rule area", label=f"{where} rule area {name!r}"), box))
+        feet = (c.keepout or {}).get("footprints") == "not_allowed"
+        out.append((SimpleNamespace(name=name, line=line, kind="rule area", label=f"{where} rule area {name!r}", footprints=feet), box))
     return out
 
 
@@ -188,7 +191,7 @@ def unframed_places(places) -> list[str]:
 def place_derived(ctx) -> Derived:
     """Run B.2 on `ctx` (`pcb_place._DerivedCtx`: the feet, the specs, `settle`, `attach`) and return what it fixed.
     Raises `OutlineError` with a B.5 fact."""
-    from .pcb_place import GAP, _clashes, _edge_css, _face, _rot_for_face, _EDGE_OUT, parse_refpin
+    from .pcb_place import GAP, PLACE_GRID_MM, _clashes, _edge_css, _EDGE_OUT, _face, _on_grid, _rot_for_face, grid_step, parse_refpin
 
     job = ctx.job
     d = Derived()
@@ -243,11 +246,15 @@ def place_derived(ctx) -> Derived:
     edge_line: dict[str, tuple[str, float]] = {}
     floor_of: dict[str, dict] = {}
 
-    def move(refs, side, dist):
+    def move(refs, side, dist, toward):
+        """Move a group `dist` outward on `side`, as a whole number of placement-grid steps rounded `toward` (+1
+        farther out, -1 less far): its parts stand on the grid and stay on it (owner, 2026-10-17). The distance moved."""
+        dist = grid_step(dist, toward)
         dx, dy = (OUT[side] * dist, 0.0) if side in ("left", "right") else (0.0, OUT[side] * dist)
         for r in refs:
             f = ctx.feet[r]
             f.at = (round(f.at[0] + dx, 4), round(f.at[1] + dy, 4))
+        return dist
 
     # 5. edge groups, in file order: shaped alone, then docked
     for s in edge_specs:
@@ -265,12 +272,15 @@ def place_derived(ctx) -> Derived:
         prov = I[IDX[side]] + sg * FAR
         cb = rotate_local_bounds(*f.box, rot)
         face_pos = prov - sg * inset
+        # On the placement grid (docs/direction.md §5d, `pcb_place.css_grid`): across the edge inward to the next grid line
+        # (the inset only grows); along it, away from a written `left`/`top` (the box keeps at least that distance), or
+        # to the nearest line when centred.
         if side in ("top", "bottom"):
-            x = along - cb[0] if given else along - (cb[0] + cb[2]) / 2.0
-            y = face_pos - (cb[3] if side == "bottom" else cb[1])
+            x = _on_grid(along - cb[0], 1.0) if given else _on_grid(along - (cb[0] + cb[2]) / 2.0)
+            y = _on_grid(face_pos - (cb[3] if side == "bottom" else cb[1]), -sg)
         else:
-            y = along - cb[1] if given else along - (cb[1] + cb[3]) / 2.0
-            x = face_pos - (cb[2] if side == "right" else cb[0])
+            y = _on_grid(along - cb[1], 1.0) if given else _on_grid(along - (cb[1] + cb[3]) / 2.0)
+            x = _on_grid(face_pos - (cb[2] if side == "right" else cb[0]), -sg)
         ctx.settle(s, (x, y), rot)
         lim = [-BIG, -BIG, BIG, BIG]
         lim[IDX[side]] = prov
@@ -288,8 +298,8 @@ def place_derived(ctx) -> Derived:
             # the pad floor, not the interior's courtyards, set where the group stands (node: U4's pads, not J_LOAD)
             who_pad = next(w for w, b in named if abs(b[IDX[side]] - pb[IDX[side]]) < 1e-9)
             floor_of[s.ref] = {"pad": who_pad, "pad_at": round(pb[IDX[side]], 4), "clearance": d.e}
-        move(grp, side, (floor - prov) * sg)
-        line = floor
+        # Never past the floor: the move rounds outward, and the edge line is where the group's provisional edge now is.
+        line = prov + sg * move(grp, side, (floor - prov) * sg, 1.0)
         others = [g for g in ctx.placed if g.ref not in grp]
         far = Rect(-BIG, -BIG, BIG, BIG)
 
@@ -302,11 +312,10 @@ def place_derived(ctx) -> Derived:
 
         n = 0
         while not clear():
-            move(grp, side, STEP)
-            line += sg * STEP
+            line += sg * move(grp, side, PLACE_GRID_MM, 1.0)
             n += 1
             if n > 100000:
-                raise OutlineError(f"{where(s)}: its group finds no clear line within {n * STEP:g} mm of the interior")
+                raise OutlineError(f"{where(s)}: its group finds no clear line within {n * PLACE_GRID_MM:g} mm of the interior")
         if n:
             floor_of.pop(s.ref, None)  # docking moved it past the floor: a clash, not the pad, set the line
         edge_line[s.ref] = (side, round(line, 4))
@@ -321,7 +330,8 @@ def place_derived(ctx) -> Derived:
         d.fixed[side] = _outward(best, side)
         d.fixed_by[side] = {"by": who, "what": "edge face", "line": by_ref[who].line, **floor_of.get(who, {})}
     for ref, (side, line) in edge_line.items():
-        move(groups[ref], side, (d.fixed[side] - line) * OUT[side])
+        # Out to the fixed line by whole grid steps, never past it: a group stands inside it by under one step.
+        move(groups[ref], side, (d.fixed[side] - line) * OUT[side], -1.0)
     # ... then each side with no edge part that the keepouts reach at least as far as every courtyard
     if keepouts:
         cy = _union([f.world_box() for f in ctx.placed] + region_boxes)
@@ -373,7 +383,7 @@ def _fiducials(ctx, d: Derived) -> list[tuple[str, float, float]]:
     """B.2 step 7: today's eight candidates `FID_INSET` inside P; a free one is taken. With fewer than three, a candidate
     with a free side moves outward across it until it is clear. Every centre is then `FID_INSET` from the final edge
     (the fit grows a free side to it)."""
-    from .pcb_place import FID_HALF, FID_INSET, GAP, _overlap
+    from .pcb_place import FID_HALF, FID_INSET, GAP, PLACE_GRID_MM, _grid_in, _on_grid, _overlap
 
     boxes = [f.world_box() for f in ctx.placed if f.at is not None] + list(ctx.keepouts) + list(ctx.region_boxes)
     P = _union(boxes)
@@ -393,6 +403,8 @@ def _fiducials(ctx, d: Derived) -> list[tuple[str, float, float]]:
         ((x1 - i, y0 + i), ("top", "right")), ((x1 - i, y1 - i), ("bottom", "right")), ((x0 + i, y1 - i), ("bottom", "left")),
         ((x0 + i, y0 + i), ("top", "left")), ((mx, y0 + i), ("top",)), ((mx, y1 - i), ("bottom",)), ((x0 + i, my), ("left",)), ((x1 - i, my), ("right",)),
     ]
+    # On the placement grid, inward (owner, 2026-10-17): a fiducial is a part the build places.
+    cands = [((_grid_in(x, x0, x1), _grid_in(y, y0, y1)), sd) for (x, y), sd in cands]
     for (x, y), _s in cands:
         if len(fids) < 3 and clear(x, y):
             fids.append((x, y))
@@ -407,14 +419,14 @@ def _fiducials(ctx, d: Derived) -> list[tuple[str, float, float]]:
             k = IDX[sd]
             sg = OUT[sd]
             if sd in ("top", "bottom"):
-                yy = P[k] + sg * (FID_HALF + GAP)
+                yy = _on_grid(P[k] + sg * (FID_HALF + GAP), sg)
                 while not clear(x, yy):
-                    yy += sg * STEP
+                    yy = round(yy + sg * PLACE_GRID_MM, 6)
                 fids.append((x, yy))
             else:
-                xx = P[k] + sg * (FID_HALF + GAP)
+                xx = _on_grid(P[k] + sg * (FID_HALF + GAP), sg)
                 while not clear(xx, y):
-                    xx += sg * STEP
+                    xx = round(xx + sg * PLACE_GRID_MM, 6)
                 fids.append((xx, y))
             break
     return [(f"FID{n + 1}", round(x, 4), round(y, 4)) for n, (x, y) in enumerate(fids)]

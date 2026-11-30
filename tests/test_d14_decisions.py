@@ -218,16 +218,17 @@ def test_a_neck_at_exactly_the_limit_is_accepted(neck_built):
 
 
 def _split_at_r2(text: str) -> str:
-    """The neck board with the last 2.276 mm run into R2.1 cut short at (19.5375, 11), and a 0.6 mm piece from
-    there to R2.1's centre: 0.6187 mm of it lies past R2.1's edge, and R2.1 is 1.8258 mm across that diagonal."""
-    old = "\t\t(start 18.8075 11.73)\n\t\t(end 20.5375 10)\n\t\t(width 2.276)\n"
+    """The neck board with the last 2.276 mm run into R2.1 cut short at (19.3375, 10), and a 0.6 mm piece from there to
+    R2.1's centre along its x axis. Since the grid rules (straight pad entry, r2/r3-grid) the run enters R2.1 straight
+    from the left, so the piece crosses the pad's 1.75 mm height; before, it came in on a diagonal 1.8258 mm across."""
+    old = "\t\t(start 18.6369 10)\n\t\t(end 20.5375 10)\n\t\t(width 2.276)\n"
     assert text.count(old) == 1
     i = text.index(old)
     s = text.rindex("\t(segment\n", 0, i)
     e = text.index("\n\t)\n", i) + 4
     blk = text[s:e]
-    wide = blk.replace(old, "\t\t(start 18.8075 11.73)\n\t\t(end 19.5375 11)\n\t\t(width 2.276)\n")
-    thin = blk.replace(old, "\t\t(start 19.5375 11)\n\t\t(end 20.5375 10)\n\t\t(width 0.6)\n").replace('(uuid "', '(uuid "f')
+    wide = blk.replace(old, "\t\t(start 18.6369 10)\n\t\t(end 19.3375 10)\n\t\t(width 2.276)\n")
+    thin = blk.replace(old, "\t\t(start 19.3375 10)\n\t\t(end 20.5375 10)\n\t\t(width 0.6)\n").replace('(uuid "', '(uuid "f')
     return text[:s] + wide + thin + text[e:]
 
 
@@ -235,7 +236,7 @@ def _split_at_r2(text: str) -> str:
 def test_a_narrow_piece_at_a_pad_no_narrower_than_the_path_is_not_a_neck(neck_built, tmp_path: Path):
     """Decision 1 allows a neck only where the path meets a pad narrower than the path (refuter round, 2026-10-02,
     defect 1: a 0.6 mm piece at a 1.75 mm pad on a 1.09 mm path was accepted and built through fab). The same
-    0.6 mm piece into R2.1 is a neck on the 3 A path (2.276 mm, wider than R2.1's 1.8258 mm across it) and is
+    0.6 mm piece into R2.1 is a neck on the 3 A path (2.276 mm, wider than R2.1's 1.75 mm across it) and is
     refused, with the facts, when the path is 2 A (1.09 mm, narrower than R2.1)."""
     from pcbc.compile import compile_design
 
@@ -243,10 +244,10 @@ def test_a_narrow_piece_at_a_pad_no_narrower_than_the_path_is_not_a_neck(neck_bu
     cut = _split_at_r2(text)
     (necks, refused), fails = _judge(cut, job)
     assert refused == [] and fails == [], (refused, fails)
-    assert ("R2.1", 0.6, 1.8258, 0.6187) in [(n["pad"], n["width_mm"], n["across_mm"], n["length_mm"]) for n in necks], necks
+    assert ("R2.1", 0.6, 1.75, 0.6375) in [(n["pad"], n["width_mm"], n["across_mm"], n["length_mm"]) for n in necks], necks
     job2 = compile_design(load_board(_neck_board(tmp_path, [('Path("PWR", "R1.1", "R2.1", amps=3)', 'Path("PWR", "R1.1", "R2.1", amps=2)')])))
     (necks, refused), fails = _judge(cut, job2)
-    why = "R2.1 is 1.8258 mm across the segment, not narrower than the link's 1.09 mm on F.Cu"
+    why = "R2.1 is 1.75 mm across the segment, not narrower than the link's 1.09 mm on F.Cu"
     assert [x["why"] for x in refused] == [why], refused
     assert "R2.1" not in [n["pad"] for n in necks]
     assert len(fails) == 1 and fails[0].endswith("and it is not a pad neck: " + why), fails
@@ -418,7 +419,8 @@ def test_the_exit_corridor_of_a_paths_end_pad_runs_to_where_the_path_can_turn(tm
     assert {s: (c.closed, c.dead) for s, c in cors.items()} == {
         "right": ("U1.3 [VIN]", True), "left": ("U1.1 [GND]", True), "down": ("", False), "up": ("", True)}
     down, up = cors["down"], cors["up"]
-    assert down.rects == ((15.994, 10.496, 16.926, 11.496), (15.8695, 11.496, 17.0505, 12.0865)), down.rects
+    # +0.04 mm in x and y since r3-grid (U1's left=15, top=8 resolves onto the 0.05 mm grid: (16.5, 8.85), was (16.46, 8.81)).
+    assert down.rects == ((16.034, 10.536, 16.966, 11.536), (15.9095, 11.536, 17.0905, 12.1265)), down.rects
     assert (down.reach, down.length, down.end, down.layers) == (1.5905, 1.5905, "", frozenset({"F.Cu"}))
     assert (up.reach, up.length, up.end) == (1.5905, 1.028, "U1.5 [EN]"), up
     assert (down.source, down.net) == ("Path line 46", "SW")
@@ -426,14 +428,15 @@ def test_the_exit_corridor_of_a_paths_end_pad_runs_to_where_the_path_can_turn(tm
 
 def test_place_to_keeps_an_attached_parts_copper_out_of_the_targets_path_corridor(tmp_path: Path):
     """C_IN1 is attached to U1.VIN with Place(to=); before decision 4 it sat at (16.46, 11.676), its VIN pad across
-    U1.2's down exit. It now sits where none of its pads enters U1.2's live corridors (to the right, at (17.91, 12.396)
+    U1.2's down exit. It now sits where none of its pads enters U1.2's live corridors (to the right, at (17.95, 12.45)
     turned 270), and the declared Place("U1") is not moved."""
     from pcbc.pcb_place import _pad_rect, _rects_overlap
 
     _design, pl = _placed(_buck(tmp_path))
     feet, cors = _corridors(pl, "U1")
-    assert (feet["C_IN1"].at, feet["C_IN1"].rot) == ((17.91, 12.396), 270.0)
-    assert feet["U1"].at == (16.46, 8.81)
+    # r3-grid: (17.95, 12.45) and U1 at (16.5, 8.85), every origin on the 0.05 mm grid; (17.91, 12.396) and (16.46, 8.81) before.
+    assert (feet["C_IN1"].at, feet["C_IN1"].rot) == ((17.95, 12.45), 270.0)
+    assert feet["U1"].at == (16.5, 8.85)
     for ref in ("C_IN1", "C_IN2", "C_BOOT", "R_EN", "R_FB_TOP", "R_FB_BOT"):
         f = feet[ref]
         assert not any(_rects_overlap(_pad_rect(f, q), r) for q in f.pads for c in cors if not c.dead for r in c.rects), ref
@@ -501,7 +504,7 @@ def test_buck_with_c_in1_declared_across_u1_2s_one_live_exit_is_an_error_before_
     assert pl.error == (
         "a path's exit is blocked by declared placement: SW: every exit of U1.2, where Path line 46 starts, is closed: "
         "right: no stub leaves past U1.3 [VIN], U1's own pad; left: no stub leaves past U1.1 [GND], U1's own pad; "
-        "down: C_IN1.1 [VIN] (layout.core.py:8) 0.959 mm past U1.2's edge, inside its 0.532 mm neck + 2 x 0.2 mm for 1 mm, then "
+        "down: C_IN1.1 [VIN] (layout.core.py:8) 0.939 mm past U1.2's edge, inside its 0.532 mm neck + 2 x 0.2 mm for 1 mm, then "
         "0.781 mm + 2 x 0.2 mm to 1.5905 mm past U1.2's edge; "
         "up: it stops at U1.5 [EN] 1.028 mm past U1.2's edge, short of the 1.5905 mm the corridor needs"
     ), pl.error
@@ -529,7 +532,7 @@ _RX_UP = ('Place("R3", at=(15, 16))', 'Place("R3", at=(15, 16))\nPlace("RX", to=
 def test_place_to_keeps_clear_the_corridor_of_a_pad_a_path_starts_or_ends_on(tmp_path: Path, reverse):
     """RX is attached above R1.2 with Place(to=); R1.1, beside it, is where the 3 A path starts (and, reversed, where it
     ends: decision 4 says "starts or ends on", and the refuter's mutant that kept only start pads put RX at (8.0, 8.86),
-    in R1.1's up exit). RX sits at (9.26, 8.4) turned 90 either way, out of every live corridor of R1.1 (a mutant that
+    in R1.1's up exit). RX sits at (9.25, 8.4) turned 90 either way, out of every live corridor of R1.1 (a mutant that
     kept only the first corridor of each pad, R1.1's closed right side, put it in the up exit too)."""
     from pcbc.pcb_place import _pad_rect, _rects_overlap
 
@@ -539,7 +542,7 @@ def test_place_to_keeps_clear_the_corridor_of_a_pad_a_path_starts_or_ends_on(tmp
     feet, cors = _corridors(pl, "R1")
     assert [c.side for c in cors if not c.dead] == ["left", "down", "up"]
     f = feet["RX"]
-    assert (f.at, f.rot) == ((9.26, 8.4), 90.0), (f.at, f.rot)
+    assert (f.at, f.rot) == ((9.25, 8.4), 90.0), (f.at, f.rot)  # (9.26, 8.4) before r3-grid's 0.05 mm grid
     assert not any(_rects_overlap(_pad_rect(f, q), r) for q in f.pads for c in cors for r in c.rects)
 
 
@@ -564,8 +567,8 @@ def test_a_corridor_is_kept_only_on_its_own_layers():
 def test_a_station_pad_of_the_path_may_sit_in_its_corridor(tmp_path: Path):
     """A part attached with Place(to=) whose pad is a station of the same path is the path's own copper, never an
     intrusion: with the path R1.1 -> R3.1 -> R2.1 (R4 a PWR load off it, so the path is not the whole net), R3 attached
-    above R1.2 sits at (8.75, 8.86) with R3.1 [PWR] in R1.1's up exit, whose corridor then ends at it; when R3.1 is not
-    on the path, R3 is kept out, at (9.26, 8.4) turned 270."""
+    above R1.2 sits at (8.75, 8.85) with R3.1 [PWR] in R1.1's up exit, whose corridor then ends at it; when R3.1 is not
+    on the path, R3 is kept out, at (9.25, 8.4) turned 270 (r3-grid's 0.05 mm grid; 8.86 and 9.26 before)."""
     from pcbc.pcb_place import posed_feet_of
 
     load = [('Resistor("R3",', 'Resistor("R4", "10k", package="0402", mpn="X", lcsc="C1", p1=P, p2=G)\nResistor("R3",'), ('SchRegion(', 'Place("R4", at=(20, 16))\nSchRegion(')]
@@ -573,18 +576,18 @@ def test_a_station_pad_of_the_path_may_sit_in_its_corridor(tmp_path: Path):
     _design, pl = _placed(_neck_board(tmp_path, load + [up, ('Path("PWR", "R1.1", "R2.1", amps=3)', 'Path("PWR", "R1.1", "R3.1", "R2.1", amps=3)')]))
     assert pl.error is None and pl.job.constraints.refusals == (), (pl.error, pl.job.constraints.refusals)
     f = posed_feet_of(pl.job, pl.feet)["R3"]
-    assert (f.at, f.rot) == ((8.75, 8.86), 0.0), (f.at, f.rot)
+    assert (f.at, f.rot) == ((8.75, 8.85), 0.0), (f.at, f.rot)  # (8.75, 8.86) before r3-grid's 0.05 mm grid
     _feet, cors = _corridors(pl, "R1")
     up_exit = next(c for c in cors if c.side == "up")
-    assert (up_exit.end, up_exit.length) == ("R3.1, a station of this path", 0.5), up_exit
+    assert (up_exit.end, up_exit.length) == ("R3.1, a station of this path", 0.51), up_exit  # 0.5 before r3-grid
     _design, pl = _placed(_neck_board(tmp_path / "off", load + [up]))
     f = posed_feet_of(pl.job, pl.feet)["R3"]
-    assert (f.at, f.rot) == ((9.26, 8.4), 270.0), (f.at, f.rot)
+    assert (f.at, f.rot) == ((9.25, 8.4), 270.0), (f.at, f.rot)
 
 
 def test_a_place_to_part_in_an_exit_does_not_count_toward_the_error(tmp_path: Path):
     """Only a declared CSS/absolute Place() is never moved; a Place(to=) part is not a declared blocker. RB2 attached to
-    RB1.1 lands at (5.5, 8.86) with RB2.2 inside R1.1's up exit; RB1 and RB3 hold the other two; no error."""
+    RB1.1 lands at (5.5, 8.85) with RB2.2 inside R1.1's up exit; RB1 and RB3 hold the other two; no error."""
     from pcbc.pcb_place import _pad_rect, _rects_overlap
 
     edits = _blocked()
@@ -594,7 +597,7 @@ def test_a_place_to_part_in_an_exit_does_not_count_toward_the_error(tmp_path: Pa
     feet, cors = _corridors(pl, "R1")
     up = next(c for c in cors if c.side == "up")
     f = feet["RB2"]
-    assert f.at == (5.5, 8.86) and any(_rects_overlap(_pad_rect(f, q), r) for q in f.pads for r in up.rects)
+    assert f.at == (5.5, 8.85) and any(_rects_overlap(_pad_rect(f, q), r) for q in f.pads for r in up.rects)
 
 
 def test_every_path_end_of_a_part_is_checked(tmp_path: Path):
@@ -617,7 +620,7 @@ def test_every_path_end_of_a_part_is_checked(tmp_path: Path):
 
 
 def test_an_end_pad_on_a_part_placed_by_to_is_checked(tmp_path: Path):
-    """R2 (where the path ends) is attached to RY.1 with Place(to=) and lands at (18.59, 14); three declared resistors
+    """R2 (where the path ends) is attached to RY.1 with Place(to=) and lands at (18.55, 14); three declared resistors
     stand in R2.1's three live exits (its right exit stops at R2.2 1.6 mm past the edge). R2 is placed by relation, but
     the blockers are declared, so the error stands."""
     edits = [
@@ -629,7 +632,7 @@ def test_an_end_pad_on_a_part_placed_by_to_is_checked(tmp_path: Path):
     assert pl.error is not None and pl.error.startswith(
         "a path's exit is blocked by declared placement: PWR: every exit of R2.1, where Path line 17 ends, is closed: "
         "right: it stops at R2.2 [GND] 1.6 mm past R2.1's edge, short of the 2.413 mm the corridor needs; "
-        "left: RB1.1 [GND] (layout.core.py:4) 1.805 mm past R2.1's edge"), pl.error
+        "left: RB1.1 [GND] (layout.core.py:4) 1.765 mm past R2.1's edge"), pl.error  # 1.805 before r3-grid (R2 at (18.55, 14), was (18.59, 14))
 
 
 def test_blockers_inside_only_the_neck_close_an_exit(tmp_path: Path):
@@ -642,14 +645,14 @@ def test_blockers_inside_only_the_neck_close_an_exit(tmp_path: Path):
 
 def test_the_corridor_of_the_pad_a_part_attaches_to_is_not_its_to_keep(tmp_path: Path):
     """Decision 4 reads "another pad of that part": a part attached to the path's own end pad (R3 to R1.1) is placed
-    as before, here at (6.4, 9.49) turned 90, across R1.1's left exit; only the target's other path pads' corridors
+    as before, here at (6.4, 9.5) turned 90 (9.49 before r3-grid's 0.05 mm grid), across R1.1's left exit; only the target's other path pads' corridors
     are kept clear."""
     from pcbc.pcb_place import posed_feet_of
 
     _design, pl = _placed(_neck_board(tmp_path, [('Place("R3", at=(15, 16))', 'Place("R3", to="R1.1")')]))
     assert pl.error is None, pl.error
     f = posed_feet_of(pl.job, pl.feet)["R3"]
-    assert (f.at, f.rot) == ((6.4, 9.49), 90.0)
+    assert (f.at, f.rot) == ((6.4, 9.5), 90.0)
 
 
 @pytest.mark.parametrize(
@@ -799,7 +802,7 @@ def test_place_to_a_pin_with_a_same_net_sibling_keeps_the_siblings_corridor(tmp_
 
     work = tmp_path / "p2"
     work.mkdir()
-    shutil.copytree(EXAMPLES / "node" / "components", work / "components")
+    shutil.copytree(EXAMPLES / "node" / "components", work / "components", dirs_exist_ok=True)
     write_split(work / "p2.py", P2_SIBLING)
     _design, pl = _placed(work / "p2.py")
     assert pl.error is None, pl.error

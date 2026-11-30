@@ -1,0 +1,13 @@
+[
+ {
+  "type": "net_conflict",
+  "severity": "warning",
+  "description": "Pad missing net given by schematic (VIN)",
+  "items": [
+   {
+    "description": "PTH pad 1 [<no net>] of J_IN",
+    "uuid": "468a66db-d5a8-40b9-9420-c6e2eb97a97f"
+   }
+  ]
+ }
+]

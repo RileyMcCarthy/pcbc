@@ -106,7 +106,10 @@ def test_every_pad_of_every_board_is_read_and_the_census_is_the_one_e1_counted()
         pytest.skip("the DS2 Addon is not checked out here; the census is over all five boards")
     assert total == 397, f"E.1 counted 397 pads across the five placed boards, got {total}"
     assert kinds == {"smd": 363, "thru_hole": 30, "np_thru_hole": 4}, kinds
-    assert shapes == {"rect": 165, "roundrect": 156, "oval": 32, "circle": 36, "custom": 8}, shapes
+    # The parts round (2026-10-17, docs/direction.md §4d): D1 on three boards, U2 and U3 on two are EasyEDA's rect lands
+    # where KiCad's were roundrect (6 + 10 + 12 = 28), and U1's chamfered pad-49 block is a custom pad (2): 165 -> 193 rect,
+    # 156 -> 126 roundrect, 8 -> 10 custom. The pad count is unchanged.
+    assert shapes == {"rect": 193, "roundrect": 126, "oval": 32, "circle": 36, "custom": 10}, shapes
 
 
 def test_a_usb_c_shield_pad_is_the_copper_it_draws_not_the_anchor_it_declares():
@@ -136,10 +139,11 @@ def test_an_oval_drill_is_a_capsule_and_an_npth_is_a_hole_with_no_copper():
         f"a capsule: two end-cap centres offset by half the narrow width, got {leg.hole}"
     )
     span = round(math.dist(leg.hole.pts[0], leg.hole.pts[1]) + 2 * leg.hole.r, 6)
-    assert span == 1.499998, (
-        f"the long axis of `(drill oval 0.799998 1.499997)`, got {span}: the two end-cap centres are "
-        "half a nanometre off the grid and `q` rounds them outward, so the capsule is one nanometre "
-        "LONGER than the drill — a superset, which is the only side of A.1's rule this may be on"
+    # 1.499997 since r3-grid (1.499998 before): J1's origin on the 0.05 mm grid puts the end-cap centres on the nanometre
+    # grid, so `q` rounds nothing and the capsule is the drill exactly; never shorter, the one side A.1 allows.
+    assert span == 1.499997, (
+        f"the long axis of `(drill oval 0.799998 1.499997)`, got {span}: the capsule may equal the drill or be one "
+        "nanometre LONGER (end caps half a nanometre off the grid, rounded outward) — a superset, never shorter"
     )
     npth = [g for g in geoms if g.kind == "np_thru_hole"]
     assert npth and all(g.copper == () and g.hole is not None for g in npth), (
@@ -150,11 +154,13 @@ def test_an_oval_drill_is_a_capsule_and_an_npth_is_a_hole_with_no_copper():
 
 def test_a_chamfered_roundrect_is_read_as_the_roundrect_which_is_a_superset():
     """A.1: a chamfer only ever removes copper from a corner, so ignoring it makes the obstacle
-    bigger and never smaller — the one side of the rule the core may be on. c3_usb's pad 49 is the
-    real one: `(roundrect_rratio 0)` with `(chamfer_ratio 0.41) (chamfer top_left)`."""
-    text = _placed("c3_usb").read_text()
-    block = next(text[s:e] for s, e in board_footprint_spans(text) if "(chamfer_ratio" in text[s:e])
-    pad = next(g for g in pad_geoms(block, footprint_at(block), ref="U1") if g.num == "49")
+    bigger and never smaller — the one side of the rule the core may be on. KiCad's ESP32-C6-MINI-1 land's
+    pad 49 is the real one: `(roundrect_rratio 0)` with `(chamfer_ratio 0.41) (chamfer top_left)`. It was
+    c3_usb's U1 until the parts round (docs/direction.md §4d) and is kept as test data in
+    `tests/fixtures/kicad_lands`; EasyEDA's ESP32-C3-MINI-1 land draws that corner as a custom polygon."""
+    block = (Path(__file__).resolve().parent / "fixtures" / "kicad_lands" / "ESP32-C6-MINI-1.kicad_mod").read_text()
+    assert "(chamfer_ratio 0.41)" in block
+    pad = next(g for g in pad_geoms(block, (0.0, 0.0, 0.0), ref="U1") if g.num == "49" and g.shape == "roundrect" and "(chamfer" in block)
     x0, y0, x1, y1 = pad.box()
     assert (round(x1 - x0, 4), round(y1 - y0, 4)) == (1.45, 1.45), (
         "the full 1.45 x 1.45 square, chamfer included, which is the superset (docs/r2-design.md A.1)"
@@ -347,10 +353,13 @@ def test_the_lanes_of_a_closed_row_are_obstacles_the_router_may_cross_and_not_ru
     crossing outright would cut c3_usb's board in half along `J1`'s 1.4515 mm lane."""
     scene, _d, _j, _t = _scene("c3_usb")
     lanes = {it.owner: it for it in scene.items if it.kind == "lane"}
-    assert "J1 lane top" in lanes and "U2 lane left" in lanes, sorted(lanes)
+    # U2's lane is its bottom since the parts round: C51118's EasyEDA land stands at rot=270 (it was KiCad's SOT-23-5 at 0).
+    assert "J1 lane top" in lanes and "U2 lane bottom" in lanes, sorted(lanes)
     x0, y0, x1, y1 = lanes["J1 lane top"].box()
     assert round(y1 - y0, 4) == 1.4515, "stackup.fanout_lane at the 2-layer rung, measured (A.7)"
-    assert lane_strips(scene.feet["J1"])["top"] == (x0, y0, x1, y1), "one owner for the rectangle"
+    # To the nanometre: the two are one rectangle, computed along two paths of float arithmetic (21.779999999999998 and
+    # 21.78 with J1 on the 0.05 mm grid, r3-grid).
+    assert tuple(round(v, 6) for v in lane_strips(scene.feet["J1"])["top"]) == tuple(round(v, 6) for v in (x0, y0, x1, y1)), "one owner for the rectangle"
     across = lane_run_mm(scene, (x0 - 1.0, (y0 + y1) / 2.0), (x1 + 1.0, (y0 + y1) / 2.0))
     down = lane_run_mm(scene, ((x0 + x1) / 2.0, y0 - 1.0), ((x0 + x1) / 2.0, y1 + 1.0))
     assert across[0] > down[0] and across[1] == "J1 lane top", (
@@ -874,3 +883,25 @@ def test_there_is_one_reader_of_a_custom_pads_primitives():
     assert (round(w, 6), round(h, 6)) == (round(x1 - x0, 6), round(y1 - y0, 6)) == (0.699974, 1.399997), (
         f"the placement view says {(w, h)} and the routing view says {(x1 - x0, y1 - y0)}"
     )
+
+
+def test_a_rule_area_keeps_copper_out_of_itself_and_asks_no_clearance_around_it():
+    """KiCad's rule area is containment (`items_not_allowed`: the item's shape against the area's), not a clearance:
+    `free_intervals` measured it so, and `clashes` held it to the net's clearance to a no-net neighbour (0.2 mm on
+    node). ai-tools round 6's checker, R1node: a `pcbc tool reserve` spot inside U1.49's thermal land (its outline
+    already the via plus its clearance) kept the tap stub of the land's corner pad 0.146 mm away out, and the router's
+    every exit from that pad too; GND was left unfinished and every GND tap and thermal via was dropped."""
+    from pcbc.route_geom import hull
+    from pcbc.route_scene import Item
+
+    scene, _d, _j, _t = _scene("node")
+    octagon = ((11.0751, 9.5553), (10.8554, 9.775), (10.5447, 9.775), (10.325, 9.5553), (10.325, 9.2446), (10.5447, 9.0249), (10.8554, 9.0249), (11.0751, 9.2446))
+    (ko,) = scene.add([Item(0, "keepout", "", frozenset(scene.layers), Shape(hull(octagon), 0.0), None, None, "layout.core.py:41 (rule area 'tool-reserve-GND')", reason="core")])
+    stub = seg_piece("GND", "tap", "F.Cu", (10.275, 9.825), (10.275, 10.814), 0.16)
+    near = [c for c in clashes(scene, [stub], "GND") if c.item.id == ko.id]
+    assert near == [], [c.line() for c in near]
+    assert round(gap(track_shape(stub.a, stub.b, stub.w), ko.copper), 3) == 0.146, "the stub is outside the area by 0.146 mm"
+    into = seg_piece("GND", "route", "F.Cu", (10.275, 9.825), (14.225, 9.825), 0.16)
+    hit = [c for c in clashes(scene, [into], "GND") if c.item.id == ko.id and c.rule not in ADVISORY]
+    assert [(c.rule, c.need) for c in hit] == [("copper", 0.0)] and hit[0].have < 0.0, "a track over the area is refused"
+    assert blocked(scene, [stub], "GND") is None or blocked(scene, [stub], "GND").item.id != ko.id

@@ -46,7 +46,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from .route_emit import Piece, seg_key, seg_piece
-from .route_geom import MICRO_MM, Pt, Shape, circle_shape, gap, hull_dist2, octile_path, qp, track_shape, via_shape
+from .route_geom import MICRO_MM, Pt, Shape, circle_shape, gap, hull_dist2, is_octilinear, octile_path, qp, track_shape, via_shape
+from .route_grid import entry_breaches, entry_pads
 from .route_scene import blocked, build_scene, components
 from .sexp import stable_uuid
 
@@ -665,6 +666,12 @@ def _moves(cur: tuple[Pt, ...]):
                 yield _straighten(tuple(cur[:i]) + sub + tuple(cur[j + 1 :])), sub
 
 
+def _through(cs, net: str) -> bool:
+    """Does `net` have a path through a one-pad station (`constraints.Constraint.through_paths`)?"""
+    c = cs.by_net(net) if hasattr(cs, "by_net") else None
+    return bool(c is not None and c.through_paths())
+
+
 def chains_of(segs: list[dict], reason_of) -> tuple[list[Chain], list[dict]]:
     """Every maximal junction-free run, grouped by `(net, layer, width, reason)`, in a fixed order.
 
@@ -770,6 +777,8 @@ def relax_pieces(
     owned=(),
     core=(),
     pours=(),
+    held_links: frozenset = frozenset(),
+    walls=(),
 ) -> RelaxResult:
     """Pull every relaxable run of the route's copper taut: the native route stage's last step.
 
@@ -777,10 +786,15 @@ def relax_pieces(
     `owned` every piece pcbc wrote in this route (patterns and the router), `core` the core copper as
     pieces (fixed, never moved), `pours` the plane `Pour` objects (their zone numbers). Returns the
     rewritten `owned`: a moved chain's pieces replaced in place by the taut run, same reason, owner and
-    net; nothing else touched. Two self-checks, asked of the scene rebuilt from the result: no net's
+    net; nothing else touched. `walls` is the core copper whose rule areas forbid tracks
+    (`route_native._core_keepouts`): a pulled run keeps out of them as the router's search did (ai-tools trial 3:
+    buck's 5V run was pulled taut through a committed reserved via spot, and KiCad's DRC failed it). Two self-checks, asked of the scene rebuilt from the result: no net's
     pads fall into more connected groups (`components`) and no net's copper comes adrift
     (`orphan_copper`) — either is a pcbc bug, raised, never a board move.
-    """
+
+    `held_links` are path link keys whose copper is held as laid (round 3, 2026-10-18: a tee's leads and trunk, whose
+    split the router solved and judged as laid; pulled taut, the fixture's `J1.B4A9` lead was folded back along its
+    trunk for 0.9 mm and its solved current rose from 1.0092 A to 1.2202 A, by round 3's model of the in-pad copper)."""
     from .route_native import constrained_nets, zone_rules_of
 
     t0 = time.perf_counter()
@@ -788,8 +802,13 @@ def relax_pieces(
     core = list(core)
 
     def fresh():
+        from .route_native import _core_keepouts
+
         sc = build_scene(design, job, cs, feet)
         sc.zone_rules = tuple(sc.zone_rules) + zone_rules_of(pours)
+        ko = _core_keepouts(walls, sc)
+        if ko:
+            sc.add(ko)
         return sc
 
     scene = fresh()
@@ -803,7 +822,7 @@ def relax_pieces(
         if p.kind == "seg":
             key = seg_key(p.layer, p.a, p.b, p.w)
             seg_of_item[key].append(it.id)
-            locked = p.reason == "core"
+            locked = p.reason == "core" or (bool(p.link) and p.link in held_links)
             segs.append({"net": p.net, "layer": p.layer, "start": p.a, "end": p.b, "width": p.w, "length": p.mm, "locked": locked, "link": p.link})
             if k >= len(core):
                 reason_at.setdefault(key, (p.reason, k - len(core)))
@@ -841,8 +860,8 @@ def relax_pieces(
     for chain in chains:
         others = by_nl[(chain.net, chain.layer)]
         rule = None
-        if hasattr(cs, "fielded") and cs.fielded(chain.net):
-            # §3.2: a pulled run keeps the junction rules the router laid it under.
+        if hasattr(cs, "fielded") and (cs.fielded(chain.net) or _through(cs, chain.net)):
+            # §3.2: a pulled run keeps the junction rules the router laid it under (a through path's link too).
             from .route_cost import net_cost
             from .route_scene import junction_rule
 
@@ -863,6 +882,11 @@ def relax_pieces(
         )
         cur = _straighten(chain.pts)
         best = quality(cur, ends)
+        # The grid rules (owner, 2026-10-17): a pulled run stays 0/45/90 and enters a pad of its net only along a
+        # pad axis through the pad's centre; a move that breaks either is refused, never traded for length.
+        lpads = entry_pads(it for it in pads_by_net[chain.net] if chain.layer in it.layers)
+        breaches = entry_breaches(cur, lpads)
+        octo = is_octilinear(cur)
         improved, passes = True, 0
         while improved and passes < _ITER_CAP:
             improved = False
@@ -875,6 +899,13 @@ def relax_pieces(
                 if score >= best:
                     tally["cost"] = tally.get("cost", 0) + 1
                     continue
+                if octo and not is_octilinear(cand):
+                    tally["off_angle"] = tally.get("off_angle", 0) + 1
+                    continue
+                nb = entry_breaches(cand, lpads) if lpads else 0
+                if nb > breaches:
+                    tally["pad_entry"] = tally.get("pad_entry", 0) + 1
+                    continue
                 if not hold.ok(cand, chain.width, tally):
                     continue
                 if drawn is not None:
@@ -886,6 +917,7 @@ def relax_pieces(
                         tally["junction"] = tally.get("junction", 0) + 1
                         continue
                 cur, best, improved = cand, score, True
+                breaches = nb
                 stats["accepts"] += 1
                 break
         stats["passes"] += passes

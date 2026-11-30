@@ -1,0 +1,8 @@
+These symbols are excerpted, unchanged, from the KiCad official symbol
+library (https://gitlab.com/kicad/libraries/kicad-symbols) as KiCad 10.0.6
+installs it (Device.kicad_sym: R, C; power.kicad_sym: GND, VCC, PWR_FLAG),
+one symbol per file, and are licensed under Creative Commons
+Attribution-ShareAlike 4.0 (CC-BY-SA 4.0) with the KiCad library exception.
+The schematic draws a generic Resistor()/Capacitor() with Device's R and C,
+a Ground() with GND, a Power() with VCC (its Value names the net), and marks
+each supply's source with PWR_FLAG for KiCad's ERC.

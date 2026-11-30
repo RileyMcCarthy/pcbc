@@ -30,14 +30,14 @@ def test_blinky_d1_hangs_off_r1_pin():
     dx, dy = pin_world(by["D1"], da)
     dist = ((dx - rx) ** 2 + (dy - ry) ** 2) ** 0.5
     assert dist < 20.0
-    assert by["D1"].lib_id == "LED"
+    assert by["D1"].lib_id == "KT-0603R"  # the LCSC/EasyEDA pair's own symbol (docs/direction.md §4d)
 
 
 def test_blinky_one_led_wire_not_two_stubs():
     sch = emit_from_design(load_board(BLINKY), title="blinky")
     assert sch.count('(label "LED"') == 1
     assert sch.count("(wire") >= 1
-    assert '(lib_id "LED")' in sch
+    assert '(lib_id "KT-0603R")' in sch
 
 
 def test_power_symbols_sit_on_pins_as_one_group():
@@ -236,7 +236,7 @@ def test_attached_pin_needs_no_symbol_room():
 def test_align_lands_the_hanging_pin_on_another_pins_row(tmp_path: Path):
     import shutil
 
-    shutil.copytree(EXAMPLES / "c3_usb" / "components", tmp_path / "components")
+    shutil.copytree(EXAMPLES / "c3_usb" / "components", tmp_path / "components", dirs_exist_ok=True)
     # C_EN continues below R_EN's EN pin; align= picks the gap so C_EN's own
     # EN pin lands on the row of U1.IO1, five pins further down.
     board = copy_board(EXAMPLES / "c3_usb" / "c3_usb.py", tmp_path)
@@ -323,7 +323,7 @@ def test_report_says_how_to_share_a_node(tmp_path: Path):
     import shutil
 
     old = 'SchPlace("C_MCU_HF", along="C_MCU.1", side="bottom")'
-    shutil.copytree(EXAMPLES / "c3_usb" / "components", tmp_path / "components")
+    shutil.copytree(EXAMPLES / "c3_usb" / "components", tmp_path / "components", dirs_exist_ok=True)
     board = copy_board(EXAMPLES / "c3_usb" / "c3_usb.py", tmp_path, [(old, 'SchPlace("C_MCU_HF", to="U1.3V3")')])  # the example's core line
     report: dict = {}
     emit_from_design(load_board(board), title="c3", report=report)
@@ -340,13 +340,15 @@ def test_report_says_how_to_share_a_node(tmp_path: Path):
     assert not [i for i in report["issues"] if "carries its own" in i], report["issues"]
 
 
-def test_multi_unit_symbols_are_refused(tmp_path: Path):
+def test_a_second_unit_drawing_the_same_pins_is_refused(tmp_path: Path):
+    """A part of two units loads and is drawn unit by unit (tests/test_multiunit.py); a second unit that draws the first
+    unit's pins again is refused, a pad carrying one pin."""
     import shutil
 
     from pcbc.language import check_board
 
     src = EXAMPLES / "node"
-    shutil.copytree(src / "components", tmp_path / "components")
+    shutil.copytree(src / "components", tmp_path / "components", dirs_exist_ok=True)
     sym = tmp_path / "components" / "TI" / "LMV321IDBVR" / "LMV321IDBVR.kicad_sym"
     text = sym.read_text()
     # Give the op-amp a second unit the way a KiCad library dual op-amp has:
@@ -361,8 +363,8 @@ def test_multi_unit_symbols_are_refused(tmp_path: Path):
     sym.write_text(text)
     board = tmp_path / "node.py"
     copy_board_file(board, src / "node.py")
-    fails = [f for f in check_board(board, pcb=False) if "units" in f]
-    assert fails and fails[0].startswith("U5:") and "2 units" in fails[0], fails
+    fails = [f for f in check_board(board, pcb=False) if f.startswith("U5:")]
+    assert fails and "pin numbers repeat" in fails[0] and not any("units" in f for f in fails), fails
 
 
 def test_a_series_resistor_lies_in_line_with_its_pin():

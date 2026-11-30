@@ -1,0 +1,928 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The physics window with no KiCad (§34.3.1, §34.11.1 row P2 items 11 and 12): an action becomes the project's
+window or hands its request to the running one through the window's lock; requests are taken in order; a lock whose
+holder died is free; 1 MB written to stdout by a window process does not block it (KiCad drains an action's pipe only
+when it ends) and a log at its cap begins again; the wx window draws `spec show`'s rows (buck kicad-r1 with appendix
+A.2, recorded) without being shown; and a window whose KiCad is gone ends and frees the lock, saying a failure that
+holds once. Runs in the plugin's environment (wxPython, protobuf, pynng)."""
+import contextlib
+import io
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from unittest import mock
+
+import pynng
+from google.protobuf import descriptor_pool, empty_pb2, message_factory
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PLUGIN = os.path.dirname(HERE)
+sys.path.insert(0, PLUGIN)
+import entry  # noqa: E402
+import session  # noqa: E402
+import shim  # noqa: E402
+from kiapi.client import PB, Client, Refused, Unanswered, envelope_pb2  # noqa: E402
+
+_types = PB["common.types.base_types_pb2"]
+_editor = PB["common.commands.editor_commands_pb2"]
+
+
+def fixture(name):
+    with open(os.path.join(HERE, "fixtures", f"buck_kicad_r1.{name}.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+class Headless:
+    """KiCad's API as `kicad-cli api-server` answers the calls an action makes first: the open board's project, and
+    `GetSelection` refused (§34.15: "GetSelection is not available in headless mode")."""
+
+    def __init__(self, project):
+        self.project = project
+        self.calls = []
+
+    def close(self):
+        pass
+
+    def call(self, command):
+        name = command.DESCRIPTOR.name
+        self.calls.append(name)
+        if name == "GetOpenDocuments":
+            doc = _types.DocumentSpecifier(type=_types.DOCTYPE_PCB, board_filename="buck.kicad_pcb")
+            doc.project.CopyFrom(_types.ProjectSpecifier(name="buck", path=self.project))
+            return _editor.GetOpenDocumentsResponse(documents=[doc] if command.type == _types.DOCTYPE_PCB else [])
+        if name == "GetSelection":
+            raise Refused(name, "AS_UNIMPLEMENTED", "GetSelection is not available in headless mode")
+        if name == "GetPluginSettingsPath":
+            return PB["common.commands.base_commands_pb2"].StringResponse(response=os.path.join(self.project, "settings"))
+        raise AssertionError(f"an action's first steps do not call {name}")
+
+
+class Owner:
+    def __init__(self):
+        self.opened = []
+        self.messages = []
+
+    def open_window(self, s, lock, request):
+        self.opened.append((s, request))
+        lock.close()
+
+    def message(self, text):
+        self.messages.append(text)
+
+
+@contextlib.contextmanager
+def a_machine_with_no_pcbc(home):
+    """The machine as one with no pcbc installed, for `session.find_pcbc`: `~` is `home` (an empty directory),
+    `$PCBC_BIN` is unset and `/usr/local/bin/pcbc` reads as absent, so only a path a test saves is found. The owner's
+    machine has pcbc at `~/.cargo/bin/pcbc` (CHECKLIST.md step 0.1)."""
+    is_file = os.path.isfile
+    env = {k: v for k, v in os.environ.items() if k != "PCBC_BIN"}
+    env["HOME"] = home
+    with mock.patch.dict(os.environ, env, clear=True), mock.patch("os.path.isfile", lambda p: p != "/usr/local/bin/pcbc" and is_file(p)):
+        yield
+
+
+class TheHandOver(unittest.TestCase):
+    def setUp(self):
+        self.project = tempfile.mkdtemp(prefix="pcbc-kicad-window-", dir=os.environ.get("PCBC_SCRATCH"))
+        self.home = os.path.join(self.project, "home")
+        os.makedirs(self.home)
+
+    def tearDown(self):
+        shutil.rmtree(self.project, ignore_errors=True)
+
+    def test_the_first_press_becomes_the_window(self):
+        owner = Owner()
+        code, said = entry.run("window", "pcb", lambda: Headless(self.project + "/"), owner.open_window, owner.message)
+        self.assertEqual((code, said, owner.messages), (0, "the physics window closed", []))
+        (s, request), = owner.opened
+        self.assertEqual((s.project, s.stem, request["action"], request["editor"]), (self.project, "buck", "window", "pcb"))
+        self.assertEqual(request["scope"]["notes"], ["KiCad refused GetSelection: AS_UNIMPLEMENTED GetSelection is not available in headless mode"])
+        self.assertTrue(os.path.exists(os.path.join(self.project, ".pcbc", ".gitignore")))
+
+    def test_a_press_while_the_window_runs_hands_its_request_over(self):
+        held = session.take_lock(self.project)
+        try:
+            owner = Owner()
+            for action in ("window", "verify"):
+                code, said = entry.run(action, "pcb", lambda: Headless(self.project), owner.open_window, owner.message)
+                self.assertEqual((code, said), (0, "handed to the project's physics window"))
+            self.assertEqual(owner.opened, [])
+            self.assertIsNone(session.take_lock(self.project), "the running window holds the lock")
+            taken = session.take_requests(self.project)
+            self.assertEqual([(r["action"], r["editor"]) for r in taken], [("window", "pcb"), ("verify", "pcb")])
+            self.assertEqual(session.take_requests(self.project), [], "each request is taken once")
+        finally:
+            held.close()
+        again = session.take_lock(self.project)
+        self.assertIsNotNone(again, "a closed window frees the lock")
+        again.close()
+
+    def test_a_lock_whose_holder_died_is_free(self):
+        code = f"import sys, time; sys.path.insert(0, {PLUGIN!r}); import session; l = session.take_lock({self.project!r}); print('held', flush=True); time.sleep(60)"
+        p = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+        try:
+            self.assertEqual(p.stdout.readline().strip(), "held")
+            self.assertIsNone(session.take_lock(self.project))
+        finally:
+            p.send_signal(signal.SIGKILL)
+            p.wait()
+            p.stdout.close()
+        mine = session.take_lock(self.project)
+        self.assertIsNotNone(mine, "the kernel drops a dead process's flock")
+        with open(os.path.join(self.project, shim.WINDOW_LOCK), encoding="utf-8") as f:
+            self.assertEqual(f.read().strip(), str(os.getpid()))
+        mine.close()
+
+    def test_a_located_pcbc_is_used_first_from_then_on(self):
+        """Item 14's stored half: Locate pcbc's choice is saved under `GetPluginSettingsPath` and found first by the
+        next process, ahead of `$PCBC_BIN`; with nothing found, every path tried is named."""
+        kicad = Headless(self.project)
+        with a_machine_with_no_pcbc(self.home):
+            found, why = session.find_pcbc(kicad)
+            self.assertIsNone(found)
+            self.assertEqual(why, f"no pcbc binary at {self.home}/.cargo/bin/pcbc, /usr/local/bin/pcbc")
+            chosen = os.path.join(self.project, "bin", "pcbc")
+            os.makedirs(os.path.dirname(chosen))
+            with open(chosen, "w", encoding="utf-8") as f:
+                f.write("")
+            session.save_pcbc(kicad, chosen)
+            os.environ["PCBC_BIN"] = sys.executable
+            self.assertEqual(session.find_pcbc(Headless(self.project)), (chosen, None))
+
+    def test_with_no_pcbc_the_window_offers_locate_and_runs_nothing(self):
+        """Item 14: with no pcbc at the searched paths the window opens, says which paths it tried, offers Locate
+        pcbc, and every button that would run pcbc stops with the same words."""
+        kicad = Headless(self.project)
+        with a_machine_with_no_pcbc(self.home):
+            found, why = session.find_pcbc(kicad)
+        s = session.Session(kicad, self.project, "buck", found, why=why)
+        self.assertIsNone(s.refresh())
+        self.assertEqual(s.banners(), [(f"{why}: Locate pcbc", "locate")])
+        for press in (s.verify, s.full, lambda: s.sync(lambda lines: True), s.init, s.accept, s.expect):
+            with self.assertRaises(shim.Stop) as e:
+                press()
+            self.assertEqual(str(e.exception), f"{why}: Locate pcbc")
+        self.assertEqual(kicad.calls, ["GetPluginSettingsPath"], "nothing reached KiCad or pcbc")
+
+    def test_requests_are_taken_in_order_and_a_bad_one_dropped(self):
+        for scope_net in ("A", "B"):
+            session.hand_over(self.project, {"action": "window", "editor": "sch", "scope": {**shim.empty_scope(), "nets": [scope_net]}})
+        with open(os.path.join(self.project, shim.WINDOW_REQUESTS, "00000000000000000000-0.json"), "w", encoding="utf-8") as f:
+            f.write("not a request")
+        taken = session.take_requests(self.project)
+        self.assertEqual([r["scope"]["nets"] for r in taken], [["A"], ["B"]])
+        self.assertEqual(os.listdir(os.path.join(self.project, shim.WINDOW_REQUESTS)), [])
+
+
+class TheLog(unittest.TestCase):
+    """Item 12: KiCad reads an action's output only when it ends; a window writing 1 MB to stdout does not block,
+    since its first step sends stdout and stderr to the log. Without that step the same write blocks on the pipe."""
+
+    MB = 1 << 20
+
+    def child(self, logged):
+        name = f"flood-{os.getpid()}"
+        first = f"import entry; entry.log_to({name!r}); " if logged else ""
+        code = f"import sys; sys.path.insert(0, {PLUGIN!r}); {first}print('x' * {self.MB}, flush=True); print('done', flush=True)"
+        return subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE), os.path.join(entry.LOG_DIR, f"{name}.log")
+
+    def test_a_megabyte_to_stdout_does_not_block_the_window(self):
+        p, log = self.child(logged=True)
+        try:
+            self.assertEqual(p.wait(timeout=20), 0)
+        finally:
+            p.kill()
+            p.stdout.close()
+            p.stderr.close()
+        with open(log, encoding="utf-8") as f:
+            text = f.read()
+        self.assertEqual(text, "x" * self.MB + "\ndone\n")
+        os.remove(log)
+
+    def test_without_the_log_it_blocks(self):
+        p, _ = self.child(logged=False)
+        try:
+            with self.assertRaises(subprocess.TimeoutExpired):
+                p.wait(timeout=3)
+        finally:
+            p.kill()
+            p.wait()
+            p.stdout.close()
+            p.stderr.close()
+
+    def test_a_log_at_its_cap_begins_again(self):
+        """A window that runs for days keeps two logs at most: at the first line end past the cap the log becomes
+        `.log.1`, the one before dropped, and a new one begins. With a cap of 2000 and lines of 10 characters, 1010
+        lines leave lines 800-999 in `.log.1` and 1000-1009 in the log."""
+        name = f"cap-{os.getpid()}"
+        code = f"import sys; sys.path.insert(0, {PLUGIN!r}); import entry; entry.LOG_CAP = 2000; entry.log_to({name!r})\nfor i in range(1010):\n    print(f'line {{i:04d}}')\n"
+        p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=20)
+        self.assertEqual((p.returncode, p.stdout, p.stderr), (0, "", ""))
+        log = os.path.join(entry.LOG_DIR, f"{name}.log")
+        try:
+            with open(log + ".1", encoding="utf-8") as f:
+                self.assertEqual(f.read(), "".join(f"line {i:04d}\n" for i in range(800, 1000)))
+            with open(log, encoding="utf-8") as f:
+                self.assertEqual(f.read(), "".join(f"line {i:04d}\n" for i in range(1000, 1010)))
+        finally:
+            for path in (log, log + ".1"):
+                if os.path.exists(path):
+                    os.remove(path)
+
+
+class AnotherProjectOpen:
+    """KiCad holding another project, `other` (as the GUI pass had owner/flat/buck open beside owner/buck's window):
+    its board, named as the window's is (`buck.kicad_pcb`), and its schematic; with `other` None, no editor open
+    (`AS_UNHANDLED`, as KiCad answers then). Every call is recorded, and any call but GetOpenDocuments fails the test."""
+
+    def __init__(self, other):
+        self.other = other
+        self.calls = []
+
+    def close(self):
+        pass
+
+    def call(self, command):
+        name = command.DESCRIPTOR.name
+        self.calls.append(name)
+        if name != "GetOpenDocuments":
+            raise AssertionError(f"the window asked KiCad {name} while KiCad holds another project")
+        if self.other is None:
+            raise Refused(name, "AS_UNHANDLED", "no handler for this request")
+        if command.type == _types.DOCTYPE_PCB:
+            doc = _types.DocumentSpecifier(type=_types.DOCTYPE_PCB, board_filename="buck.kicad_pcb")
+            doc.project.CopyFrom(_types.ProjectSpecifier(name="buck", path=self.other))
+        else:
+            doc = _types.DocumentSpecifier(type=_types.DOCTYPE_SCHEMATIC)
+            doc.project.CopyFrom(_types.ProjectSpecifier(name="buck", path=self.other + "/"))
+        return _editor.GetOpenDocumentsResponse(documents=[doc])
+
+
+def tree(root):
+    """Every file under `root`, with its modification time and size."""
+    out = {}
+    for d, _, names in os.walk(root):
+        for n in names:
+            st = os.stat(os.path.join(d, n))
+            out[os.path.relpath(os.path.join(d, n), root)] = (st.st_mtime_ns, st.st_size)
+    return out
+
+
+# A pcbc that logs each run beside itself and answers as compile does for a project KiCad holds a lock on.
+FAKE_PCBC = """import json, sys
+with open(sys.argv[0] + ".log", "a", encoding="utf-8") as f:
+    f.write(" ".join(sys.argv[1:]) + "\\n")
+print(json.dumps({"ok": True, "written": [], "facts": [{"code": "project.open_in_kicad", "severity": "warning", "message": "KiCad holds ~buck.kicad_pro.lck"}], "block": {"sha": "0" * 64}}))
+"""
+
+
+class AWindowWhoseProjectKiCadDoesNotHold(unittest.TestCase):
+    """§34.3.1, the GUI pass's bug: owner/buck's window left open while KiCad holds owner/flat/buck, whose board is
+    also `buck.kicad_pcb`. Every action in the window stops before it asks KiCad anything but its open documents, in
+    words naming both projects; pcbc does not run and neither project gains or changes a file. Above its rows the
+    window says KiCad holds another project, and it judges none of that project's edits. A write's rules write leaves
+    KiCad's open project alone."""
+
+    def setUp(self):
+        self.work = tempfile.mkdtemp(prefix="pcbc-kicad-elsewhere-", dir=os.environ.get("PCBC_SCRATCH"))
+        self.owner = os.path.join(self.work, "owner", "buck")
+        self.other = os.path.join(self.work, "owner", "flat", "buck")
+        for d in (self.owner, self.other):
+            os.makedirs(d)
+            for name in ("buck.kicad_pcb", "buck.physics.star"):
+                with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+                    f.write(f"{d}\n")
+        self.pcbc = os.path.join(self.work, "bin", "pcbc")
+        os.makedirs(os.path.dirname(self.pcbc))
+        with open(self.pcbc, "w", encoding="utf-8") as f:
+            f.write(f"#!{sys.executable}\n{FAKE_PCBC}")
+        os.chmod(self.pcbc, 0o755)
+        self.kicad = AnotherProjectOpen(self.other)
+        self.s = session.Session(self.kicad, self.owner, "buck", self.pcbc)
+        self.board_stop = f"KiCad's open board is another project's ({self.other}/buck.kicad_pcb), not this window's ({self.owner}): nothing was done in either project"
+
+    def tearDown(self):
+        shutil.rmtree(self.work, ignore_errors=True)
+
+    def pcbc_runs(self):
+        if not os.path.exists(self.pcbc + ".log"):
+            return []
+        with open(self.pcbc + ".log", encoding="utf-8") as f:
+            return f.read().splitlines()
+
+    def test_every_action_stops_naming_both_projects_and_touches_neither(self):
+        sheet_stop = f"KiCad's open schematic is another project's ({self.other}), not this window's ({self.owner}): nothing was done in either project"
+        names = {"nets": ["SW"], "pads": ["U1.SW", "L1.1"], "parts": []}
+        asked = []
+        before = tree(self.owner), tree(self.other)
+
+        def jump_in(editor):
+            self.s.editor = editor
+            return self.s.jump(names)
+
+        for what, press, said in (
+            ("Verify physics", self.s.verify, self.board_stop),
+            ("Full check", self.s.full, self.board_stop),
+            ("Sync rules", lambda: self.s.sync(asked.append), self.board_stop),
+            ("Jump in the PCB editor", lambda: jump_in("pcb"), self.board_stop),
+            ("Jump in the schematic editor", lambda: jump_in("sch"), sheet_stop),
+            ("a finding's Jump", lambda: self.s.jump_finding({"jump": ["0f0e0d0c-0000-0000-0000-000000000000"]}), self.board_stop),
+            ("Pick in order", lambda: self.s.pick([]), self.board_stop),
+        ):
+            with self.subTest(what):
+                self.kicad.calls.clear()
+                with self.assertRaises(shim.Stop) as e:
+                    press()
+                self.assertEqual(str(e.exception), said)
+                self.assertEqual(self.kicad.calls, ["GetOpenDocuments"], "KiCad was asked nothing else")
+        self.assertEqual(asked, [], "Sync listed nothing to approve")
+        self.assertEqual(self.pcbc_runs(), [], "pcbc never ran")
+        self.assertEqual((tree(self.owner), tree(self.other)), before, "neither project gained or changed a file")
+
+    def test_the_window_says_kicad_holds_another_project_and_judges_none_of_its_edits(self):
+        self.s.show, self.s.lang = fixture("show"), {"physics": {"gap": [], "statements": []}}
+        self.assertEqual(self.s.check_unsaved(), {"sheet": False, "board": False})
+        self.assertEqual(self.kicad.calls, ["GetOpenDocuments", "GetOpenDocuments"], "no modified flag and no live board of the other project's")
+        self.assertEqual(self.s.banners()[0], (f"KiCad has another project open ({self.other}), not this window's: the checks, Jump and Pick in order stop until this one is open in KiCad", None))
+        self.assertFalse(self.s.edits_changed(), "KiCad holds the same as at the last look")
+        self.kicad.other = None
+        self.assertTrue(self.s.edits_changed(), "KiCad closed the other project: the window draws again")
+        self.s.check_unsaved()
+        self.assertEqual(self.s.banners()[0], ("No KiCad editor has this window's project open: the checks, Jump and Pick in order stop until one does", None))
+        with self.assertRaises(shim.Stop) as e:
+            self.s.verify()
+        self.assertEqual(str(e.exception), f"KiCad has no board open (this window's project is {self.owner}): nothing was done")
+        self.assertEqual(self.pcbc_runs(), [])
+
+    def test_a_writes_rules_write_leaves_kicads_open_project_alone(self):
+        """A Set, Add or Remove writes the window's own files (pcbc's verb, then compile); the rules write's live steps,
+        whose calls act on whatever project KiCad holds, wait, and its note names both projects."""
+        r = self.s.rules_write()
+        self.assertEqual(self.pcbc_runs(), [f"compile {self.owner} --write-rules --json"])
+        self.assertIn(f"pcbc's classes go to KiCad at the next Sync rules in the PCB editor: KiCad's open board is another project's ({self.other}/buck.kicad_pcb), not this window's ({self.owner})", r.notes)
+        self.assertEqual(self.kicad.calls, ["GetOpenDocuments"], "no class, pattern or rules call reached KiCad's open project")
+
+    def test_the_wx_window_says_the_stop_on_its_status_line(self):
+        import wx
+
+        import window
+
+        made = wx.GetApp() is None
+        app = wx.App(False) if made else wx.GetApp()
+        w = window.PhysicsWindow(self.s)
+        try:
+            w.guarded(w.on_verify)
+            self.assertEqual(w.status.GetStatusText(), self.board_stop)
+            self.assertEqual(self.pcbc_runs(), [])
+        finally:
+            w.Destroy()
+            if made:
+                app.Destroy()
+
+
+class FakeSession:
+    """A session holding what pcbc and KiCad answered for buck kicad-r1 with appendix A.2 (`fixtures/`)."""
+
+    def __init__(self):
+        self.project = "<work>/flat/buck"
+        self.stem = "buck"
+        self.pcbc = "/pcbc"
+        self.editor = "pcb"
+        self.scope = {**shim.empty_scope(), "nets": ["SW"]}
+        self.show = fixture("show")
+        self.lang = {"physics": {"gap": [{"statement": "Net", "field": "kind"}], "statements": []}}
+        self.findings = None
+        self.missing = False
+        self.unsaved = {"sheet": False, "board": True}
+        self.removed = []
+
+    def rows(self):
+        return shim.physics_rows(self.show, shim.gap_fields(self.lang))
+
+    def banners(self):
+        return shim.banners(self.show, self.editor, self.unsaved)
+
+    # What the window calls for a request, a check or a write; nothing reaches pcbc or KiCad.
+
+    def apply(self, request):
+        if request["action"] == "window":
+            self.editor, self.scope = request["editor"], request["scope"]
+
+    def refresh(self):
+        pass
+
+    def check_unsaved(self):
+        pass
+
+    def verify(self):
+        import flows
+
+        self.findings = flows.Result("Verify physics", self.project, "buck.kicad_pcb")
+        self.findings.summary = "Verify physics: 2 findings (0 errors, 2 warnings)"
+        self.findings.notes = ["project.open_in_kicad: " + "the sheet and the board are open in KiCad, so pcbc judged the saved sheet and the live board; " * 4]
+
+    def expect(self):
+        return self.show["closure"]["sha"]
+
+    def remove(self, row_id, expect):
+        self.removed.append(row_id)
+        return {"ok": True, "at": "buck.physics.star"}, None
+
+
+def banner_texts(w, wx):
+    return [c.GetWindow().GetLabel() for line in w.banner_box.GetChildren() for c in line.GetSizer().GetChildren() if isinstance(c.GetWindow(), wx.StaticText)]
+
+
+class TheWxWindow(unittest.TestCase):
+    """The window's widgets, made and drawn but never shown."""
+
+    @classmethod
+    def setUpClass(cls):
+        import wx
+
+        cls.wx = wx
+        cls.app = wx.App(False)
+
+    def window(self, show=None):
+        import window
+
+        s = FakeSession()
+        if show is not None:
+            s.show = show
+        w = window.PhysicsWindow(s)
+        w.draw()
+        return w
+
+    def test_it_draws_a_row_per_statement_per_fact_and_per_field(self):
+        w = self.window()
+        rows = shim.physics_rows(fixture("show"), set())
+        self.assertEqual(w.physics.GetItemCount(), len(rows) + sum(len(r["facts"]) + len(r["fields"]) for r in rows))
+        net_sw = [i for i, (r, f) in enumerate(w.entries) if r["id"] == "Net(SW)" and f is None][0]
+        self.assertTrue(w.physics.GetItemText(net_sw + 1, 1).startswith("switch.no_input (warning) at buck.physics.star:16: "))
+        self.assertEqual(w.physics.GetItemText(0, 0), "Board")
+        net_sw = [i for i, (r, f) in enumerate(w.entries) if r["id"] == "Net(SW)" and f is None][0]
+        self.assertEqual(w.physics.GetItemText(net_sw, 3), "buck.physics.star:16")
+        self.assertIn("clearance not_checked; span pass (live fast)", w.physics.GetItemText(net_sw, 4))
+        volts = [i for i, (r, f) in enumerate(w.entries) if r["id"] == "Net(SW)" and f and f["name"] == "volts"][0]
+        self.assertEqual(w.physics.GetItemText(volts, 1), "volts = 12")
+        self.assertTrue(w.physics.GetItemText(volts, 2).startswith("a synchronous buck's switch node"))
+        self.assertEqual(w.scope_text.GetLabel(), "Scope: nets SW. A Path's pads come by shift-click or Pick in order.")
+        e = fixture("show")["editable"]
+        self.assertEqual(w.status.GetStatusText(), f"{e['fields']} of {e['of']} field(s) editable; closure {fixture('show')['closure']['sha'][:12]}")
+        w.Destroy()
+
+    def test_it_says_its_banners_and_never_shows_itself(self):
+        w = self.window()
+        self.assertEqual(banner_texts(w, self.wx), ["KiCad has no pcbc rules yet", "unsaved edits (board): pcbc reads the saved files"])
+        self.assertFalse(w.IsShown())
+        w.Destroy()
+
+    def test_a_physics_file_that_does_not_parse_is_said_above_no_rows(self):
+        """`spec show` on a file that does not parse answers ok, with no rows and its error unbound (as pcbc answered
+        for A.2 with a line of text appended): the window says the error first and draws no row."""
+        error = {"code": "load.syntax", "severity": "error", "message": "Parse error: unexpected new line", "at": {"file": "buck.physics.star", "line": 75, "col": 6}}
+        w = self.window({**fixture("show"), "statements": [], "unbound": [error], "facts": [error]})
+        self.assertEqual(banner_texts(w, self.wx)[0], "The physics file has an error: load.syntax (error) at buck.physics.star:75: Parse error: unexpected new line")
+        self.assertEqual(w.physics.GetItemCount(), 0)
+        w.Destroy()
+
+    def test_a_stop_is_said_in_the_window_and_on_its_status_line(self):
+        w = self.window()
+
+        def refuse():
+            raise shim.Stop("Net(SW) volts: the window writes a number only with its source (§34.3.4): fill in Source")
+
+        w.guarded(refuse)
+        self.assertEqual(w.status.GetStatusText(), "Net(SW) volts: the window writes a number only with its source (§34.3.4): fill in Source")
+        self.assertEqual(w.notes.GetValue(), w.status.GetStatusText())
+        w.guarded(lambda: {}["missing"])
+        self.assertEqual(w.status.GetStatusText(), "the plugin failed: KeyError: 'missing'")
+        w.Destroy()
+
+    def test_many_errors_say_the_first_few_and_a_button_lists_them_all(self):
+        """CHECKLIST.results.md bug 4: MaD_Edge's physics file has 168 `part.unbound` errors, and a banner each
+        squeezed every button and both tabs to nothing. The banners say the first three and how many more, whose
+        button lists every one; the buttons and the rows keep their size."""
+        from unittest import mock
+
+        import window
+
+        errors = [{"code": "part.unbound", "severity": "error", "message": f"U{i} binds no part", "at": {"file": "MaD_Edge.physics.star", "line": i, "col": 1}} for i in range(1, 169)]
+        w = self.window({**fixture("show"), "unbound": errors})
+        w.SendSizeEvent()
+        texts = banner_texts(w, self.wx)
+        self.assertEqual(texts[:4], [f"The physics file has an error: part.unbound (error) at MaD_Edge.physics.star:{i}: U{i} binds no part" for i in (1, 2, 3)] + ["and 165 more error(s) in the physics file: Show all errors"])
+        self.assertEqual(len(texts), 6, texts)
+        for b in w.buttons.values():
+            self.assertEqual(b.GetSize().height, b.GetBestSize().height, b.GetLabel())
+        self.assertGreater(w.book.GetSize().height, w.GetClientSize().height // 2)
+        button, = [c.GetWindow() for line in w.banner_box.GetChildren() for c in line.GetSizer().GetChildren() if c.GetWindow() and c.GetWindow().GetLabel() == "Show all errors"]
+        listed = []
+
+        def shown(d):
+            listed.extend(c.GetValue() for c in d.GetChildren() if isinstance(c, self.wx.TextCtrl))
+            return self.wx.ID_CANCEL
+
+        with mock.patch.object(window, "modal", shown):
+            button.GetEventHandler().ProcessEvent(self.wx.CommandEvent(self.wx.wxEVT_BUTTON, button.GetId()))
+        self.assertEqual(listed, ["\n".join(shim.fact_line(e) for e in errors)])
+        w.Destroy()
+
+    def test_a_window_request_shows_the_physics_tab_and_a_check_the_findings(self):
+        """Bug 5: after a check the window is on the Findings tab, and a Physics window press (a request "window")
+        left it there; it shows the Physics tab, with its scope's rows, and a check the Findings tab."""
+        from unittest import mock
+
+        import window
+
+        w = self.window()
+        w.book.SetSelection(window.FINDINGS_TAB)
+        with mock.patch.object(window, "bring_to_front"):
+            w.handle({"action": "window", "editor": "pcb", "scope": {**shim.empty_scope(), "nets": ["SW"]}})
+            self.assertEqual(w.book.GetSelection(), window.PHYSICS_TAB)
+            w.handle({"action": "verify", "editor": "pcb", "scope": shim.empty_scope()})
+            self.assertEqual(w.book.GetSelection(), window.FINDINGS_TAB)
+        w.Destroy()
+
+    def test_a_long_note_stays_above_the_status_bar_and_leaves_the_rows_their_height(self):
+        """Bug 6: the notes were a label laid out before a check's summary came, so its second line ran under the
+        status bar, unwrapped. They are a text `NOTES_LINES` tall, as wide as the window (it wraps a long line, which
+        the GUI shows, and scrolls past its height), and the rows keep their height."""
+        w = self.window()
+        w.SendSizeEvent()
+        book = w.book.GetRect()
+        w.on_verify()
+        self.assertEqual(w.notes.GetValue().splitlines(), [w.s.findings.summary] + w.s.findings.notes + ["Verdicts: live board, saved sheet and project. Verify physics re-runs KiCad's DRC."])
+        notes, panel = w.notes.GetRect(), w.panel.GetClientRect()
+        self.assertTrue(panel.Contains(notes), (panel, notes))
+        self.assertGreater(notes.GetTop(), book.GetBottom())
+        self.assertEqual(w.book.GetRect(), book)
+        w.Destroy()
+
+    def test_the_window_opens_inside_a_display_and_asks_over_itself(self):
+        """Bug 6: the window opened at x = -21, partly off its display, and Remove's question on the other display.
+        The window fits the work area of the display the pointer is on (where the owner pressed the button), centred
+        in it; its dialogs open centred over it, its questions among them (wx's own message dialog, which can be
+        placed, not the native alert). wx gives a dialog no parent while the window is hidden, as here, so the
+        centring is checked on a dialog of the window's and the question's way to it apart."""
+        from unittest import mock
+
+        import window
+
+        self.assertEqual(window.fit((1500, 760), (0, 33, 1413, 923)), ((0, 114), (1413, 760)))
+        self.assertEqual(window.fit((1500, 760), (-222, -1050, 1920, 1050)), ((-12, -905), (1500, 760)))
+        w = self.window()
+        area = self.wx.Rect(*window.pointer_area())
+        self.assertTrue(area.Contains(w.GetRect()), (area, w.GetRect()))
+        with self.wx.Dialog(w, size=(400, 200)) as d, mock.patch.object(self.wx.Dialog, "ShowModal", lambda _d: self.wx.ID_OK):
+            self.assertEqual(window.modal(d), self.wx.ID_OK)
+            rect, mine = d.GetRect(), w.GetRect()
+        off = (rect.GetPosition() + rect.GetSize() / 2) - (mine.GetPosition() + mine.GetSize() / 2)
+        self.assertLessEqual(max(abs(off.x), abs(off.y)), 1, (rect, mine))
+        asked = []
+
+        def no(d):
+            asked.append(type(d))
+            return self.wx.ID_NO
+
+        w.physics.Select(0)
+        with mock.patch.object(window, "modal", no):
+            w.on_remove()
+        self.assertEqual(asked, [self.wx.GenericMessageDialog])
+        self.assertEqual(w.s.removed, [], "No removes nothing")
+        w.Destroy()
+
+    def test_the_add_dialogs_description_wraps_to_its_width(self):
+        """Bug 6: the picked kind's description was set after the dialog took its size, and cut off at its width. It
+        wraps to the dialog's width, which the description does not change, and the dialog grows in height to hold
+        it."""
+        import window
+
+        kinds = {
+            "Ground": {"doc": "The ground net.", "positional": [{"name": "net"}], "named": []},
+            "Under": {"doc": "A part whose copper under it must hold a net or keep clear of one. " * 7, "positional": [{"name": "part"}], "named": [{"name": "nets"}, {"name": "source"}]},
+        }
+        d = window.AddDialog(None, [], kinds)
+        width = d.GetSize().width
+        for at in (1, 0):
+            d.choice.SetSelection(at)
+            d.pick(at)
+            doc, inside, text = d.doc.GetRect(), d.GetClientRect(), d.doc.GetBestSize()
+            self.assertTrue(inside.Contains(doc), (at, inside, doc))
+            self.assertTrue(text.width <= doc.width and text.height <= doc.height, (at, "the text is cut off", text, doc))
+            self.assertGreater(d.positionals.GetPosition().y, doc.GetBottom(), at)
+            self.assertEqual(d.GetSize().width, width, at)
+        d.Destroy()
+
+    def test_the_set_dialog_offers_gap_only_where_it_may_stand(self):
+        import window
+
+        rows = {r["id"]: r for r in shim.physics_rows(fixture("show"), {("Net", "kind")})}
+        sw = {f["name"]: f for f in rows["Net(SW)"]["fields"]}
+        for name, gap in (("kind", True), ("volts", False)):
+            d = window.SetDialog(None, rows["Net(SW)"], sw[name])
+            labels = [c.GetLabel() for c in d.GetChildren() if isinstance(c, self.wx.Button)]
+            self.assertEqual("GAP" in labels, gap, name)
+            self.assertEqual(labels[0], "Set")
+            d.Destroy()
+
+    def test_a_timers_failure_is_said_once_while_it_holds(self):
+        """The poll's failure is said when it begins, not at each tick while it holds; its end is said once, and the
+        same failure said again when it comes back. A handler the owner pressed says each failure."""
+        w = self.window()
+
+        def refused():
+            raise Unanswered("Ping", "ipc:///tmp/kicad/api.sock", "Connection refused")
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            for _ in range(5):
+                w.guarded(refused, "poll")
+            w.guarded(lambda: None, "poll")
+            w.guarded(refused, "poll")
+            w.guarded(refused)
+        said = "KiCad's API at ipc:///tmp/kicad/api.sock did not answer Ping: Connection refused"
+        self.assertEqual(out.getvalue().splitlines(), [said, f"no longer: {said}", said, said])
+        w.Destroy()
+
+
+class Answers:
+    """A KiCad API client whose calls get, in turn, what `answers` holds: an exception to raise, or None for AS_OK."""
+
+    def __init__(self, *answers):
+        self.answers = list(answers)
+        self.calls = []
+
+    def close(self):
+        pass
+
+    def call(self, command):
+        self.calls.append(command.DESCRIPTOR.name)
+        answer = self.answers.pop(0)
+        if answer is not None:
+            raise answer
+
+
+class KiCadOnASocket:
+    """One KiCad instance's API on a socket, as a window's client meets it (§34.1): every request's token checked, a
+    non-empty one not the instance's answered `AS_TOKEN_MISMATCH` with KiCad's words; `Ping` answered, the rest as
+    `Headless` answers it. Another KiCad on the same socket is another `token`; a KiCad that quit, `close`; a KiCad
+    busy quitting, `hold`: it takes the next request and never answers it (`held` then names it)."""
+
+    def __init__(self, project, socket, token):
+        self.headless = Headless(project)
+        self.token = token
+        self.calls = []
+        self.faults = []
+        self.hold = False
+        self.held = []
+        self.sock = pynng.Rep0(listen="ipc://" + socket, recv_timeout=50)
+        self.serving = True
+        self.thread = threading.Thread(target=self.serve, daemon=True)
+        self.thread.start()
+
+    def serve(self):
+        while self.serving:
+            try:
+                data = self.sock.recv()
+            except pynng.Timeout:
+                continue
+            req = envelope_pb2.ApiRequest()
+            req.ParseFromString(data)
+            name = req.message.type_url.split("/")[-1]
+            self.calls.append(name.rsplit(".", 1)[-1])
+            if self.hold:
+                self.hold = False
+                self.held.append(self.calls[-1])
+                continue
+            rep = envelope_pb2.ApiResponse()
+            rep.status.status = envelope_pb2.AS_OK
+            if req.header.kicad_token and req.header.kicad_token != self.token:
+                rep.status.status = envelope_pb2.AS_TOKEN_MISMATCH
+                rep.status.error_message = "the provided kicad_token did not match this KiCad instance's token"
+            else:
+                command = message_factory.GetMessageClass(descriptor_pool.Default().FindMessageTypeByName(name))()
+                req.message.Unpack(command)
+                try:
+                    rep.message.Pack(empty_pb2.Empty() if self.calls[-1] == "Ping" else self.headless.call(command))
+                except Refused as e:
+                    rep.status.status = envelope_pb2.ApiStatusCode.Value(e.status)
+                    rep.status.error_message = e.message
+                except AssertionError as e:
+                    self.faults.append(str(e))
+                    rep.status.status = envelope_pb2.AS_UNHANDLED
+            self.sock.send(rep.SerializeToString())
+
+    def close(self):
+        if self.serving:
+            self.serving = False
+            self.thread.join()
+            self.sock.close()
+
+
+# A window as KiCad runs one (`entry.run`, the real wx window and its timer), in a process of its own: never shown,
+# with no pcbc located, so its poll asks its KiCad only the `Ping`; it prints what it says and the line KiCad's status
+# bar would show.
+WINDOW = """
+import sys
+sys.path.insert(0, {plugin!r})
+import entry, session, window
+from kiapi.client import Client
+window.bring_to_front = lambda frame: None
+session.GONE_S = {gone_s!r}
+
+def open_window(s, lock, request):
+    s.pcbc, s.why = None, "no pcbc located"
+    window.run(s, lock, request)
+
+print(entry.run("window", "pcb", lambda: Client({socket!r}, token="first", timeout_ms={timeout_ms!r}), open_window, print), flush=True)
+"""
+
+
+def held(project):
+    """Whether a process holds the project's window lock (an `flock` this process cannot take)."""
+    import fcntl
+
+    with open(os.path.join(project, shim.WINDOW_LOCK), "a+", encoding="utf-8") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return True
+        fcntl.flock(f, fcntl.LOCK_UN)
+        return False
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+class AWindowWhoseKiCadIsGone(unittest.TestCase):
+    """§34.3.1: a window ends once the KiCad that opened it is gone (its parent another process, another KiCad on the
+    socket, or the socket silent for GONE_S) and frees the lock, so the next press, in a new KiCad, takes it and opens
+    a fresh window; a failure that holds is said once. Each window is a real one in a process of its own (`WINDOW`)."""
+
+    def setUp(self):
+        self.project = tempfile.mkdtemp(prefix="pcbc-kicad-gone-", dir=os.environ.get("PCBC_SCRATCH"))
+        self.sock_dir = tempfile.mkdtemp(prefix="pcbc-kicad-api-")
+        self.socket = os.path.join(self.sock_dir, "api.sock")
+        self.log = os.path.join(self.project, "window.log")
+        self.kicad = KiCadOnASocket(self.project, self.socket, "first")
+        self.procs = []
+
+    def tearDown(self):
+        for p in self.procs:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(p.pid, signal.SIGKILL)
+            p.wait()
+        self.kicad.close()
+        self.assertEqual(self.kicad.faults, [])
+        shutil.rmtree(self.project, ignore_errors=True)
+        shutil.rmtree(self.sock_dir, ignore_errors=True)
+
+    def code(self, gone_s=session.GONE_S, timeout_ms=500):
+        return WINDOW.format(plugin=PLUGIN, gone_s=gone_s, socket=self.socket, timeout_ms=timeout_ms)
+
+    def polling(self, alive_check):
+        """Until the window has polled its KiCad once; then the pid the lock file names, the window's."""
+        deadline = time.monotonic() + 30
+        while "Ping" not in self.kicad.calls:
+            self.assertTrue(alive_check(), self.said())
+            self.assertLess(time.monotonic(), deadline, "the window never polled")
+            time.sleep(0.05)
+        self.assertTrue(held(self.project))
+        with open(os.path.join(self.project, shim.WINDOW_LOCK), encoding="utf-8") as f:
+            return int(f.read())
+
+    def said(self):
+        if not os.path.exists(self.log):
+            return ""
+        with open(self.log, encoding="utf-8") as f:
+            return f.read()
+
+    def spawn(self, code, **kw):
+        """A process in a group of its own, killed with what it started when the test ends."""
+        p = subprocess.Popen([sys.executable, "-c", code], start_new_session=True, **kw)
+        self.procs.append(p)
+        return p
+
+    def start(self, gone_s=session.GONE_S):
+        with open(self.log, "w", encoding="utf-8") as out:
+            p = self.spawn(self.code(gone_s), stdout=out, stderr=subprocess.STDOUT)
+        self.assertEqual(self.polling(lambda: p.poll() is None), p.pid)
+        return p
+
+    def a_new_press_opens_a_fresh_window(self, token):
+        """The lock is free, and the next press of the Physics window, in the KiCad now on the socket, becomes the
+        window."""
+        self.assertFalse(held(self.project))
+        owner = Owner()
+        code, said = entry.run("window", "pcb", lambda: Client(self.socket, token=token, timeout_ms=5000), owner.open_window, owner.message)
+        self.assertEqual((code, said, owner.messages), (0, "the physics window closed", []))
+        (s, request), = owner.opened
+        self.assertEqual((s.project, request["action"]), (self.project, "window"))
+
+    def test_another_kicad_on_the_socket_ends_the_window(self):
+        p = self.start()
+        self.kicad.token = "second"
+        self.assertEqual(p.wait(timeout=20), 0, self.said())
+        gone = "the KiCad on its API socket is not the one that opened it (Ping: AS_TOKEN_MISMATCH the provided kicad_token did not match this KiCad instance's token)"
+        lines = self.said().splitlines()
+        self.assertEqual(lines[-2:], [f"the physics window ends: {gone}", repr((0, f"the physics window ended: {gone}"))])
+        self.a_new_press_opens_a_fresh_window("second")
+
+    def test_a_socket_that_answers_nothing_ends_the_window_after_the_grace(self):
+        """The socket's KiCad quits: the window's first Ping times out, every later one is refused; each failure is
+        said once, and the window ends GONE_S (1 s here, four polls) after the first."""
+        p = self.start(gone_s=1.0)
+        self.kicad.close()
+        t0 = time.monotonic()
+        self.assertEqual(p.wait(timeout=20), 0, self.said())
+        self.assertGreaterEqual(time.monotonic() - t0, 1.0)
+        lines = self.said().splitlines()
+        unanswered = [line for line in lines if line.startswith(f"KiCad's API at ipc://{self.socket} did not answer Ping: ")]
+        self.assertTrue(unanswered, lines)
+        self.assertEqual(len(unanswered), len(set(unanswered)), lines)
+        gone = [line for line in lines if line.startswith(f"the physics window ends: KiCad's API has answered nothing for 1 s (KiCad's API at ipc://{self.socket} did not answer Ping: ")]
+        self.assertEqual(len(gone), 1, lines)
+        self.assertTrue(lines[-1].startswith("(0, \"the physics window ended: KiCad's API has answered nothing for 1 s"), lines)
+        self.kicad = KiCadOnASocket(self.project, self.socket, "second")
+        self.a_new_press_opens_a_fresh_window("second")
+
+    def test_a_window_whose_kicad_quit_ends_at_once_though_a_call_is_unanswered(self):
+        """The KiCad that ran the action quits with the window's call in flight, the socket open and never answering
+        it (as a KiCad busy quitting holds it), and the client's timeout the real 30 s: the window, now the system's
+        child, ends within a few seconds, and the call cut short is not said."""
+        kicad = f"import subprocess, sys, time\nsubprocess.Popen([sys.executable, '-c', {self.code(timeout_ms=30000)!r}], stdout=open({self.log!r}, 'w'), stderr=subprocess.STDOUT)\ntime.sleep(600)\n"
+        k = self.spawn(kicad)
+        pid = self.polling(lambda: k.poll() is None)
+        self.kicad.hold = True
+        deadline = time.monotonic() + 10
+        while not self.kicad.held:
+            self.assertLess(time.monotonic(), deadline, "no call was held")
+            time.sleep(0.05)
+        k.send_signal(signal.SIGKILL)
+        k.wait()
+        t0 = time.monotonic()
+        while alive(pid):
+            self.assertLess(time.monotonic() - t0, 20, self.said())
+            time.sleep(0.05)
+        self.assertLess(time.monotonic() - t0, 5, "the window waited out its call")
+        gone = f"the KiCad that opened it (pid {k.pid}) has quit"
+        lines = self.said().splitlines()
+        self.assertEqual(lines[-2:], [f"the physics window ends: {gone}", repr((0, f"the physics window ended: {gone}"))])
+        self.assertEqual([line for line in lines if "did not answer" in line], [])
+        self.a_new_press_opens_a_fresh_window("first")
+
+    def test_the_rules_of_reach(self):
+        """No reply is raised for GONE_S from the first, and an answer, a refusal included, starts the count again;
+        then the KiCad is gone for good, and the window asks it nothing more."""
+        def unanswered():
+            return Unanswered("Ping", "ipc://x", "Connection refused")
+
+        client = Answers(unanswered(), Refused("Ping", "AS_NOT_READY", "KiCad is not ready to reply"), unanswered(), unanswered())
+        s = session.Session(client, self.project, "buck", None)
+        before = session.GONE_S
+        session.GONE_S = 0.3
+        try:
+            with self.assertRaises(Unanswered):
+                s.reach()
+            time.sleep(0.2)
+            s.reach()
+            time.sleep(0.2)
+            with self.assertRaises(Unanswered):
+                s.reach()
+            time.sleep(0.35)
+            with self.assertRaises(session.Gone) as e:
+                s.reach()
+            self.assertEqual(str(e.exception), "KiCad's API has answered nothing for 0.3 s (KiCad's API at ipc://x did not answer Ping: Connection refused)")
+            with self.assertRaises(session.Gone):
+                s.reach()
+        finally:
+            session.GONE_S = before
+        self.assertEqual(client.calls, ["Ping"] * 4)
+        self.assertEqual(s.gone, str(e.exception))
+
+    def test_requests_left_for_an_ended_window_are_dropped_by_the_next(self):
+        """A request handed over while a window was ending is not served, hours later, by the next window."""
+        session.hand_over(self.project, {"action": "sync", "editor": "pcb", "scope": shim.empty_scope()})
+        lock = session.take_lock(self.project)
+        try:
+            self.assertEqual(session.take_requests(self.project), [])
+        finally:
+            lock.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

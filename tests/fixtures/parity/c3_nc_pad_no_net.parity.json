@@ -1,0 +1,13 @@
+[
+ {
+  "type": "net_conflict",
+  "severity": "warning",
+  "description": "Pad missing net given by schematic (unconnected-(U1-NC-Pad4))",
+  "items": [
+   {
+    "description": "Pad 4 [<no net>] of U1 on F.Cu",
+    "uuid": "1bf08bf7-7c6e-400b-bdac-a941d65c632c"
+   }
+  ]
+ }
+]

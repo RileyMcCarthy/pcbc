@@ -30,7 +30,7 @@ from .constraints import ClearanceTable, ConstraintSet, clearance_table
 from .copper import _rotate
 from .layout import content_rect, resolve_keepout, resolve_regions
 from .model import Design
-from .pads import PadGeom
+from .pads import PadGeom, Relief
 from .pcb_place import _EDGE_OUT, Foot
 from .route_emit import Piece, seg_piece
 from .route_geom import (
@@ -43,6 +43,7 @@ from .route_geom import (
     box_grow,
     circle_shape,
     clears,
+    far_apart,
     gap,
     hull_dist2,
     q,
@@ -60,6 +61,8 @@ __all__ = [
     "Item",
     "KIND_ORDER",
     "Scene",
+    "PlaneFill",
+    "PourCut",
     "ZoneRule",
     "antipad_clash",
     "audit",
@@ -75,11 +78,13 @@ __all__ = [
     "lane_strips",
     "net_open",
     "net_runs",
+    "owned_planes",
     "pad_exits",
+    "plane_fill",
     "plane_targets",
 ]
 
-KIND_ORDER = {"pad": 0, "hole": 1, "track": 2, "via": 3, "keepout": 4, "lane": 5, "edge": 6}
+KIND_ORDER = {"pad": 0, "hole": 1, "track": 2, "via": 3, "keepout": 4, "lane": 5, "edge": 6, "retired": 7}
 CELL_MM = 1.0
 _TOL = 1e-9  # the merge tolerance of A.8, a thousandth of a nanometre
 
@@ -126,12 +131,22 @@ class Item:
     KiCad joins only by copper (its ratsnest counts each). The ESP32-C3-MINI's exposed land is nine
     `(pad "49" ...)` blocks, and a router that took them for one terminal called GND routed where
     KiCad found two blocks open (the third refutation round, `tests/fixtures/thermal` at 0.35 W)."""
+    relief: "Relief | None" = None
+    """For a pad item, `pads.PadGeom.relief`: what a thermal fill's spokes are built from
+    (`pad_spokes`); None for everything else and for a pad whose spokes are not modelled."""
 
     def box(self) -> Box:
-        boxes = [aabb(s) for s in (self.copper, self.hole, self.mask) if s is not None]
-        if not boxes:
-            return (0.0, 0.0, 0.0, 0.0)
-        return (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
+        # Kept on the item once computed (an item is immutable; the cache is not a field, so equality,
+        # hashing, `replace` and the repr never see it).
+        got = self.__dict__.get("_box")
+        if got is None:
+            boxes = [aabb(s) for s in (self.copper, self.hole, self.mask) if s is not None]
+            if not boxes:
+                got = (0.0, 0.0, 0.0, 0.0)
+            else:
+                got = (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
+            object.__setattr__(self, "_box", got)
+        return got
 
     def at(self) -> Pt:
         """The item's centre, on the grid. Quantised like every other coordinate here, so a stub
@@ -308,6 +323,7 @@ def pad_items(geoms: Sequence[PadGeom], layers: tuple[str, ...]) -> list[Item]:
                     g.id,
                     prop=g.prop,
                     block=k,
+                    relief=g.relief if i == 0 else None,
                 )
             )
     return out
@@ -340,6 +356,30 @@ class ZoneRule:
     layer: str
     pad_clearance: float
     min_thickness: float
+    connect: str = "solid"
+    """The pour's `connect_pads` mode (`Copper.connect`): `none` joins no pad, every other mode joins a
+    through-hole pad inside it (solid, by thermal spokes, or `thru_hole_only`)."""
+    points: tuple[Pt, ...] = ()
+    """The pour's outline (`Copper.points`, an arc entry as its three points). Empty is the whole board
+    inside its edge clearance, which is what a plane's outline is (`route_native.plane_pours`)."""
+    thermal_gap: float = 0.0
+    """The pour's `thermal_gap`: under a thermal connection the fill keeps this far off the pad and
+    reaches it by spokes (`plane_fill`, `pad_spokes`)."""
+    spoke_width: float = 0.0
+    """The pour's `thermal_bridge_width`: a spoke's width before KiCad narrows it to the pad (`pad_spokes`)."""
+
+
+@dataclass(frozen=True)
+class PourCut:
+    """Something KiCad's fill keeps out of a pour that is not another net's copper: a rule area that
+    forbids copper pours (a `Keepout(no=("copper", ...))`, a core `Pour(None, keepout={"copperpour":
+    "not_allowed"})`) or a slot cut through the board (an isolation slot on `Edge.Cuts`, kept off by the
+    edge clearance). `pts` is its outline; `clearance` what the fill keeps from it."""
+
+    layers: frozenset[str]
+    pts: tuple[Pt, ...]
+    clearance: float
+    owner: str
 
 
 ANTIPAD_QUERY_MM = 3.0
@@ -408,6 +448,17 @@ class JunctionRule:
     foreign_pads: frozenset[str]
     allowed: tuple[Shape, ...]  # pad copper where contact is legal
     clearance: float
+    region: float | None = None
+    """How far past a pad's copper contact still counts as inside it: the clearance when None. The through rule's is the
+    process floor (`stackup.clearance_min`), the dilation `route_verify.chain_order` judges a station's pad by, so the
+    router allows no junction the emitted-board check calls a spur (round 4: node's declared `USB_DP` met the pair's half
+    0.18 mm off `U3.6`'s pad, inside the router's region and outside the check's)."""
+
+    _cache: dict = field(default_factory=dict, compare=False, hash=False, repr=False)  # item id -> its parts (`_theirs`)
+
+    @property
+    def d(self) -> float:
+        return self.clearance if self.region is None else self.region
 
     def foreign(self, it: "Item") -> bool:
         if it.net != self.net:
@@ -428,7 +479,7 @@ class JunctionRule:
     def in_allowed(self, p: Pt) -> bool:
         """Is `p` within the clearance of a pad where contact is legal (the lattice's cheap test)."""
         for sh in self.allowed:
-            if hull_dist2((p,), sh.pts) <= (sh.r + self.clearance) ** 2:
+            if hull_dist2((p,), sh.pts) <= (sh.r + self.d) ** 2:
                 return True
         return False
 
@@ -439,7 +490,7 @@ class JunctionRule:
 
         if kind == "track" and ends is not None:
             a, b, w = ends
-            return [track_shape(x, y, w) for x, y in clip_outside(a, b, self.allowed, self.clearance)]
+            return [track_shape(x, y, w) for x, y in clip_outside(a, b, self.allowed, self.d)]
         if kind == "via" and ends is not None:
             return [] if self.in_allowed(ends) else [shape]
         return [shape]
@@ -452,58 +503,160 @@ class JunctionRule:
         for pc in pieces:
             if pc.kind == "seg":
                 layers = (pc.layer,)
-                mine = self._parts("track", layers, track_shape(pc.a, pc.b, pc.w), (pc.a, pc.b, pc.w))
+                whole = track_shape(pc.a, pc.b, pc.w)
                 e_mine = ("track", pc.a, pc.b, pc.w)
             else:
                 layers = tuple(scene.layers)
-                mine = self._parts("via", layers, via_shape(pc.a, pc.w), pc.a)
+                whole = via_shape(pc.a, pc.w)
                 e_mine = ("via", pc.a, pc.w)
+            # The foreign items near the whole piece first: its clipped parts lie inside it, so with none near
+            # it nothing can clash and the clip (a bisection per allowed pad) is not computed. Same answer.
+            near = []
+            wbox = aabb(whole)
+            for L in layers:
+                for i in scene.query(L, wbox, self.clearance + _MAX_NEED):
+                    if i in ignore:
+                        continue
+                    it = scene.items[i]
+                    if L in it.layers and it.copper is not None and self.foreign(it):
+                        near.append((L, it))
+            if not near:
+                continue
+            mine = self._parts("track", layers, whole, (pc.a, pc.b, pc.w)) if pc.kind == "seg" else self._parts("via", layers, whole, pc.a)
             for sh in mine:
                 box = aabb(sh)
-                for L in layers:
-                    for i in scene.query(L, box, self.clearance + _MAX_NEED):
-                        if i in ignore:
-                            continue
-                        it = scene.items[i]
-                        if L not in it.layers or it.copper is None or not self.foreign(it):
-                            continue
-                        t_ends = (it.copper.pts[0], it.copper.pts[-1], round(2 * it.copper.r, 6)) if it.kind == "track" and len(it.copper.pts) == 2 else (it.at() if it.kind == "via" else None)
-                        theirs = self._parts(it.kind, it.layers, it.copper, t_ends)
-                        e_theirs = ("track", *t_ends) if it.kind == "track" and t_ends is not None else (("via", t_ends, round(2 * it.copper.r, 6)) if it.kind == "via" and t_ends is not None else None)
-                        for th in theirs:
-                            if contact_outside(sh, e_mine, th, e_theirs, self.allowed, self.clearance, self.clearance):
-                                return it.id
+                for L, it in near:
+                    if far_apart(box, it.box(), self.clearance + _MAX_NEED):
+                        continue
+                    theirs, e_theirs = self._theirs(it)
+                    for th in theirs:
+                        if contact_outside(sh, e_mine, th, e_theirs, self.allowed, self.d, self.clearance):
+                            return it.id
         return None
 
+    def _theirs(self, it: "Item"):
+        """A scene item's copper outside the allowed pads and its whole-item form, computed once per item
+        (scene items never change; the rule is built per link)."""
+        key = (it.id, it.kind, it.copper)  # by value too: a fork may give an id to other copper
+        got = self._cache.get(key)
+        if got is None:
+            t_ends = (it.copper.pts[0], it.copper.pts[-1], round(2 * it.copper.r, 6)) if it.kind == "track" and len(it.copper.pts) == 2 else (it.at() if it.kind == "via" else None)
+            theirs = self._parts(it.kind, it.layers, it.copper, t_ends)
+            e_theirs = ("track", *t_ends) if it.kind == "track" and t_ends is not None else (("via", t_ends, round(2 * it.copper.r, 6)) if it.kind == "via" and t_ends is not None else None)
+            got = self._cache[key] = (theirs, e_theirs)
+        return got
 
-def junction_rule(scene: "Scene", cs, net: str, lk, nc) -> JunctionRule | None:
-    """The rule for one link of `net` (`lk` a `constraints.Link`, or None for an off-path link), or None
-    when nothing on the net is foreign to it."""
+
+def tee_points(scene: "Scene", cs, net: str) -> dict[tuple[str, ...], tuple[tuple[float, float], float]]:
+    """`{station pads: (tee point, region radius)}` for every tee of `net` whose leads and trunk are on the
+    scene: the point where a lead's track and a trunk's track end together (the router splits the leads' copper
+    there, `route_native._lay_tee`), or, before any trunk is laid, where two leads' tracks end together. The
+    radius is `constraints.tee_radius` at the widest of the tee's links."""
+    from .constraints import tee_radius
+
+    tees = cs.tees(net) if hasattr(cs, "tees") else {}
+    if not tees:
+        return {}
     c = cs.by_net(net)
-    if c is None or not c.fielded():
+    clr = c.clearance_mm.value if c is not None else 0.0
+    ends: dict[str, set] = {}
+    for it in scene.items:
+        if it.kind != "track" or it.net != net or not it.link or it.copper is None or len(it.copper.pts) != 2:
+            continue
+        ends.setdefault(it.link, set()).update(it.copper.pts)
+    out: dict = {}
+    for station, leads in tees.items():
+        trunk_keys = [t.key for t in cs.trunks(net, station)]
+        lead_ends = [ends.get(lk.key, set()) for lk in leads]
+        trunk_ends = set().union(*(ends.get(k, set()) for k in trunk_keys)) if trunk_keys else set()
+        hit = sorted(set().union(*lead_ends) & trunk_ends)
+        if not hit:
+            seen: set = set()
+            twice: set = set()
+            for e in lead_ends:
+                twice |= seen & e
+                seen |= e
+            hit = sorted(twice)
+        if hit:
+            w = max([lk.widest() for lk in leads] + [t.widest() for t in cs.trunks(net, station)])
+            out[station] = (hit[0], tee_radius(clr, w))
+    return out
+
+
+def junction_rule(scene: "Scene", cs, net: str, lk, nc, *, tees=None, also: tuple[str, ...] = ()) -> JunctionRule | None:
+    """The rule for one link of `net` (`lk` a `constraints.Link`, or None for an off-path link), or None
+    when nothing on the net is foreign to it.
+
+    The tee (owner, 2026-10-18; §1.2, §3.2): a multi-pad end station's leads and trunks touch one another only
+    inside the tee's region (a disc around the tee point, `constraints.tee_radius`), a lead touches the rest of
+    its net only inside its own pad, and nothing else of the net meets the station (the owner's words: "the junction
+    rule allows exactly that merge and nothing else for the station"): a trunk does not touch the station's pads, and
+    no other copper of the net ends on them or at the tee point. `tees` overrides the tee points read off the scene
+    (`tee_points`: the router passes the point it is trying); `also` adds pads where the copper being laid may end."""
+    c = cs.by_net(net)
+    if c is None:
         return None
+    if not c.fielded():
+        # A path with no field still runs through its one-pad intermediate stations: its other links are foreign to
+        # this one outside this link's own station pads (`Constraint.through_paths`). Nothing else on the net is.
+        # Off-path copper of the net (a link the spanning tree adds, `lk` None: C4.1 to U1.12's escape via when the
+        # path link to the pad found no room) may meet those paths' copper only inside their station pads.
+        mine = lk.key if lk is not None else ""
+        through = c.through_paths()
+        if lk is None:
+            f_links = frozenset(x.key for p in through for x in p.links)
+            allowed = {x for p in through for st in p.stations for x in st}
+        else:
+            owner = next((p for p in through if any(x.key == mine for x in p.links)), None)
+            if owner is None:
+                return None
+            f_links = frozenset(x.key for x in owner.links) - {mine}
+            allowed = set(lk.a) | set(lk.b)
+        if not f_links:
+            return None
+        shapes = tuple(it.copper for it in scene.items if it.kind == "pad" and it.net == net and it.copper is not None and it.owner.split("@")[0] in allowed)
+        # Contact only, and only inside the pad itself (no dilation): stricter than the judge, which removes the pad
+        # grown by the process floor (`chain_order`). With the net's clearance as the margin the router let link 1 end
+        # on link 2's stub 0.08 mm past C4.1's edge, and their copper touched 0.24 mm out, past the judge's 0.127.
+        # A path link also keeps off the net's unstamped copper outside its stations: a pair's trunk is laid by
+        # `route_pairs` with no link key, and c3_usb's J1.A6 -> U3.1 joined USB_DP's U3.1 -> U1.27 trunk 1.36 mm short of
+        # U3.1, so U3.1 hung off the feed (r3-grid). A spanning-tree link (`lk` None) may still meet it.
+        return JunctionRule(net, mine, f_links, lk is not None, frozenset(), shapes, 0.0)
     sense = [p for p in c.paths if p.kind is not None]
     amps = [p for p in c.paths if p.amps is not None]
     all_keys = {x.key for p in c.paths for x in p.links}
     pads = {it.owner.split("@")[0] for it in scene.items if it.kind == "pad" and it.net == net}
+    tee_of = cs.tees(net) if hasattr(cs, "tees") else {}
+    points = tee_points(scene, cs, net) if tees is None else dict(tees)
     allowed: set[str] = set()
+    discs: list[tuple[tuple[float, float], float]] = []
     f_links: set[str] = set()
     f_pads: set[str] = set()
     f_off = False
     mine = lk.key if lk is not None else ""
     owner_sense = next((p for p in sense if any(x.key == mine for x in p.links)), None) if lk is not None else None
-    if owner_sense is not None:
+    if owner_sense is not None and not lk.lead:
         f_off = True
         own = {x.key for x in owner_sense.links}
         f_links = all_keys - own
         st = {x for s in owner_sense.stations for x in s}
         f_pads = pads - st
         allowed = set(owner_sense.stations[0])
-    elif lk is not None and lk.amps_written:
+    elif lk is not None and lk.lead:
+        # A lead: its own pad, and the tee's region where it meets the other leads and the trunk.
         f_off = True
         f_links = all_keys - {mine}
-        f_pads = pads - set(lk.a) - set(lk.b)
-        allowed = set(lk.a) | set(lk.b)
+        allowed = set(lk.a) | set(also)
+        f_pads = pads - allowed
+        if lk.tee in points:
+            discs.append(points[lk.tee])
+    elif lk is not None and (lk.amps_written or any(s in tee_of for s in (lk.a, lk.b))):
+        f_off = True
+        f_links = all_keys - {mine}
+        # A trunk meets its tee station only at the tee point: the station's pads are its leads'.
+        allowed = {x for s in (lk.a, lk.b) if s not in tee_of for x in s} | set(also)
+        f_pads = pads - allowed
+        discs += [points[s] for s in (lk.a, lk.b) if s in tee_of and s in points]
     else:
         for p in sense:
             f_links |= {x.key for x in p.links}
@@ -514,11 +667,18 @@ def junction_rule(scene: "Scene", cs, net: str, lk, nc) -> JunctionRule | None:
             for x in p.links:
                 if x.key != mine:
                     f_links.add(x.key)
-                    allowed |= set(x.a) | set(x.b)
+                    if not x.lead:
+                        allowed |= {y for s in (x.a, x.b) if s not in tee_of for y in s}
+        # Nothing else of the net meets a tee station (its pads are its leads'), nor its tee.
+        for station, leads in tee_of.items():
+            if any(x.amps_written for x in leads):
+                f_pads |= set(station)
+                allowed -= set(station)
         f_links.discard(mine)
     if not f_links and not f_pads and not f_off:
         return None
     shapes = tuple(it.copper for it in scene.items if it.kind == "pad" and it.net == net and it.copper is not None and it.owner.split("@")[0] in allowed)
+    shapes += tuple(Shape((qp(pt),), r) for pt, r in discs)
     return JunctionRule(net, mine, frozenset(f_links), f_off, frozenset(f_pads), shapes, nc.clearance_mm)
 
 
@@ -547,12 +707,23 @@ class Scene:
     grid: float  # pattern_grid(job): the patterns' candidate step, not the router's lattice
     feet: dict[str, Foot]
     zone_rules: tuple[ZoneRule, ...] = ()  # the filled zones' own fill numbers, read off the board
+    pour_cuts: tuple[PourCut, ...] = ()  # what the fill keeps out of every pour besides foreign copper (`plane_fill`)
+    _fills: dict = field(default_factory=dict, repr=False)  # `plane_fill`'s answers, by what they were computed from
     _cells: dict = field(default_factory=dict, repr=False)
     _max_r: float = 0.0  # the widest offset radius on the board; the query pad is built from it
+    verdicts: object = field(default=None, repr=False)
+    """The router's legality verdicts kept across links (`route_cost.Verdicts`), or None. `add` drops the
+    ones the new copper could change; a fork starts without any."""
+    _found: dict = field(default_factory=dict, repr=False)
+    """`query`'s answers by (layer, cell range), emptied whenever the index changes (`_index`). A search
+    asks the same few cell ranges again and again between two `add`s: the lattice step is a quarter of a
+    cell, and a via or a slack probe grows its box by the same `_MAX_NEED` pad every time (the waist
+    board, 2026-10-16: 7.0 M queries, 490 s of 2709 s)."""
 
     # -- the index -----------------------------------------------------------------------------
 
     def _index(self, items: Iterable[Item]) -> None:
+        self._found.clear()
         for it in items:
             x0, y0, x1, y1 = it.box()
             for layer in sorted(it.layers):
@@ -567,11 +738,18 @@ class Scene:
         a bucket answer is a superset and `clashes` does the exact test on what comes back.
         """
         x0, y0, x1, y1 = box_grow(box, pad)
+        i0, i1, j0, j1 = math.floor(x0 / CELL_MM), math.floor(x1 / CELL_MM), math.floor(y0 / CELL_MM), math.floor(y1 / CELL_MM)
+        key = (layer, i0, i1, j0, j1)
+        got = self._found.get(key)
+        if got is not None:
+            return got
         found: set[int] = set()
-        for cx in range(math.floor(x0 / CELL_MM), math.floor(x1 / CELL_MM) + 1):
-            for cy in range(math.floor(y0 / CELL_MM), math.floor(y1 / CELL_MM) + 1):
+        for cx in range(i0, i1 + 1):
+            for cy in range(j0, j1 + 1):
                 found.update(self._cells.get((layer, cx, cy), ()))
-        return tuple(sorted(found))
+        got = tuple(sorted(found))
+        self._found[key] = got
+        return got
 
     def add(self, items: Iterable[Item]) -> tuple[Item, ...]:
         """Copper written mid-run: appended with ids above every existing id, in emission order, so
@@ -584,7 +762,23 @@ class Scene:
         self.items = self.items + tuple(added)
         self._index(added)
         self._max_r = max([self._max_r] + [s.r for it in added for s in (it.copper, it.hole, it.mask) if s is not None])
+        if self.verdicts is not None:
+            self.verdicts.added(self, added)
         return tuple(added)
+
+    def retire(self, ids) -> None:
+        """Take items out of play: each keeps its id and becomes kind `retired`, with no layers and no copper, so no
+        question about the board finds it again (no query returns it as an
+        obstacle again. Only the router's kept exits (`route_native.exit_keepouts`) are retired, when the net they
+        were kept for starts routing; the verdicts near them are dropped as for an added item."""
+        ids = set(ids)
+        if not ids:
+            return
+        old = [it for it in self.items if it.id in ids]
+        self.items = tuple(replace(it, kind="retired", layers=frozenset(), copper=None, hole=None, mask=None) if it.id in ids else it for it in self.items)
+        self._found.clear()
+        if self.verdicts is not None:
+            self.verdicts.added(self, old)
 
     def fork(self) -> "Scene":
         """A copy a caller may add trial copper to and throw away: the items are immutable and shared,
@@ -592,7 +786,7 @@ class Scene:
         differential pair on a fork and adds it to the real scene only when every piece of it fits."""
         from dataclasses import replace as _replace
 
-        twin = _replace(self, _cells={k: list(v) for k, v in self._cells.items()})
+        twin = _replace(self, _cells={k: list(v) for k, v in self._cells.items()}, _found={}, _fills={}, verdicts=None)
         twin._max_r = self._max_r
         return twin
 
@@ -684,9 +878,21 @@ def _finish(design, job, cs, stack, layers, table, items, feet, zones) -> Scene:
         raise ValueError("the board has no Outline() and this job was not placed: a derived outline is set by the place stage (docs/board-outline.md B.3)")
     frame = _board_of(job)  # the job's outline (docs/board-outline.md PR 2); a keepout's numbers are frame coordinates
     regions = resolve_regions(frame, design.regions) if design.regions else {}
+    cuts: list[PourCut] = []
     for ko in sorted(job.keepouts, key=lambda k: k.name):
         x0, y0, x1, y1 = resolve_keepout(ko, frame, regions)
         items.append(Item(0, "keepout", "", frozenset(layers), rect_shape((x0 + x1) / 2.0, (y0 + y1) / 2.0, x1 - x0, y1 - y0), None, None, f"keepout {ko.name}"))
+        if "copper" in ko.no:
+            # `place_native.place_objects` writes it `(copperpour not_allowed)` on these layers.
+            from .place_native import _zone_layers
+
+            cuts.append(PourCut(frozenset(_zone_layers(("F&B.Cu", "In1.Cu", "In2.Cu"), len(layers))), ((x0, y0), (x1, y0), (x1, y1), (x0, y1)), 0.0, f"keepout {ko.name}"))
+    if job.constraints is not None and getattr(job, "outline", None) is not None:
+        from .place_native import isolation_slots
+
+        for sname, a, b in isolation_slots(job, cs, job.outline):
+            (sx0, sx1), (sy0, sy1) = sorted((a[0], b[0])), sorted((a[1], b[1]))
+            cuts.append(PourCut(frozenset(layers), ((sx0, sy0), (sx1, sy0), (sx1, sy1), (sx0, sy1)), stack.edge_clearance, f"the isolation slot of {sname}"))
     for area in cs.rule_areas:
         x0, y0, x1, y1 = area.box
         items.append(Item(0, "keepout", "", frozenset(layers), rect_shape((x0 + x1) / 2.0, (y0 + y1) / 2.0, x1 - x0, y1 - y0), None, None, f"rule area {area.name}"))
@@ -709,6 +915,7 @@ def _finish(design, job, cs, stack, layers, table, items, feet, zones) -> Scene:
         grid=pattern_grid(job),
         feet=feet,
         zone_rules=zones,
+        pour_cuts=tuple(cuts),
     )
     scene._index(ordered)
     scene._max_r = max([0.0] + [s.r for it in ordered for s in (it.copper, it.hole, it.mask) if s is not None])
@@ -741,6 +948,14 @@ def _pair_clashes(table: ClearanceTable, net: str, cu: Shape | None, hole: Shape
     same = bool(net) and it.net == net
     shared = bool(layers & it.layers)
     need, why = table.between(net, it.net)
+    if it.kind == "keepout":
+        # A rule area keeps copper out of itself and asks no clearance around it (KiCad's `items_not_allowed`: the
+        # item's shape against the area's), as `free_intervals` already measured it. Until ai-tools round 6 it was
+        # held to the net's clearance to a no-net neighbour: a `pcbc tool reserve` spot, which already carries its
+        # via's clearance in its outline, kept a 0.16 mm tap stub 0.146 mm from it out (0.2 needed), so one GND
+        # spot inside node's thermal land left U1.49's corner pad untapped and unroutable, GND unfinished, and every
+        # GND tap and thermal via off the board (the checker's R1node).
+        need, why = 0.0, "a rule area: KiCad keeps an item out of it and asks no clearance (items_not_allowed)"
     if not same and shared and cu is not None and it.copper is not None and not clears(cu, it.copper, need):
         out.append(Clash(it, gap(cu, it.copper), need, it.at(), "copper", why))
     # Rule 2 skips a same-net pair, because KiCad's `hole_clearance` does: a hole inside its own
@@ -781,6 +996,10 @@ def _edge_clash(scene: Scene, shapes) -> Clash | None:
     return None
 
 
+def _union(a: Box, b: Box) -> Box:
+    return (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
+
+
 def _near(scene: Scene, layers: frozenset[str], box: Box, pad: float) -> list[int]:
     seen: set[int] = set()
     ids: list[int] = []
@@ -796,9 +1015,12 @@ def clashes(scene: Scene, pieces: Sequence[Piece], net: str, *, ignore: frozense
     """Every rule of A.4 that every piece fails, in item order, applied in A.4's order."""
     out: list[Clash] = []
     pad = _max_r(scene) + _MAX_NEED
+    table = scene.table
+    floor = max(table.hole_to_copper(), table.hole_to_hole(), table.mask_bridge())
     for p in pieces:
         cu, hole, layers = _piece_shapes(scene, p)
         box = aabb(cu) if cu is not None else aabb(hole)
+        whole = box if hole is None or cu is None else _union(box, aabb(hole))
         for i in _near(scene, layers, box, pad):
             if i in ignore:
                 continue
@@ -807,7 +1029,13 @@ def clashes(scene: Scene, pieces: Sequence[Piece], net: str, *, ignore: frozense
                 # A lane is crossed, not cleared (A.7): `lane_run_mm` is its own question, and the
                 # edge is containment rather than a pairwise distance.
                 continue
-            out.extend(_pair_clashes(scene.table, net, cu, hole, layers, 0.0, it))
+            # No rule of `_pair_clashes` asks for more than the largest of its numbers (plus `EPS_MM`,
+            # which `clears` adds), and every shape it compares lies inside these two boxes, radii
+            # included: boxes that far apart decide every rule as `clears` would (`far_apart`).
+            need = 0.0 if (net and it.net == net) else table.between(net, it.net)[0]
+            if far_apart(whole, it.box(), max(need, floor) + EPS_MM):
+                continue
+            out.extend(_pair_clashes(table, net, cu, hole, layers, 0.0, it))
         clash = _edge_clash(scene, (cu, hole))
         if clash is not None:
             out.append(clash)
@@ -1233,14 +1461,489 @@ def _touch(a: Item, b: Item) -> bool:
     return gap(a.copper, b.copper) <= 0.0
 
 
+def owned_planes(scene: Scene, net: str) -> frozenset[str]:
+    """The layers `net` owns as a plane: on a board of more than two copper layers, a layer a pour of `net`
+    covers (one that joins pads: not `connect="none"`) where no other net has a pour or a plane — so no
+    other net's copper may run there (`route_native.route_layers`) and nothing cuts the fill into pieces
+    but its own outline, antipads, rule areas and slots. An item of `net` with copper on such a layer is
+    joined by the pour **where the fill reaches it**: a through-hole pad's barrel lands in it, as a via's
+    does, and two items are joined when one island of the fill touches both (`plane_fill`, used by
+    `components`, `route_native._net_groups` and `route_native.open_links`). A pour over half the board, or
+    a plane a rule area cuts in two, joins only what each island touches (2026-10-17).
+
+    A pour on a layer signals share (the back pour of a two-layer board) owns nothing: tracks of other
+    nets can cut it into islands, and a pad on it is joined only by copper the router lays or the tap
+    pattern's via (2026-10-16, the waist board: 26 DGND tracks between header pads already on the In2.Cu
+    plane, one of them 84.8 mm)."""
+    if len(scene.layers) <= 2:
+        return frozenset()
+    mine = {z.layer for z in scene.zone_rules if z.net == net and z.connect != "none"}
+    if not mine:
+        return frozenset()
+    taken = {z.layer for z in scene.zone_rules if z.net != net} | {L for n, L in scene.plane_of.items() if n != net}
+    return frozenset(L for L in mine if L not in taken and L in scene.layers)
+
+
+PLANE_CELL_MM = 0.1
+"""The cell `plane_fill` rasters an owned plane at, in mm. Coarser only ever splits the fill (a cell is
+copper only when a disc covering it clears everything), so the error joins fewer pads than KiCad does —
+the router then lays a link the plane would have made — and never one KiCad leaves open."""
+
+
+@dataclass(frozen=True)
+class PlaneFill:
+    """The copper KiCad's fill will keep of `net`'s pours on `layer`, as a raster of cells labelled by
+    island (`plane_fill`). `label[i + j * nx]` is the island of the cell at column i, row j, or -1 where
+    there is no copper. Every labelled cell is wholly inside the fill, and two 4-adjacent labelled cells
+    are joined by it (`plane_fill` has the argument)."""
+
+    net: str
+    layer: str
+    cell: float
+    x0: float
+    y0: float
+    nx: int
+    ny: int
+    label: tuple[int, ...]
+
+    def islands_of(self, shape: Shape, reach: float = 0.0) -> frozenset[int]:
+        """The islands whose copper touches `shape` (or comes within `reach` of it): a cell joins when the
+        shape's nearest point is within half a cell of its centre, i.e. inside the cell, which is copper.
+        This is a solid joint; a pad under a thermal connection joins by its spokes (`pad_spokes`)."""
+        c = self.cell
+        lim = c / 2.0 + reach
+        bx0, by0, bx1, by1 = aabb(shape)
+        i0 = max(int(math.floor((bx0 - lim - self.x0) / c)), 0)
+        i1 = min(int(math.floor((bx1 + lim - self.x0) / c)), self.nx - 1)
+        j0 = max(int(math.floor((by0 - lim - self.y0) / c)), 0)
+        j1 = min(int(math.floor((by1 + lim - self.y0) / c)), self.ny - 1)
+        out: set[int] = set()
+        for j in range(j0, j1 + 1):
+            cy = self.y0 + (j + 0.5) * c
+            row = j * self.nx
+            for i in range(i0, i1 + 1):
+                k = self.label[row + i]
+                if k < 0 or k in out:
+                    continue
+                if _pt_shape_d(self.x0 + (i + 0.5) * c, cy, shape) <= lim:
+                    out.add(k)
+        return frozenset(out)
+
+    def islands(self) -> int:
+        return len({k for k in self.label if k >= 0})
+
+
+def _pt_shape_d(px: float, py: float, s: Shape) -> float:
+    """The distance from a point to a shape's copper (`hull + disc(r)`); negative inside by up to r."""
+    pts = s.pts
+    n = len(pts)
+    if n == 1:
+        return math.hypot(px - pts[0][0], py - pts[0][1]) - s.r
+    if n >= 3:
+        inside = True
+        for k in range(n):
+            ax, ay = pts[k]
+            bx, by = pts[(k + 1) % n]
+            if (bx - ax) * (py - ay) - (by - ay) * (px - ax) < 0.0:
+                inside = False
+                break
+        if inside:
+            return -s.r
+    best = math.inf
+    for k in range(n if n >= 3 else 1):
+        ax, ay = pts[k]
+        bx, by = pts[(k + 1) % n]
+        dx, dy = bx - ax, by - ay
+        ll = dx * dx + dy * dy
+        tt = 0.0 if ll <= 0.0 else max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / ll))
+        ex, ey = ax + tt * dx - px, ay + tt * dy - py
+        d2 = ex * ex + ey * ey
+        if d2 < best:
+            best = d2
+    return math.sqrt(best) - s.r
+
+
+def _seg_d(px: float, py: float, a: Pt, b: Pt) -> float:
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    ll = dx * dx + dy * dy
+    tt = 0.0 if ll <= 0.0 else max(0.0, min(1.0, ((px - a[0]) * dx + (py - a[1]) * dy) / ll))
+    return math.hypot(a[0] + tt * dx - px, a[1] + tt * dy - py)
+
+
+def plane_fill(scene: Scene, net: str, layer: str, *, cell: float = PLANE_CELL_MM) -> PlaneFill | None:
+    """Where KiCad's fill of `net`'s pours on `layer` will be copper, and which of it is one island; None
+    when the net has no pour there that joins pads.
+
+    KiCad pours each zone inside its outline and the board edge less the edge clearance, keeps out of every
+    rule area that forbids pours and every slot, cuts an antipad round every foreign item (its copper grown
+    by the larger of the zone's clearance and the clearance table's, its drill by the hole clearance), then
+    deflates the result by half `min_thickness` and inflates it back, which deletes every neck thinner than
+    `min_thickness`, and deletes every island no item of the net touches (`island_removal_mode 0`). A pad of
+    the net under a thermal connection (`pad_connection`) is knocked out by its copper grown by the thermal
+    gap, as KiCad's `knockoutThermalReliefs` does, and one under no connection by the zone's clearance; the
+    spokes that cross the gap are `pad_spokes`' business, and none of their copper is in the raster, which
+    only ever splits it further (2026-10-20: the ring was never cut, and a 1 mm GND strip ending at a round
+    pad counted the pad joined where KiCad's 45-degree spokes all missed the strip and found it open).
+
+    The raster is sound, not exact: a cell is copper only when the disc of radius `r = max(min_thickness / 2,
+    cell * sqrt(2) / 2)` round its centre clears all of that. The disc covers the cell, and a disc that
+    clears every cut is inside the deflate-inflate result, so the cell is copper; two 4-adjacent cells' discs
+    overlap (their centres are one cell apart, less than 2r), so they are one island. KiCad's fill can only
+    be larger, and the error joins fewer pads than KiCad would (the router then lays a link), never more
+    (2026-10-17: `owned_planes` joined every pad on its layer, and a partial pour or a rule area across the
+    plane left a pad open that the router had counted joined — `tests/test_plane_fill.py`).
+
+    Cached on the scene by what it was computed from: the scene only grows (`Scene.add`), so its item count,
+    with its zone rules and pour cuts, names the answer."""
+    rules = [z for z in scene.zone_rules if z.net == net and z.layer == layer and z.connect != "none"]
+    if not rules or layer not in scene.layers:
+        return None
+    key = (net, layer, round(cell, 6), len(scene.items), tuple(scene.zone_rules), scene.pour_cuts)
+    got = scene._fills.get(key)
+    if got is not None:
+        return got
+    ox0, oy0, ox1, oy1 = scene.outline
+    min_t = max(z.min_thickness for z in rules)
+    zclear = max(z.pad_clearance for z in rules)
+    r = max(min_t / 2.0, cell * math.sqrt(0.5)) + 1e-6
+    polys = [tuple(z.points) if len(z.points) >= 3 else ((ox0, oy0), (ox1, oy0), (ox1, oy1), (ox0, oy1)) for z in rules]
+    bx0 = max(ox0, min(x for poly in polys for x, _y in poly))
+    by0 = max(oy0, min(y for poly in polys for _x, y in poly))
+    bx1 = min(ox1, max(x for poly in polys for x, _y in poly))
+    by1 = min(oy1, max(y for poly in polys for _x, y in poly))
+    nx = max(int(math.ceil((bx1 - bx0) / cell)), 1)
+    ny = max(int(math.ceil((by1 - by0) / cell)), 1)
+    x0, y0 = bx0, by0
+    ok = bytearray(nx * ny)
+
+    def cells_near(box: Box, d: float):
+        i0 = max(int(math.floor((box[0] - d - x0) / cell)), 0)
+        i1 = min(int(math.floor((box[2] + d - x0) / cell)), nx - 1)
+        j0 = max(int(math.floor((box[1] - d - y0) / cell)), 0)
+        j1 = min(int(math.floor((box[3] + d - y0) / cell)), ny - 1)
+        return i0, i1, j0, j1
+
+    # Inside an outline, a disc's width from its boundary and the board edge's.
+    for poly in polys:
+        mine = bytearray(nx * ny)
+        n = len(poly)
+        for j in range(ny):
+            cy = y0 + (j + 0.5) * cell
+            if cy - r < oy0 or cy + r > oy1:
+                continue
+            xs = []
+            for k in range(n):
+                (ax, ay), (bx, by) = poly[k], poly[(k + 1) % n]
+                if (ay > cy) != (by > cy):
+                    xs.append(ax + (cy - ay) * (bx - ax) / (by - ay))
+            xs.sort()
+            for a, b in zip(xs[0::2], xs[1::2]):
+                lo = max(int(math.ceil((max(a, ox0 + r) - x0) / cell - 0.5)), 0)
+                hi = min(int(math.floor((min(b, ox1 - r) - x0) / cell - 0.5)), nx - 1)
+                for i in range(lo, hi + 1):
+                    mine[j * nx + i] = 1
+        for k in range(n):
+            a, b = poly[k], poly[(k + 1) % n]
+            i0, i1, j0, j1 = cells_near((min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1])), r)
+            for j in range(j0, j1 + 1):
+                cy = y0 + (j + 0.5) * cell
+                for i in range(i0, i1 + 1):
+                    if mine[j * nx + i] and _seg_d(x0 + (i + 0.5) * cell, cy, a, b) < r:
+                        mine[j * nx + i] = 0
+        for k in range(nx * ny):
+            if mine[k]:
+                ok[k] = 1
+
+    def cut(shape: Shape, need: float) -> None:
+        d = need + r
+        i0, i1, j0, j1 = cells_near(aabb(shape), d)
+        for j in range(j0, j1 + 1):
+            cy = y0 + (j + 0.5) * cell
+            row = j * nx
+            for i in range(i0, i1 + 1):
+                if ok[row + i] and _pt_shape_d(x0 + (i + 0.5) * cell, cy, shape) < d:
+                    ok[row + i] = 0
+
+    from .route_geom import hull
+
+    for c in scene.pour_cuts:
+        if layer in c.layers and len(c.pts) >= 1:
+            cut(Shape(hull(tuple(qp(p) for p in c.pts)), 0.0), c.clearance)
+    hole_need = max(zclear, scene.table.hole_to_copper())
+    for it in scene.items:
+        if it.kind not in ("pad", "track", "via", "hole") or layer not in it.layers:
+            continue
+        if it.net == net and it.net and it.kind != "hole":
+            if it.kind == "pad" and it.copper is not None:
+                mode, tgap, _w = pad_connection(it, rules)
+                if mode == "thermal":
+                    cut(it.copper, tgap)  # the relief ring; its spokes are `pad_spokes`'
+                elif mode == "none":
+                    cut(it.copper, zclear)
+            continue  # the pour's own copper is what it joins, not what it keeps off
+        if it.copper is not None:
+            cut(it.copper, max(zclear, scene.table.between(net, it.net)[0]))
+        if it.hole is not None:
+            cut(it.hole, hole_need)
+    label = [-1] * (nx * ny)
+    nxt = 0
+    for start in range(nx * ny):
+        if not ok[start] or label[start] >= 0:
+            continue
+        label[start] = nxt
+        stack = [start]
+        while stack:
+            k = stack.pop()
+            i = k % nx
+            for m in (k - 1 if i > 0 else -1, k + 1 if i < nx - 1 else -1, k - nx, k + nx):
+                if 0 <= m < nx * ny and ok[m] and label[m] < 0:
+                    label[m] = nxt
+                    stack.append(m)
+        nxt += 1
+    got = PlaneFill(net=net, layer=layer, cell=cell, x0=x0, y0=y0, nx=nx, ny=ny, label=tuple(label))
+    scene._fills[key] = got
+    return got
+
+
+SPOKE_EPS_MM = 0.005
+"""KiCad's `epsilon` in `buildThermalSpokes` and the fill's spoke test: the board's `m_MaxError`, 5000 nm on every
+board pcbc writes (measured with pcbnew 10.0.6, `GetDesignSettings().m_MaxError`, on `tests/fixtures/plane_th`'s
+emitted board; pcbc's `.kicad_pro` never sets it)."""
+
+MIN_SPOKES = 2
+"""KiCad's `min_resolved_spokes`: a thermal pad with fewer spokes landing on its zone is a `starved_thermal` DRC
+error. 2 is the board default (pcbnew 10.0.6, `GetDesignSettings().m_MinResolvedSpokes` on the same board), and
+pcbc writes no rule that changes it. Measured on that board with its In1.Cu GND pour cut to a strip at J2.2
+(verify/r5-router/probe-spokes-1.txt): 0 spokes landing is `unconnected`, 1 is `starved_thermal` (an error), 1 on
+the zone plus 1 on an island only the pad reaches is `starved_thermal` too, 4 is clean."""
+
+_CONNECT_OVERRIDE = {0: "none", 1: "thermal", 2: "solid", 3: "thru_hole_only"}
+
+
+def pad_connection(it: Item, rules: Sequence[ZoneRule]) -> tuple[str, float, float]:
+    """How the pours `rules` (one net's, on one layer) join this pad of their net, as KiCad 10's
+    `EvalZoneConnection` resolves it: `(mode, thermal gap, spoke width)` with mode `solid`, `thermal` or `none`.
+
+    The pad's own `(zone_connect)` beats the zone's mode; `thru_hole_only` is thermal on a through-hole pad and
+    solid on an SMD pad; the pad's own `(thermal_gap)` and `(thermal_bridge_width)` (raised to the zone's
+    `min_thickness`) beat the zone's. Two pours of the net on one layer that disagree are read the way that
+    joins less: thermal over solid, the larger gap, the narrower spoke."""
+    rel = it.relief
+    pth = rel.pth if rel is not None else it.hole is not None
+    over = _CONNECT_OVERRIDE.get(rel.connect) if rel is not None and rel.connect is not None else None
+    modes = set()
+    for z in rules:
+        m = over or z.connect
+        if m == "thru_hole_only":
+            m = "thermal" if pth else "solid"
+        modes.add("solid" if m not in ("thermal", "none") else m)
+    if "none" in modes:
+        return ("none", 0.0, 0.0)
+    if "thermal" not in modes:
+        return ("solid", 0.0, 0.0)
+    gap = rel.gap if rel is not None and rel.gap is not None and rel.gap > 0.0 else max(z.thermal_gap for z in rules)
+    if rel is not None and rel.spoke is not None and rel.spoke > 0.0:
+        width = max(rel.spoke, max(z.min_thickness for z in rules))
+    else:
+        width = min(z.spoke_width for z in rules)
+    return ("thermal", gap, width)
+
+
+def _in_poly(poly: Sequence[Pt], p: Pt) -> bool:
+    inside = False
+    n = len(poly)
+    for k in range(n):
+        (ax, ay), (bx, by) = poly[k], poly[(k + 1) % n]
+        if (ay > p[1]) != (by > p[1]) and p[0] < ax + (p[1] - ay) * (bx - ax) / (by - ay):
+            inside = not inside
+    return inside
+
+
+def _seg_seg_d(a: Pt, b: Pt, c: Pt, d: Pt) -> float:
+    """The distance between segments ab and cd (0 where they cross)."""
+
+    def side(p: Pt, q: Pt, r: Pt) -> float:
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+
+    d1, d2, d3, d4 = side(a, b, c), side(a, b, d), side(c, d, a), side(c, d, b)
+    if ((d1 > 0) != (d2 > 0)) and ((d3 > 0) != (d4 > 0)) and d1 and d2 and d3 and d4:
+        return 0.0
+    return min(_seg_d(a[0], a[1], c, d), _seg_d(b[0], b[1], c, d), _seg_d(c[0], c[1], a, b), _seg_d(d[0], d[1], a, b))
+
+
+def _fill_holds(scene: Scene, net: str, layer: str, rules: Sequence[ZoneRule], a: Pt, b: Pt, rad: float, *, reliefs: bool, skip: int = -1) -> bool:
+    """Is the capsule round segment ab of radius `rad` wholly copper KiCad's fill of `net` on `layer` may keep:
+    inside one pour outline and the board edge, clear of every rule area and slot, every foreign item by the
+    clearance `plane_fill` cuts at and every drill by the hole clearance, and (with `reliefs`) every relief ring of
+    the net's own thermal pads and every pad of it under no connection? Exact on the shapes, never the raster."""
+    ox0, oy0, ox1, oy1 = scene.outline
+    if min(a[0], b[0]) - rad < ox0 or max(a[0], b[0]) + rad > ox1 or min(a[1], b[1]) - rad < oy0 or max(a[1], b[1]) + rad > oy1:
+        return False
+    polys = [tuple(z.points) if len(z.points) >= 3 else ((ox0, oy0), (ox1, oy0), (ox1, oy1), (ox0, oy1)) for z in rules]
+    if not any(_in_poly(poly, a) and _in_poly(poly, b) and all(_seg_seg_d(a, b, poly[k], poly[(k + 1) % len(poly)]) >= rad for k in range(len(poly))) for poly in polys):
+        return False
+    from .route_geom import hull
+
+    cap = Shape(hull((qp(a), qp(b))) if qp(a) != qp(b) else (qp(a),), rad)
+    for c in scene.pour_cuts:
+        if layer in c.layers and len(c.pts) >= 1 and not clears(cap, Shape(hull(tuple(qp(p) for p in c.pts)), 0.0), c.clearance):
+            return False
+    zclear = max(z.pad_clearance for z in rules)
+    hole_need = max(zclear, scene.table.hole_to_copper())
+    box = (min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1]))
+    for i in scene.query(layer, box, rad + ANTIPAD_QUERY_MM):
+        it = scene.items[i]
+        if i == skip or it.kind not in ("pad", "track", "via", "hole") or layer not in it.layers:
+            continue
+        if it.net == net and it.net and it.kind != "hole":
+            if not reliefs or it.kind != "pad" or it.copper is None:
+                continue
+            mode, tgap, _w = pad_connection(it, rules)
+            if mode == "thermal" and not clears(cap, it.copper, tgap):
+                return False
+            if mode == "none" and not clears(cap, it.copper, zclear):
+                return False
+            continue
+        if it.copper is not None and not clears(cap, it.copper, max(zclear, scene.table.between(net, it.net)[0])):
+            return False
+        if it.hole is not None and not clears(cap, it.hole, hole_need):
+            return False
+    return True
+
+
+def pad_spokes(scene: Scene, fill: PlaneFill, pad: Item, rules: Sequence[ZoneRule]) -> tuple[frozenset[int], ...]:
+    """For each of a thermal pad's four spokes, the islands of `fill` it lands on (empty where it does not), as
+    KiCad 10's `ZONE_FILLER::buildThermalSpokes` and `fillCopperZone` make them.
+
+    KiCad's spoke: `thermal_bridge_width` wide (narrowed to the pad's smaller side, none at all when that is under
+    the zone's `min_thickness`), from the pad's centre to the edge of the pad's own box (in its frame) grown by the
+    thermal gap, `SPOKE_EPS_MM` and half `min_thickness`, at the pad's spoke angle and every 90 degrees from it (a
+    round pad's at exactly that distance, never the box's corner). It is kept when its tip lies in the fill less
+    every clearance hole, opened by half `min_thickness` less the epsilon; the clearance holes then trim it, and
+    the fill's `min_thickness` pruning deletes what is left thinner. Here a spoke lands on island k when (a) the
+    capsule of half `min_thickness` round its axis, from where it leaves the pad's copper to its tip, clears every
+    cut (`_fill_holds`, without the relief rings it crosses), and (b) some cell of island k joins the tip by a
+    capsule of that radius less the epsilon that clears every cut and every relief ring. Both are sufficient for
+    KiCad's own test, so a spoke landed here lands in KiCad; a spoke KiCad keeps only because its tip falls in
+    another pad's spoke is not counted, which can only leave a link KiCad would not need."""
+    rel = pad.relief
+    if rel is None or pad.copper is None:
+        return ()
+    mode, tgap, width = pad_connection(pad, rules)
+    min_t = max(z.min_thickness for z in rules)
+    width = min(width, 2.0 * min(rel.hx, rel.hy))
+    if mode != "thermal" or width < min_t or width <= 0.0:
+        return ()
+    half = min_t / 2.0
+    grow = tgap + SPOKE_EPS_MM + half
+    bx, by = rel.hx + grow, rel.hy + grow
+    from .pads import _rot_pt
+
+    out: list[frozenset[int]] = []
+    for k in range(4):
+        a = rel.angle + 90.0 * k
+        if rel.circular:
+            ux, uy = _rot_pt(1.0, 0.0, a)
+            dist = bx
+        else:
+            ux, uy = _rot_pt(1.0, 0.0, a)
+            ux, uy = (0.0 if abs(ux) < 1e-12 else ux), (0.0 if abs(uy) < 1e-12 else uy)
+            dist = min(bx / abs(ux) if ux else math.inf, by / abs(uy) if uy else math.inf)
+        wx, wy = _rot_pt(ux, uy, rel.rot)
+        cx, cy = rel.at
+        tip = (cx + wx * dist, cy + wy * dist)
+        # where the axis leaves the pad's copper: the last point on it that is still copper
+        lo, hi = 0.0, dist
+        if _pt_shape_d(cx, cy, pad.copper) > 0.0:
+            out.append(frozenset())
+            continue
+        for _ in range(40):
+            mid = (lo + hi) / 2.0
+            if _pt_shape_d(cx + wx * mid, cy + wy * mid, pad.copper) <= 0.0:
+                lo = mid
+            else:
+                hi = mid
+        base = (cx + wx * lo, cy + wy * lo)
+        if not _fill_holds(scene, fill.net, fill.layer, rules, base, tip, half, reliefs=False):
+            out.append(frozenset())
+            continue
+        rad = half - SPOKE_EPS_MM
+        c = fill.cell
+        i0 = int(math.floor((tip[0] - fill.x0) / c))
+        j0 = int(math.floor((tip[1] - fill.y0) / c))
+        near = []
+        for j in range(max(j0 - 2, 0), min(j0 + 3, fill.ny)):
+            for i in range(max(i0 - 2, 0), min(i0 + 3, fill.nx)):
+                isl = fill.label[i + j * fill.nx]
+                if isl >= 0:
+                    cen = (fill.x0 + (i + 0.5) * c, fill.y0 + (j + 0.5) * c)
+                    near.append((round(math.hypot(cen[0] - tip[0], cen[1] - tip[1]), 9), j, i, isl, cen))
+        got: set[int] = set()
+        for _d, _j, _i, isl, cen in sorted(near):
+            if isl not in got and _fill_holds(scene, fill.net, fill.layer, rules, cen, tip, rad, reliefs=True):
+                got.add(isl)
+        out.append(frozenset(got))
+    return tuple(out)
+
+
+def plane_islands_of(scene: Scene, net: str, items: Sequence[Item], layers: Iterable[str]) -> list[tuple[int, tuple[str, int]]]:
+    """(index into `items`, (layer, island)) for every item of `items` that the fill of `net`'s pour on
+    one of `layers` joins (`plane_fill`): what `components`, `route_native._net_groups` and
+    `route_native.open_links` union an owned plane's copper by.
+
+    A track, a via and a pad under a solid connection join every island their copper touches (KiCad welds
+    them; a via in a thermal pour stays solid, measured with pcbnew 10.0.6). A pad under a thermal connection
+    joins by its spokes (`pad_spokes`), and only as KiCad's DRC accepts it: a spoke counts toward
+    `MIN_SPOKES` only on an island some other item of the net also joins (KiCad counts a spoke onto an island
+    only the pad reaches as `1 spokes connected to isolated island`), and a pad with fewer counted spokes than
+    `MIN_SPOKES` joins nothing, so the router lays it a link (KiCad joins a pad with one spoke but fails it
+    `starved_thermal`, and an open link is the fact the router can state). Every `items` entry should be the
+    net's whole copper, since whether an island has another member is asked of them."""
+    out: list[tuple[int, tuple[str, int]]] = []
+    for L in sorted(layers):
+        fill = plane_fill(scene, net, L)
+        if fill is None:
+            continue
+        rules = [z for z in scene.zone_rules if z.net == net and z.layer == L and z.connect != "none"]
+        solid: dict[int, frozenset[int]] = {}
+        spokes: dict[int, tuple[frozenset[int], ...]] = {}
+        for i, it in enumerate(items):
+            if it.net != net or L not in it.layers or it.copper is None or it.kind not in ("pad", "track", "via"):
+                continue
+            mode = pad_connection(it, rules)[0] if it.kind == "pad" else "solid"
+            if mode == "solid":
+                solid[i] = fill.islands_of(it.copper)
+            elif mode == "thermal":
+                spokes[i] = pad_spokes(scene, fill, it, rules)
+        members: dict[int, set[int]] = {}
+        for i, ks in solid.items():
+            for k in ks:
+                members.setdefault(k, set()).add(i)
+        for i, sp in spokes.items():
+            for ks in sp:
+                for k in ks:
+                    members.setdefault(k, set()).add(i)
+        for i in sorted(set(solid) | set(spokes)):
+            if i in solid:
+                ks = solid[i]
+            else:
+                sp = spokes[i]
+                counted = sum(1 for ks1 in sp if any(members[k] - {i} for k in ks1))
+                ks = frozenset().union(*sp) if counted >= MIN_SPOKES else frozenset()
+            for k in sorted(ks):
+                out.append((i, (L, k)))
+    return out
+
+
 def components(scene: Scene, net: str) -> tuple[frozenset[str], ...]:
     """The net's pads grouped by what is actually connected to what, computed and never declared.
 
     Union-find over the net's pads, tracks and vias — two items join when their copper touches on a
     shared layer — plus the plane when `scene.plane_of` names a layer for this net: a pad joins the
-    plane when it has a via on the plane's layer, which is exactly what a tap is. So a pattern that
-    connected three of a net's four pads is honest by construction, and this is the structure R3's
-    maze core takes as its input.
+    plane when it has a via on the plane's layer, which is exactly what a tap is. On a layer the net
+    owns as a plane (`owned_planes`) every item with copper there joins it too: a through-hole pad's
+    barrel is in the plane as a via's is. So a pattern that connected three of a net's four pads is
+    honest by construction, and this is the structure R3's maze core takes as its input.
     """
     mine = [it for it in scene.items if it.net == net and it.kind in ("pad", "track", "via")]
     parent = list(range(len(mine)))
@@ -1260,8 +1963,9 @@ def components(scene: Scene, net: str) -> tuple[frozenset[str], ...]:
         for j in range(i + 1, len(mine)):
             if _touch(mine[i], mine[j]):
                 union(i, j)
+    owned = owned_planes(scene, net)
     plane = scene.plane_of.get(net)
-    if plane is not None:
+    if plane is not None and plane not in owned:
         roots = [find(i) for i, it in enumerate(mine) if it.kind == "via" and plane in it.layers]
         for r in roots[1:]:
             union(roots[0], r)
@@ -1269,6 +1973,12 @@ def components(scene: Scene, net: str) -> tuple[frozenset[str], ...]:
             for i, it in enumerate(mine):
                 if it.kind == "via" and plane in it.layers:
                     union(roots[0], i)
+    first: dict[tuple[str, int], int] = {}
+    for i, isl in plane_islands_of(scene, net, mine, owned):
+        if isl in first:
+            union(first[isl], i)
+        else:
+            first[isl] = i
     groups: dict[int, set[str]] = {}
     for i, it in enumerate(mine):
         if it.kind != "pad":

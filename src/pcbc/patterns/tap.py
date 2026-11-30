@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from ..moves import move_line
 from ..route_emit import Piece, seg_piece, via_piece
 from ..route_geom import EPS_MM, MICRO_MM, Pt, clears, gap, q
+from ..route_grid import entry_breach, entry_pads
 from ..route_scene import Clash, Scene, antipad_clash, blocked, pad_exits
 from ..sexp import stable_uuid
 from ..stackup import via_amps
@@ -97,7 +98,7 @@ def tap_via(scene: Scene, cs, net: str, pads: int, pad: str | None = None) -> tu
     # path link that ends at the tapped pad (`pad`, a pad id), and 0 where none does.
     lk = None
     if pad is not None and c is not None:
-        lk = next((x for p in c.paths for x in p.links if x.current is not None and x.amps_written and not x.join and pad in x.b), None)
+        lk = next((x for p in c.paths for x in p.links if x.current is not None and x.amps_written and not x.lead and pad in x.b), None)
     amps = float(lk.current.amps) if lk is not None else 0.0
     share = round(amps, 4)
     cap = (c.via.diameter_mm, c.via.drill_mm) if c is not None else (stack.via_diameter, stack.via_drill)
@@ -366,6 +367,8 @@ def run(ctx: PatternCtx, spec: TapSpec) -> PatternResult:
     tried = 0
     raster = _raster(ctx, spec)
     unreached = 0
+    entered = ""
+    pads_on = entry_pads(it for it in scene.pads_of(t.net) if spec.layer in it.layers)
     work = scene if spec.count <= 1 else scene.fork()
     got: list[Piece] = []
     chosen: list[str] = []
@@ -396,6 +399,12 @@ def run(ctx: PatternCtx, spec: TapSpec) -> PatternResult:
             seen.append(clash)
             if worst is None or (clash.need - clash.have) > worst[0]:
                 worst = (clash.need - clash.have, clash)
+            continue
+        hit = entry_breach((pieces[0].a, pieces[0].b), pads_on)
+        if hit is not None:
+            # The grid rule on pads: the stub may cross another pad of its net only along that pad's axis through
+            # its centre (c3_usb's U1.36 stub ran 0.05 mm beside U1.50's centre line, 2026-10-17).
+            entered = entered or hit[1].owner
             continue
         fits, why = lane_ok(work, pieces, (t.ref,))
         if not fits:
@@ -436,7 +445,7 @@ def run(ctx: PatternCtx, spec: TapSpec) -> PatternResult:
     return PatternResult(
         reason=REASON,
         net=t.net,
-        refusal=_refuse(ctx, spec, worst[1] if worst else None, seen, len(sites), tried, lane_why, unreached),
+        refusal=_refuse(ctx, spec, worst[1] if worst else None, seen, len(sites), tried, lane_why, unreached, entered=entered),
         tried=tried,
     )
 
@@ -491,7 +500,7 @@ def _other(ctx: PatternCtx, layer: str) -> str:
     return layers[-1] if layers else layer
 
 
-def _refuse(ctx: PatternCtx, spec: TapSpec, clash: Clash | None, seen: list[Clash], sites: int, tried: int, lane: str, unreached: int) -> Refusal:
+def _refuse(ctx: PatternCtx, spec: TapSpec, clash: Clash | None, seen: list[Clash], sites: int, tried: int, lane: str, unreached: int, *, entered: str = "") -> Refusal:
     """B.3's refusal: **soft**, and the sentence prices it.
 
     Soft because the fall-through is exact: a refused pad stays open on its net, and the router links
@@ -518,6 +527,8 @@ def _refuse(ctx: PatternCtx, spec: TapSpec, clash: Clash | None, seen: list[Clas
         blockers = f"every site clears, and the pour does not reach {unreached} of them (rule: pour_reach)"
     elif lane:
         blockers = f"every site {lane}, and a fanout lane may be crossed, not run along and not sat in (rule: lane)"
+    elif entered:
+        blockers = f"every site's stub enters {entered} [{t.net}] other than along its axis through its centre (rule: pad_entry)"
     else:
         blockers = f"no site is even {MICRO_MM:g} mm of copper from the pad (rule: no candidate)"
     blockers += f"\n  Tried {sites} sites (4 sides, {sites // 4} distances {ctx.scene.grid:g} mm apart), {tried} of them copper pcbc writes"
@@ -526,7 +537,7 @@ def _refuse(ctx: PatternCtx, spec: TapSpec, clash: Clash | None, seen: list[Clas
         net=t.net,
         what=t.owner,
         clash=clash,
-        rule=clash.rule if clash is not None else ("pour_reach" if unreached else ("lane" if lane else "no candidate")),
+        rule=clash.rule if clash is not None else ("pour_reach" if unreached else ("lane" if lane else ("pad_entry" if entered else "no candidate"))),
         hard=False,
         move="tap "
         + move_line(

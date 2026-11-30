@@ -134,7 +134,7 @@ def test_the_five_boards_add_no_route_aware_move(stock):
                 m.startswith(("USB_DP:", "USB_DN:")) and "no budget checks it" in m
             ) or (name == "buck" and m in (
                 "SW path (Path line 46): C_IN1.1 (VIN) lies in the corridor between U1.SW and L1.1 (layout.core.py:8 attaches C_IN1 to U1.VIN)",
-                "Path line 53: C_IN2.1 projects after C_IN1.1 along the feed (t = 16.6 vs 15.4 mm), and the stations are fed in the order Path line 53 writes "
+                "Path line 53: C_IN2.1 projects after C_IN1.1 along the feed (t = 16.7 vs 15.4 mm), and the stations are fed in the order Path line 53 writes "
                 "them (layout.core.py:9 attaches C_IN2 to U1.VIN; layout.core.py:8 attaches C_IN1 to U1.VIN)",
             )) or (name == "node" and m == "VBUS path (Path line 66): R_CC1.2 (GND) lies in the corridor between J1.VBUS and U2.VIN (layout.core.py:14 attaches R_CC1 to J1.CC1)"), (name, m)
 
@@ -162,8 +162,14 @@ def test_stock_c3_usb_pair_airwires_agree_within_the_skew_budget(stock):
     _design, _job, ctx = _placed(board)
     dp = _mst_mm([(x, y) for _r, _n, x, y, _w, _h in ctx.pads_on["USB_DP"]])
     dn = _mst_mm([(x, y) for _r, _n, x, y, _w, _h in ctx.pads_on["USB_DN"]])
-    assert (round(dp, 3), round(dn, 3)) == (24.175, 24.079), "c3_usb as placed: MST of the 5 pads of each member (J1 A6/B6, U3 1/6, U1 27; measured 2026-09-20; 24.398 / 24.217 while decision 4's corridor ran to the board edge, 2026-10-01, and U3 back in place since 2026-10-02)"
-    assert round(dp - dn, 3) == 0.096, "spread 0.096 mm under the 0.5 mm budget (preset usb_hs, TI usb_layout_basics)"
+    # Re-measured 2026-10-16 (integrate, verify/integrate/suite.log): 24.488 / 24.368, spread 0.119, since 106876f anchors U3 on
+    # J1.DP1's own pad A6 (it was by either DP pad; 24.175 / 24.079, spread 0.096, from 2026-10-02).
+    # Re-measured 2026-10-17 (the parts round, docs/direction.md §4d): 24.813 / 24.693, spread 0.12, with U3 on UMW's USBLC6
+    # land at 90 degrees by J1.DP1 and J1's group 1.8 mm lower.
+    # 24.483 / 24.361, spread 0.121, since r3-grid (2026-10-18: J1's group and U3 on the 0.05 mm grid).
+    assert (round(dp, 3), round(dn, 3)) == (24.804, 24.684), "c3_usb as placed: MST of the 5 pads of each member (J1 A6/B6, U3 1/6, U1 27; measured 2026-09-20; 24.398 / 24.217 while decision 4's corridor ran to the board edge, 2026-10-01, 24.175 / 24.079 from 2026-10-02 until 106876f, 2026-10-16; 24.813 / 24.693 on parts-r3, 24.483 / 24.361 on r3-grid; 24.804 / 24.684 where they meet, r3b-integrate 2026-10-19)"
+    # spread 0.12 where r3-grid and parts-r3 meet (r3b-integrate, 2026-10-19; 0.12 on parts-r3, 0.121 on r3-grid).
+    assert round(dp - dn, 3) == 0.12, "spread 0.12 mm under the 0.5 mm budget (preset usb_hs, TI usb_layout_basics)"
     assert not any("airwires" in m for m in check_airwires(ctx)), "the skew half stays silent"
     # F.1's other half does not: the pair has no length budget at all, and 0.096 mm of MST spread is
     # not evidence that it needs none. node's routed skew is 11.9196 mm against 0.5 on a board whose
@@ -177,22 +183,22 @@ def test_a_moved_esd_part_skews_the_pair_and_the_move_says_how_much_serpentine(t
     board = _copy(tmp_path / "c3", _example("c3_usb"), [('Place("U3", to="J1.DP1", reason="USB ESD at the connector")', 'Place("U3", position="absolute", left=30, top=18, rot=90)')])
     moves, _notes = _report(board)
     assert (
-        "USB_DN/USB_DP: airwires 36.6 and 34.5 mm differ by 2.1 mm, over the skew budget 0.5 mm (preset usb_hs)"
-    ) in moves, "measured on the copy: U3 at (30, 18) turned 90 puts its DN pads 2.1 mm farther along; the warning states the spread and the budget, and no edit (docs/direction.md §7b)"
+        "USB_DN/USB_DP: airwires 34.6 and 33.9 mm differ by 0.8 mm, over the skew budget 0.5 mm (preset usb_hs)"
+    ) in moves, "measured on the copy: U3 (UMW's USBLC6 land since the parts round; 2.1 mm on KiCad's SOT-23-6) at (30, 18) turned 90 puts its DN pads 0.8 mm farther along; the warning states the spread and the budget, and no edit (docs/direction.md §7b)"
 
 
 def test_the_whole_nets_airwire_is_held_to_max_mm(tmp_path: Path, stock):
     """F.1: the whole net's airwire is the MST over the pads' edge-to-edge gaps (a track ends at a
     pad's edge: buck's SW measures 5.1 mm that way, under its max_mm=6, and 8.7 mm centre to centre
     because the inductor's 2.4 x 3.6 mm pad centre sits 5.2 mm from U1.SW). With the boot cap moved
-    off by CSS the whole net is 14.6 mm and a move, beside the existing nearest-pad line."""
+    off by CSS the whole net is 14.7 mm (14.6 before r3-grid) and a move, beside the existing nearest-pad line."""
     board = _copy(tmp_path / "buck", _example("buck"), [('Place("C_BOOT", to="U1.BOOT")', 'Place("C_BOOT", at=(30.0, 4.0))')])
     moves, _notes = _report(board)
     assert (
-        "SW: 14.6 mm of airwire (MST of 3 pads, edge to edge) over max_mm=6 (NetReq line 43); the route is longer still; "
+        "SW: 14.7 mm of airwire (MST of 3 pads, edge to edge) over max_mm=6 (NetReq line 43); the route is longer still; "
         "C_BOOT is the pad farthest from the rest (layout.core.py:13 places C_BOOT); U1.SW is the nearest IC pin on SW"
     ) in moves, "buck with C_BOOT at (30, 4): U1.SW to L1.1 2.45 + U1.SW to C_BOOT.2 12.2 mm edge to edge (measured 2026-09-20)"
-    assert any(m.startswith("SW: C_BOOT.2 is 14.2 mm from L1.1") for m in moves), "the existing nearest-pad line stays (14.7 mm until decision 4 moved C_IN1 and L1 with it)"
+    assert any(m.startswith("SW: C_BOOT.2 is 14.1 mm from L1.1") for m in moves), "the existing nearest-pad line stays (14.7 mm until decision 4 moved C_IN1 and L1 with it; 14.2 until r3-grid's 0.05 mm grid)"
     assert not any("airwire" in m for m in stock["buck"][1]), "buck's SW as placed: 5.1 mm edge to edge under max_mm=6"
 
 
@@ -209,8 +215,8 @@ def test_a_fast_kind_with_no_budget_is_a_move_naming_the_span_nobody_checked(sto
     # docs/physics-subjects.md E21 (PR 5, PR 6): the line names the subjects that may carry a length budget, as a fact:
     # the member's Path, and the Pair line that may write one length for both members.
     assert (
-        "USB_DP: 39.1 mm of airwire (MST of 5 pads, edge to edge) and no budget checks it: no length_mm= on Path line 70 or Pair line 62"
-    ) in moves, "node as placed, measured 2026-09-22: USB_DP 39.124 mm, USB_DN 38.971 mm"
+        "USB_DP: 39.2 mm of airwire (MST of 5 pads, edge to edge) and no budget checks it: no length_mm= on Path line 70 or Pair line 62"
+    ) in moves, "node as placed, re-measured 2026-10-17 on the parts round's lands (U3 UMW's USBLC6): USB_DP 39.2 mm, USB_DN 39.0 mm (39.124 / 38.971 on KiCad's, 2026-09-22)"
     assert sum("no budget checks it" in m for m in moves) == 2, moves
     for name in ("blinky", "buck"):
         assert not any("no budget checks it" in m for m in stock[name][1]), f"{name} declares no fast kind"
@@ -227,9 +233,9 @@ def test_declaring_the_budget_turns_the_move_into_the_ordinary_over_budget_one(t
     moves, _notes = _report(board)
     assert not any("no budget checks it" in m for m in moves)
     assert (
-        "USB_DP path J1.B6 -> U3.6 -> U1.27 (Path line 70): 39.5 mm between stations, over length_mm=30 on Pair line 62; "
-        "0.2288 mm wide on F.Cu, clearance 0.18 mm; U1.27 is the farthest station (layout.core.py:8 places U1)"
-    ) in moves, "node with length_mm=30 on the pair, measured 2026-10-02"
+        "USB_DP path J1.B6 -> U3.6 -> U1.27 (Path line 70): 39.3 mm between stations, over length_mm=30 on Pair line 62; "
+        "0.2303 mm wide on F.Cu, clearance 0.18 mm; U1.27 is the farthest station (layout.core.py:8 places U1)"
+    ) in moves, "node with length_mm=30 on the pair, re-measured 2026-10-17 on the parts round's lands (39.5 on KiCad's, 2026-10-02)"
 
 
 def test_a_derived_routed_length_is_a_placement_budget_one_stage_early(tmp_path: Path):
@@ -252,11 +258,11 @@ def test_a_derived_routed_length_is_a_placement_budget_one_stage_early(tmp_path:
     board = _copy(tmp_path / "node", src, [(hook, hook + '\nNetReq("SDA", "SCL", kind="i2c", pf_max=33)')])
     moves, _notes = _report(board)
     assert (
-        'SDA: 38.5 mm of airwire (MST of 3 pads, edge to edge) over max_mm=32.9768 '
+        'SDA: 38.7 mm of airwire (MST of 3 pads, edge to edge) over max_mm=32.9768 '
         '(routed length i2c_capacitance 33 pF (NetReq line 69) - 10 pF x 3 pins on the busiest line '
         'at 0.091 pF/mm (0.16 mm F.Cu), and the MST is a lower bound on it); '
         "the route is longer still; R_SDA is the pad farthest from the rest (layout.core.py:30 attaches R_SDA to U4.SDI); U1.IO4 is the nearest IC pin on SDA"
-    ) in moves, "node + i2c at pf_max=33, measured 2026-09-22"
+    ) in moves, "node + i2c at pf_max=33, re-measured 2026-10-17 on the parts round's lands (38.5 on KiCad's, 2026-09-22)"
     assert not any(m.startswith(("SDA:", "SCL:")) and "no budget checks it" in m for m in moves), "i2c is budgeted, not unbudgeted"
 
 
@@ -396,7 +402,7 @@ def test_buck_hot_loop_is_measured_and_noted(stock):
 
 def test_a_far_input_cap_opens_the_hot_loop(tmp_path: Path):
     """F.4: C_IN1 12 mm below the IC (C_IN2 farther still, L1 held at its stock spot): the loop is
-    1.9 x 12.04 = 22.9 mm2 over the 20 mm2 budget, and the move names the cap."""
+    1.9 x 12.04 = 22.9 mm2 over the 20 mm2 budget (22.8 as measured since r3-grid), and the move names the cap."""
     board = _copy(
         tmp_path / "buck",
         _example("buck"),
@@ -414,7 +420,7 @@ def test_a_far_input_cap_opens_the_hot_loop(tmp_path: Path):
     write_split(board, text.replace('Loop("C_IN1.1", "U1.VIN", "U1.GND", "C_IN1.2")\n', ""))
     moves, _notes = _report(board)
     assert (
-        "SW: hot loop C_IN1.1 -> U1.VIN -> U1.GND -> C_IN1.2 encloses 22.9 mm2 over the 20 mm2 budget (preset switch_node, pcbc default); "
+        "SW: hot loop C_IN1.1 -> U1.VIN -> U1.GND -> C_IN1.2 encloses 22.8 mm2 over the 20 mm2 budget (preset switch_node, pcbc default); "
         "C_IN1.1 is 12.0 mm from U1.VIN (layout.core.py:8 places C_IN1; layout.core.py:3 places U1)"
     ) in moves, "U1's VIN and GND pads are 1.9 mm apart, the cap's pads 12.04 mm below them"
 
@@ -438,15 +444,15 @@ def test_decap_loops_under_the_budget_are_silent_and_over_it_are_style_notes(sto
 
 
 def test_keep_away_from_the_switch_node_names_the_boot_cap(tmp_path: Path, stock):
-    """F.5: with keep_clear_of="SW" on FB, R_FB_TOP.2 is 1.62 mm edge to edge from C_BOOT.2 (the
+    """F.5: with keep_clear_of="SW" on FB, R_FB_TOP.2 is 1.61 mm edge to edge from C_BOOT.2 (the
     IC's own FB and SW pins are its rating, not layout); stock buck says nothing and the constraint
     report carries the keep_clear_of none note."""
     board = _copy(tmp_path / "buck", _example("buck"), [('NetReq("FB", kind="analog")', 'NetReq("FB", kind="analog", keep_clear_of="SW")')])
     moves, _notes = _report(board)
     assert (
-        "FB: R_FB_TOP.2 is 1.62 mm from C_BOOT.2 (SW), under keep_clear_mm=3 (preset analog, NetReq line 44) "
+        "FB: R_FB_TOP.2 is 1.61 mm from C_BOOT.2 (SW), under keep_clear_mm=3 (preset analog, NetReq line 44) "
         "(layout.core.py:15 attaches R_FB_TOP to U1.FB; layout.core.py:13 attaches C_BOOT to U1.BOOT)"
-    ) in moves, "AABB gap of the 0402 pads as placed: dx 1.52, dy 0.57 -> 1.62 mm (measured 2026-09-20; the design pass wrote 1.84)"
+    ) in moves, "AABB gap of the 0402 pads as placed: dx 1.52, dy 0.57 -> 1.62 mm (measured 2026-09-20; the design pass wrote 1.84); 1.61 since r3-grid's 0.05 mm grid"
     stock_board, stock_moves, _ = stock["buck"]
     assert not any(m.startswith("FB:") for m in stock_moves)
     assert 'FB: keep_clear_of none; this board has a switch node (SW)' in compile_constraints(load_board(stock_board)).lines
@@ -475,10 +481,14 @@ def test_a_keepout_under_a_pair_pad_is_a_move(tmp_path: Path):
 
 # ---------------------------------------------------------------- F.7 isolation
 
+# An optocoupler's orientation matters (its pads fit turned 180 degrees), so since the parts round (docs/direction.md §4d)
+# the fixture is an LCSC pair as `pcbc fetch` writes one: footprint and symbol both record its LCSC Part, and the
+# footprint, being JLC's own for C0, registers at 0.
 OPTO_MOD = """(footprint "SOP-4"
 \t(version 20240108)
 \t(generator "pcbc-test")
 \t(layer "F.Cu")
+\t(property "LCSC Part" "C0" (at 0 0 0) (layer "F.Fab") (hide yes) (effects (font (size 1.27 1.27))))
 \t(attr smd)
 \t(fp_rect (start -5.2 -2.2) (end 5.2 2.2) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))
 \t(fp_rect (start -2.2 -2.0) (end 2.2 2.0) (stroke (width 0.1) (type solid)) (fill no) (layer "F.Fab"))
@@ -497,6 +507,7 @@ OPTO_SYM = """(kicad_symbol_lib
     (property "Reference" "U" (id 0) (at 0 7.62 0) (effects (font (size 1.27 1.27))))
     (property "Value" "OPTO" (id 1) (at 0 -7.62 0) (effects (font (size 1.27 1.27))))
     (property "Footprint" "SOP-4" (id 2) (at 0 -10.16 0) (effects (font (size 1.27 1.27)) hide))
+    (property "LCSC Part" "C0" (id 3) (at 0 -12.7 0) (effects (font (size 1.27 1.27)) hide))
     (symbol "OPTO_0_1"
       (rectangle (start -5.08 5.08) (end 5.08 -5.08) (stroke (width 0) (type default)) (fill (type background)))
       (pin passive line (at -7.62 2.54 0) (length 2.54) (name "A" (effects (font (size 1.27 1.27)))) (number "1" (effects (font (size 1.27 1.27)))))
@@ -592,7 +603,10 @@ def test_a_move_never_asks_the_ai_to_undo_its_own_floorplan(tmp_path: Path):
     assert len(airwire) == 3, airwire
     assert len([m for m in moves if "no budget checks it" in m]) == 2
     named = {m.split("; ")[2].split(" is the pad farthest")[0] for m in airwire}
-    assert named == {"R_BOOT", "D1", "U3"}, named
+    # Re-measured 2026-10-17 (the parts round): D1 (KT-0603R's land, at 90 degrees by R_LED) is no longer the farthest pad of
+    # GND; C_MCU is. Neither is the floorplan: U1 and J1 are never named. Where r3-grid and parts-r3 meet (r3b-integrate,
+    # 2026-10-19) GND's farthest pad is C_VBUS's: not the floorplan either.
+    assert named == {"R_BOOT", "C_VBUS", "U3"}, named
     assert not any('Place("' in m for m in airwire), "a fact, never a Place() line (docs/direction.md §7b)"
 
 

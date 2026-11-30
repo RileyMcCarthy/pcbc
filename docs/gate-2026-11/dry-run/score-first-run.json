@@ -1,0 +1,86 @@
+{
+ "false_pass": [
+  {
+   "board": "buck_limits-r1.padgap.shrink.k1",
+   "checker": "C_pcbc",
+   "target": "Land(U1)|pad_gap"
+  },
+  {
+   "board": "buck_pcbc-r2.padgap.shrink.k1",
+   "checker": "C_pcbc",
+   "target": "Land(U1)|pad_gap"
+  },
+  {
+   "board": "c3_usb_pcbc-r1+gateJ1.padgap.shrink.k2",
+   "checker": "C_pcbc",
+   "target": "Land(J1)|pad_gap"
+  }
+ ],
+ "kill_rule": {
+  "decided": false,
+  "false_pass_pcbc": 3,
+  "why": "no C_model in this run"
+ },
+ "per_kind": {
+  "C_pcbc": {
+   "current": {
+    "caught_paired": 7,
+    "false_alarm": 0,
+    "false_pass": 0,
+    "judged": 35,
+    "mutants": 7,
+    "unchecked": 0
+   },
+   "impedance": {
+    "caught_paired": 1,
+    "false_alarm": 0,
+    "false_pass": 0,
+    "judged": 8,
+    "mutants": 1,
+    "unchecked": 0
+   },
+   "inductance": {
+    "caught_paired": 2,
+    "false_alarm": 0,
+    "false_pass": 0,
+    "judged": 8,
+    "mutants": 3,
+    "unchecked": 2
+   },
+   "pad_gap": {
+    "caught_paired": 8,
+    "false_alarm": 0,
+    "false_pass": 3,
+    "judged": 204,
+    "mutants": 11,
+    "unchecked": 0
+   },
+   "span": {
+    "caught_paired": 4,
+    "false_alarm": 0,
+    "false_pass": 0,
+    "judged": 10,
+    "mutants": 4,
+    "unchecked": 0
+   },
+   "under": {
+    "caught_paired": 1,
+    "false_alarm": 0,
+    "false_pass": 0,
+    "judged": 13,
+    "mutants": 1,
+    "unchecked": 0
+   }
+  }
+ },
+ "totals": {
+  "C_pcbc": {
+   "caught_paired": 23,
+   "false_alarm": 0,
+   "false_pass": 3,
+   "judged": 278,
+   "mutants": 27,
+   "unchecked": 2
+  }
+ }
+}

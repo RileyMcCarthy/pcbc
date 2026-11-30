@@ -5,11 +5,16 @@ JLCPCB places by the silkscreen (their assembly FAQ: the placement "according to
 default"); a part with no mark stops the order, and a mark that names the wrong pin is worse than none. So:
 
 **G1, need.** A part's pads *fit another way round* when a turn of 90, 180 or 270 degrees about the centre of
-its pads lands every pad, an unnumbered peg included, on a pad of the same kind, shape and size. The turned
+its pads lands every pad, an unnumbered peg included, on a pad of the same kind and size — each land's size its
+drawn outline, the terminal's: not a corner radius, nor a custom land's chamfer or stroke (`_same_size`). The turned
 part *is the same part* when every numbered pad lands on a pad of the same symbol pin, or when it is a part
-whose turned self is itself: every pin named only by its one pad's number, a body outline the turn maps onto
-itself, and not a diode (`kind="led"`, prefix `D`) — a resistor, a ceramic capacitor, an inductor, a
-two-terminal switch, a plain pin header. A part that fits another way round and is not then the same part
+whose turned self is itself: a body outline the turn maps onto itself, not a diode (`kind="led"`, prefix `D`),
+and either its part.py declares the physical part its own turned self at that turn (`symmetric=True`, or the
+turns: a plain unshrouded header's posts, a two-terminal switch's interchangeable terminals; `symmetric=False` a
+keyed part, a box header, whose key no body box shows) or, declaring nothing, every pin named only by its one
+pad's number — a resistor, a ceramic capacitor, an inductor, a two-terminal switch, a plain pin header. A
+declaration the measurement contradicts (a turned body box off itself, no body box to measure, a diode, a cathode
+or `+` pin) is a fact that fails the part; one that holds is a fact in the notes. A part that fits another way round and is not then the same part
 needs a mark (`required`). A polarised part (any part but those self-same ones) whose pads fit one way only
 gets one where there is room (`optional`; JLC recommends a pin-1 dot on every IC). The rest need none.
 
@@ -35,13 +40,19 @@ keeps it and gets nothing. Otherwise a mark is generated where the measurement f
 `gr_circle` dot `DOT_MIN`-`DOT_MAX` across (the marked pad's narrower side, then smaller), a filled `gr_poly`
 cathode bar `BAR_W` wide and the pad's width plus 0.2 mm long past the cathode pad's outer end, or a filled
 `gr_poly` `+` — a board primitive in `layout.gen.py` like any other (lockable by copying its line into
-`layout.core.py`). A required part with no legal spot fails the build with the fact: which part, which pad,
-and what blocked every spot tried. Only front-side parts are judged (pcbc prints no back silkscreen).
+`layout.core.py`). A mark is within `GAP_MM` of its pad's opening edge to edge, the nearest of its ink (G5, as
+`judge` measures it), for a bar as for a dot. Where no spot clears a required part's own library outline (its
+`F.SilkS` drawings that are not marks), that outline yields where the mark goes: the search runs again without it
+and, when it finds a spot, the outline is cut clear of the mark (`silk._trim`, the cut a board drawing makes),
+with a note — so the generated mark locked into `layout.core.py` makes the same board. Another part's silk and a
+board drawing never yield. A required part with no legal spot even so fails the build with the fact: which part,
+which pad, and what blocked every spot tried. Only front-side parts are judged (pcbc prints no back silkscreen).
 """
 
 from __future__ import annotations
 
 import math
+import re
 
 from .silk import _clip, _rot_pt, is_mark
 
@@ -119,15 +130,50 @@ def poly_ink(pts, hw: float = 0.0) -> dict:
     return {"pts": tuple(pts), "closed": True, "filled": True, "hw": hw}
 
 
-def ink_of(shape: dict) -> dict:
-    """The ink of a world-frame silk shape (`silk.drawings` moved to the board): a circle is a disc (its outer
-    edge: a ring is judged by where it reaches), anything else its points with half its line width."""
-    hw = shape["width"] / 2
-    if shape["tag"] == "fp_circle":
-        pts = shape["pts"]
+ROUND_TOL = 0.10  # a polygon is drawn round when every corner sits within this share of its radius of one circle
+ROUND_CORNERS = 8  # and it has at least this many corners (a square's four, a triangle's three, are not round)
+
+
+def round_of(shape: dict) -> tuple[float, float, float] | None:
+    """(cx, cy, r) — the circle through its points — of a silk shape drawn round, whatever the library drew it with:
+    a circle; an arc whose ends its stroke closes (the gap between them no wider than its line: EasyEDA's dot is an
+    `fp_arc` whose end sits on its start); a polygon of `ROUND_CORNERS` or more corners on one circle within
+    `ROUND_TOL` of its radius. None for anything else (a triangle, a bar, a square, an open arc, a line)."""
+    pts = shape["pts"]
+    tag = shape["tag"]
+    if tag == "fp_circle":
         cx = sum(p[0] for p in pts) / len(pts)
         cy = sum(p[1] for p in pts) / len(pts)
-        r = max(math.hypot(p[0] - cx, p[1] - cy) for p in pts)
+        return cx, cy, max(math.hypot(p[0] - cx, p[1] - cy) for p in pts)
+    if tag == "fp_arc":
+        if len(pts) < 3 or math.hypot(pts[0][0] - pts[-1][0], pts[0][1] - pts[-1][1]) > shape["width"] + 1e-9:
+            return None
+    elif tag == "fp_poly":
+        corners = [p for i, p in enumerate(pts) if i == 0 or math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) > 1e-9]
+        if len(corners) > 1 and math.hypot(corners[0][0] - corners[-1][0], corners[0][1] - corners[-1][1]) <= 1e-9:
+            corners = corners[:-1]
+        if len(corners) < ROUND_CORNERS:
+            return None
+        pts = corners
+    else:
+        return None
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+    rs = [math.hypot(p[0] - cx, p[1] - cy) for p in pts]
+    r = max(rs)
+    if tag == "fp_poly" and min(rs) < (1 - ROUND_TOL) * r:
+        return None
+    return cx, cy, r
+
+
+def ink_of(shape: dict) -> dict:
+    """The ink of a world-frame silk shape (`silk.drawings` moved to the board): a shape drawn round (`round_of`: a
+    circle, a closed arc, a round polygon) is a disc (its outer edge: a ring is judged by where it reaches), anything
+    else its points with half its line width."""
+    hw = shape["width"] / 2
+    rnd = round_of(shape)
+    if rnd is not None:
+        cx, cy, r = rnd
         return {"disc": (cx, cy, r + hw), "hw": hw, "filled": bool(shape["fill"])}
     out = {"pts": tuple(shape["pts"]), "closed": bool(shape["closed"]), "filled": bool(shape["fill"]) and len(shape["pts"]) > 2, "hw": hw}
     if shape["tag"] == "fp_poly" and _is_plus(list(shape["pts"])):
@@ -190,15 +236,19 @@ def _pin_names(op: dict) -> dict[str, str]:
 
 
 def _same_size(p: dict, ang: float, o: dict) -> bool:
-    """Whether pad `p`, turned to `ang`, covers the land `o` does: the same size (a part's terminal does not see
-    a land's corner radius, so the shape is not compared)."""
-    if abs(p["w"] - p["h"]) < FIT_TOL and abs(o["w"] - o["h"]) < FIT_TOL:
-        return abs(p["w"] - o["w"]) < FIT_TOL
+    """Whether pad `p`, turned to `ang`, covers the land `o` does: the same size, each land's size its drawn
+    outline (`fw`, `fh`: `part_of`). A part's terminal does not see a land's corner radius, nor the chamfer or the
+    stroke a custom land is drawn with (ESP32-C3-MINI-1's chamfered pin-1 ground land, a 1.45 mm square outline
+    stroked 0.1 mm, is the other eight's 1.45 mm square to the module that sits on it), so the shape is not
+    compared."""
+    pw, ph, ow, oh = p["fw"], p["fh"], o["fw"], o["fh"]
+    if abs(pw - ph) < FIT_TOL and abs(ow - oh) < FIT_TOL:
+        return abs(pw - ow) < FIT_TOL
     d = (ang - o["angle"]) % 180.0
     if min(d, 180.0 - d) < 1.0:
-        return abs(p["w"] - o["w"]) < FIT_TOL and abs(p["h"] - o["h"]) < FIT_TOL
+        return abs(pw - ow) < FIT_TOL and abs(ph - oh) < FIT_TOL
     if abs(d - 90.0) < 1.0:
-        return abs(p["w"] - o["h"]) < FIT_TOL and abs(p["h"] - o["w"]) < FIT_TOL
+        return abs(pw - oh) < FIT_TOL and abs(ph - ow) < FIT_TOL
     return False
 
 
@@ -229,29 +279,61 @@ def fit(pads: list[dict], deg: float) -> list[tuple[int, int]] | None:
     return perm
 
 
-def _body_symmetric(body, deg: float, c) -> bool:
-    if body is None:
-        return True
+def _body_turned(body, deg: float, c) -> tuple[float, float, float, float]:
     pts = [_rot_pt(x - c[0], y - c[1], deg) for x, y in ((body[0], body[1]), (body[2], body[1]), (body[2], body[3]), (body[0], body[3]))]
     xs = [p[0] + c[0] for p in pts]
     ys = [p[1] + c[1] for p in pts]
-    return all(abs(a - b) < BODY_TOL for a, b in zip((min(xs), min(ys), max(xs), max(ys)), body))
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def _body_symmetric(body, deg: float, c) -> bool:
+    if body is None:
+        return True
+    return all(abs(a - b) < BODY_TOL for a, b in zip(_body_turned(body, deg, c), body))
+
+
+def declared_words(turns) -> str:
+    """part.py's declaration as it reads: `symmetric=True`, `symmetric=False` or `symmetric=(180,)`."""
+    if tuple(turns) == ROTS:
+        return "symmetric=True"
+    if not turns:
+        return "symmetric=False"
+    return f"symmetric=({turns[0]},)" if len(turns) == 1 else f"symmetric=({', '.join(str(d) for d in turns)})"
 
 
 def need(op: dict) -> dict:
     """G1 for one part (`op`: see `part_of`): `{"need": "required" | "optional" | "none", "pad": the pad the
     mark names, "pin": its pin, "shape": "dot" | "bar" | "plus", "wrong": [(deg, [(pad, pin, onto pad, its
-    pin), ...]), ...] the turns that fit and change the part}`."""
+    pin), ...]), ...] the turns that fit and change the part, "fits": the turns its pads fit, "same": the turns that
+    fit, move a pin and leave the part itself (its own turned self), "declared": the turns part.py declares (None when
+    it declares nothing), "held": [(deg, moved), ...] the declared turns measured to hold, "false": [fact, ...] where
+    the declaration measures false}`.
+
+    Its own turned self, at a turn: part.py's declaration (`symmetric=`, the physical part: a plain header's posts, a
+    switch's interchangeable terminals) when it makes one — held only where the body box maps onto itself and the part
+    is no diode and names no cathode or `+` — else every pin named only by its pad's number, the body mapping onto
+    itself, not a diode. A declared turn the body does not map onto itself, a declaration on a footprint that draws no
+    body box (nothing to measure), or a declared diode, is a fact (`false`)."""
     pads = op["pads"]
     numbered = [p for p in pads if p["num"]]
-    out: dict = {"need": "none", "pad": None, "pin": None, "shape": None, "wrong": []}
+    declared = op.get("symmetric")
+    out: dict = {"need": "none", "pad": None, "pin": None, "shape": None, "wrong": [], "fits": [], "same": [], "declared": declared, "held": [], "false": []}
     if len({p["num"] for p in numbered}) < 2:
         return out
     names = _pin_names(op)
     anon = bool(op["pins"]) and all(len(nums) == 1 and pin == str(nums[0]) for pin, nums in op["pins"].items()) and all(p["num"] in names for p in numbered)
     polar = op.get("kind") == "led" or str(op.get("prefix", "")).upper() in POLAR_PREFIX
     c = _centre(pads)
-    selfsame_part = anon and not polar
+    if declared is None:
+        same_at = set(ROTS) if anon and not polar else set()
+    else:
+        named = [pin for pin in op["pins"] if pin.upper() in CATHODE or pin in PLUS]
+        if declared and (polar or named):
+            why = f"it is a diode ({'kind led' if op.get('kind') == 'led' else 'prefix ' + str(op.get('prefix', ''))})" if polar else f"its pin {named[0]} is {'the +' if named[0] in PLUS else 'a cathode'}"
+            out["false"].append(f"its part.py declares it its own turned self ({declared_words(declared)}), but {why}")
+            same_at = set()
+        else:
+            same_at = set(declared)
 
     def pin_of(p):
         return names.get(p["num"], f"pad {p['num']}")
@@ -260,13 +342,34 @@ def need(op: dict) -> dict:
         perm = fit(pads, deg)
         if perm is None:
             continue
-        moved = [(pads[i]["num"], pin_of(pads[i]), pads[j]["num"], pin_of(pads[j])) for i, j in perm if pads[i]["num"] and pin_of(pads[i]) != pin_of(pads[j])]
+        out["fits"].append(deg)
+        # Once each: a pin's pads sharing a number (a four-pad switch's two 1s) land as one pad does.
+        moved = list(dict.fromkeys((pads[i]["num"], pin_of(pads[i]), pads[j]["num"], pin_of(pads[j])) for i, j in perm if pads[i]["num"] and pin_of(pads[i]) != pin_of(pads[j])))
         if not moved:
             continue
-        if selfsame_part and _body_symmetric(op.get("body"), deg, c):
+        if deg in same_at and declared is not None and op.get("body") is None:
+            # Measured, not trusted (§4c G1): a footprint that draws no body box has nothing the turn could be measured
+            # against, so the declaration does not hold (refute r5b: a keyed housing drawn on F.SilkS alone was exempt).
+            out["false"].append(
+                f"its part.py declares it its own turned self ({declared_words(declared)}), but its footprint draws no body box "
+                f"(no F.Fab and no F.CrtYd drawing), so nothing measures its body turned {deg} degrees"
+            )
+            out["wrong"].append((deg, moved))
             continue
+        if deg in same_at and _body_symmetric(op.get("body"), deg, c):
+            out["same"].append(deg)
+            if declared is not None:
+                out["held"].append((deg, moved))
+            continue
+        if deg in same_at and declared is not None:
+            b = op["body"]
+            tb = _body_turned(b, deg, c)
+            out["false"].append(
+                f"its part.py declares it its own turned self ({declared_words(declared)}), but turned {deg} degrees its body box "
+                f"({b[0]:g}, {b[1]:g})-({b[2]:g}, {b[3]:g}) mm lands at ({tb[0]:g}, {tb[1]:g})-({tb[2]:g}, {tb[3]:g}) mm, not on itself"
+            )
         out["wrong"].append((deg, moved))
-    polarised = not (selfsame_part and _body_symmetric(op.get("body"), 180, c))
+    polarised = not (180 in same_at and (op.get("body") is not None or declared is None) and _body_symmetric(op.get("body"), 180, c))
     ic = str(op.get("prefix", "")).upper() in IC_PREFIX
     out["need"] = "required" if out["wrong"] else ("optional" if polarised and ic else "none")
     if out["need"] == "none":
@@ -294,6 +397,68 @@ def need(op: dict) -> dict:
     return out
 
 
+_PLAIN_NAME = re.compile(r"(?:P|PIN_?)?0*(\d+)", re.IGNORECASE)
+PLAIN_TYPES = ("passive", "unspecified")
+
+
+def plain_pin(name: str, etype: str) -> bool:
+    """A pin with no function of its own: typed passive (or untyped) and named by a number alone (`1`, `P1`, `Pin_1`)
+    — a plain header's post, a two-terminal switch's or resistor's terminal."""
+    return etype in PLAIN_TYPES and _PLAIN_NAME.fullmatch(name) is not None
+
+
+def refused_turns(op: dict, etypes: dict[str, str]) -> list[str]:
+    """Owner, 2026-10-26: "refuse symmetric on non-interchangeable parts". A part.py's `symmetric=` (True or turns) is
+    accepted only where every pin a declared turn moves lands on an electrically interchangeable pin: both plain
+    (`plain_pin`). A diode (kind led, prefix D/LED), a cathode or `+` pin, a pin with a function of its own (a name, a
+    type other than passive) moved onto another pin, or a pin moved onto a pad no pin has: each a fact (§7b), the pins
+    named. `op` as `part_of` builds it; `etypes` each symbol pin's electrical type. `symmetric=False` is never refused."""
+    declared = op.get("symmetric")
+    if not declared:
+        return []
+    out: list[str] = []
+    if op.get("kind") == "led" or str(op.get("prefix", "")).upper() in POLAR_PREFIX:
+        out.append(f"it is a diode ({'kind led' if op.get('kind') == 'led' else 'prefix ' + str(op.get('prefix', ''))})")
+    for pin in op["pins"]:
+        if pin.upper() in CATHODE or pin in PLUS:
+            out.append(f"its pin {pin} is {'the +' if pin in PLUS else 'a cathode'}")
+    pads = op["pads"]
+    names = _pin_names(op)
+
+    def words(num: str) -> str:
+        pin = names.get(num)
+        if pin is None:
+            return f"pad {num} (no pin)"
+        return f"pin {pin} (pad {num}, {etypes.get(pin, 'unspecified')})"
+
+    def plain(num: str) -> bool:
+        pin = names.get(num)
+        return pin is not None and plain_pin(pin, etypes.get(pin, "unspecified"))
+
+    for deg in declared if pads else ():
+        perm = fit(pads, deg)
+        if perm is None:
+            continue
+        seen: list[tuple[str, str]] = []
+        for i, j in perm:
+            a, b = pads[i]["num"], pads[j]["num"]
+            if not a or (names.get(a) is not None and names.get(a) == names.get(b)):
+                continue
+            if (a, b) in seen or (plain(a) and plain(b)):
+                continue
+            seen.append((a, b))
+        if seen:
+            out.append(f"turned {deg} degrees " + ", ".join(f"{words(a)} lands on {words(b)}" for a, b in seen))
+    if not out:
+        return []
+    return [
+        f"{declared_words(declared)} is refused: "
+        + "; ".join(out)
+        + " — a part is declared its own turned self only where every pin a turn moves lands on an interchangeable pin, "
+        "each typed passive or unspecified and named by its number alone (§4c G1)"
+    ]
+
+
 def role(n: dict) -> str:
     if n["shape"] == "bar":
         return "cathode"
@@ -305,10 +470,11 @@ def role(n: dict) -> str:
 # ------------------------------------------------------------------ the part as the rules read it
 
 
-def part_of(ref: str, at, pads, *, body, pins: dict, kind: str = "", prefix: str = "", board_angle: bool = False) -> dict:
+def part_of(ref: str, at, pads, *, body, pins: dict, kind: str = "", prefix: str = "", symmetric: tuple[int, ...] | None = None, board_angle: bool = False) -> dict:
     """One part for these rules: its `(at x y rot)`, its `pads.PadSpec`s (library frame; `board_angle` when their
     angle is a board file's, library plus footprint), its body box in its own frame (`body_box`), its symbol pins
-    (`{name: pads}`), its kind and reference prefix."""
+    (`{name: pads}`), its kind and reference prefix, and the turns its part.py declares it its own turned self at
+    (`Part.symmetric`; None when it declares nothing)."""
     from .silk import pad_box
 
     rot = at[2]
@@ -317,12 +483,15 @@ def part_of(ref: str, at, pads, *, body, pins: dict, kind: str = "", prefix: str
         box = pad_box(sp, at, board_angle=board_angle)
         if box is None:
             continue
-        w, h = sp.w, sp.h
+        w, h = fw, fh = sp.w, sp.h
         if sp.custom is not None:
             w, h = max(w, sp.custom[0]), max(h, sp.custom[1])
+            # G1's size: the drawn outline, the stroke KiCad grows a custom land's copper by taken off (`_same_size`).
+            grow = max((st for _tag, _pts, st in sp.prims), default=0.0)
+            fw, fh = max(fw, sp.custom[0] - grow), max(fh, sp.custom[1] - grow)
         ang = (sp.angle - rot) if board_angle else sp.angle
-        out.append({"num": sp.num, "kind": sp.kind, "shape": sp.shape, "x": sp.x, "y": sp.y, "w": w, "h": h, "angle": ang % 360.0, "box": box, "mask": sp.mask_margin})
-    return {"ref": ref, "at": tuple(at), "pads": out, "body": body, "pins": {k: tuple(str(x) for x in v) for k, v in pins.items()}, "kind": kind, "prefix": prefix}
+        out.append({"num": sp.num, "kind": sp.kind, "shape": sp.shape, "x": sp.x, "y": sp.y, "w": w, "h": h, "fw": fw, "fh": fh, "angle": ang % 360.0, "box": box, "mask": sp.mask_margin})
+    return {"ref": ref, "at": tuple(at), "pads": out, "body": body, "pins": {k: tuple(str(x) for x in v) for k, v in pins.items()}, "kind": kind, "prefix": prefix, "symmetric": symmetric}
 
 
 def body_box(block: str):
@@ -663,9 +832,10 @@ def _candidates(op: dict, n: dict, line: float):
         across = 2 * max(abs((x - cx) * vx + (y - cy) * vy) for x, y in corners)
         length = across + BAR_PAST
         for w in BAR_W:
+            # G5 measures a mark's nearest ink (`judge`), so a bar's near edge is what stays within `limit`, as a dot's
+            # does. parts-r2's D1 blocker: the far edge was held to it, which left C2286's bar no spot past its
+            # chamfered box (the core dot past that box at 0.83 mm was a good mark all along).
             for g in gaps:
-                if g + w > limit + 1e-9:
-                    break
                 for s in (0.0, 0.05, -0.05, 0.1, -0.1, 0.15, -0.15, 0.2, -0.2):
                     mx = cx + ux * (end + g + w / 2) + vx * s
                     my = cy + uy * (end + g + w / 2) + vy * s
@@ -718,11 +888,17 @@ def _blocker(ink, op, n, scene: Scene, tier: float) -> tuple[str, str] | None:
     return None
 
 
-def generate(op: dict, n: dict, scene: Scene) -> tuple[dict | None, dict]:
+def generate(op: dict, n: dict, scene: Scene, outline: tuple = ()) -> tuple[dict | None, dict]:
     """The best legal mark for `op` (a primitive) and a record `{"tried", "blocked": {kind: {what: count}},
-    "tier", "judge"}`. Clearance `AIM_MM` first, then the fab's; within a tier the biggest mark, then the one
-    clearest of every other pad (G5's margin, counted to 0.6 mm in `STEP`s), then the nearest its pad, then the
-    first on the search grid."""
+    "tier", "judge", "yielded"}`. Clearance `AIM_MM` first, then the fab's; within a tier the biggest mark, then the
+    one clearest of every other pad (G5's margin, counted to 0.6 mm in `STEP`s), then the nearest its pad, then the
+    first on the search grid.
+
+    `outline`: the scene keys of the part's own library outline (its `F.SilkS` drawings that are not marks,
+    `silk.is_mark`), given for a required mark. When no spot clears it, the search runs again without it: the part's
+    own outline yields where the mark goes (docs/direction.md §4c), so `"yielded"` is then the keys of it the mark
+    comes within the clearance of (the caller cuts them clear of the mark: `plan`, `silk._orient_pass`), and
+    `"blocked"` that search's."""
     line = scene.limits["line_mm"]
     clr = scene.limits["clearance_mm"]
     pad = next(p for p in op["pads"] if p["num"] == n["pad"])
@@ -732,29 +908,44 @@ def generate(op: dict, n: dict, scene: Scene) -> tuple[dict | None, dict]:
         reach += max(pad["box"][0] - bx[0], pad["box"][1] - bx[1], bx[2] - pad["box"][2], bx[3] - pad["box"][3])
     view = scene.local((pad["box"][0] - reach, pad["box"][1] - reach, pad["box"][2] + reach, pad["box"][3] + reach), op["ref"])
     cands = list(_candidates(op, n, line))
-    blocked: dict[str, dict[str, int]] = {}
     tiers = [AIM_MM, clr] if AIM_MM > clr else [clr]
-    for ti, tier in enumerate(tiers):
-        best = None
-        size_now = None
-        for (size, _g), prim in cands:
-            if best is not None and size != size_now:
-                break
-            ink = prim_ink(prim)
-            why = _blocker(ink, op, n, view, tier)
-            if why is not None:
-                if ti == len(tiers) - 1:
-                    blocked.setdefault(why[0], {}).setdefault(why[1], 0)
-                    blocked[why[0]][why[1]] += 1
-                continue
-            j = judge(ink, op, n, view)
-            key = (-min(round(min(j["margin"], 1.0) / STEP) * STEP, 0.6), round(j["gap"], 3))
-            if best is None or key < best[0]:
-                best = (key, prim, j)
-                size_now = size
-        if best is not None:
-            return best[1], {"tried": len(cands), "blocked": blocked, "tier": tier, "judge": best[2]}
-    return None, {"tried": len(cands), "blocked": blocked}
+
+    def search(view: Scene):
+        blocked: dict[str, dict[str, int]] = {}
+        for ti, tier in enumerate(tiers):
+            best = None
+            size_now = None
+            for (size, _g), prim in cands:
+                if best is not None and size != size_now:
+                    break
+                ink = prim_ink(prim)
+                why = _blocker(ink, op, n, view, tier)
+                if why is not None:
+                    if ti == len(tiers) - 1:
+                        blocked.setdefault(why[0], {}).setdefault(why[1], 0)
+                        blocked[why[0]][why[1]] += 1
+                    continue
+                j = judge(ink, op, n, view)
+                key = (-min(round(min(j["margin"], 1.0) / STEP) * STEP, 0.6), round(j["gap"], 3))
+                if best is None or key < best[0]:
+                    best = (key, prim, j)
+                    size_now = size
+            if best is not None:
+                return best[1], {"tried": len(cands), "blocked": blocked, "tier": tier, "judge": best[2], "yielded": []}
+        return None, {"tried": len(cands), "blocked": blocked, "yielded": []}
+
+    prim, rec = search(view)
+    keys = set(outline)
+    if prim is not None or not any(e[0] in keys for e in view.silk):
+        return prim, rec
+    gone = [e for e in view.silk if e[0] in keys]
+    view.silk = [e for e in view.silk if e[0] not in keys]
+    prim, rec = search(view)
+    rec["outline"] = True
+    if prim is not None:
+        ink = prim_ink(prim)
+        rec["yielded"] = sorted(e[0] for e in gone if dist(ink, e[3]) < clr - 1e-6)
+    return prim, rec
 
 
 def words(prim_or_shape: dict) -> str:
@@ -767,8 +958,10 @@ def words(prim_or_shape: dict) -> str:
         return f"{b[2] - b[0]:.2f} x {b[3] - b[1]:.2f} mm filled polygon"
     s = prim_or_shape
     kind = {"fp_circle": "circle", "fp_arc": "arc", "fp_poly": "polygon", "fp_rect": "rectangle", "fp_line": "line"}[s["tag"]]
-    if s["tag"] == "fp_circle":
-        return f"{'filled ' if s['fill'] else ''}{kind} {2 * ink_of(s)['disc'][2]:.2f} mm across (line {s['width']:g} mm)"
+    ink = ink_of(s)
+    if "disc" in ink:
+        kind = {"fp_arc": "closed arc", "fp_poly": "round polygon"}.get(s["tag"], kind)
+        return f"{'filled ' if s['fill'] else ''}{kind} {2 * ink['disc'][2]:.2f} mm across (line {s['width']:g} mm)"
     b = ink_box(ink_of(s))
     return f"{'filled ' if s['fill'] else ''}{kind} {b[2] - b[0]:.2f} x {b[3] - b[1]:.2f} mm (line {s['width']:g} mm)"
 
@@ -788,12 +981,13 @@ def blocked_words(rec: dict) -> str:
 def fail_line(op: dict, n: dict, rec: dict, limits: dict) -> str:
     """The fact for a required part the plan found no mark for (docs/direction.md §7b: no proposal)."""
     what = {"dot": "pin-1 dot", "bar": "cathode bar", "plus": "+ sign"}[n["shape"]]
+    yielding = f", {op['ref']}'s own outline yielding" if rec.get("outline") else ""
     turns = "; ".join(f"turned {deg} degrees " + ", ".join(f"pad {a} ({pa}) lands on pad {b} ({pb})" for a, pa, b, pb in moved[:3]) for deg, moved in n["wrong"])
     return (
         f"{op['ref']}: no orientation mark: its pads fit {turns}, so the fab needs a {what} at pad {n['pad']}"
         f"{' (' + n['pin'] + ')' if n['pin'] else ''}; no spot is outside every part body, {limits['clearance_mm']:g} mm from every pad opening"
         f" and other silk, inside the board edge, {reach_words(op, n)} and {MARGIN_MM:g} mm nearer pad {n['pad']}"
-        f" than any other pad: of {rec['tried']} spots, {blocked_words(rec)}"
+        f" than any other pad{yielding}: of {rec['tried']} spots, {blocked_words(rec)}"
     )
 
 
@@ -801,7 +995,17 @@ def fail_line(op: dict, n: dict, rec: dict, limits: dict) -> str:
 
 
 def _is_dot(s: dict) -> bool:
-    return s["tag"] == "fp_circle"
+    """A mark that says only "the pin nearest me" (`_dotlike`), by its shape whatever the library drew it with: a
+    circle, a closed arc or a round polygon (`round_of`), filled or not, or a `+`."""
+    return _dotlike(ink_of(s))
+
+
+def _among(ink, ref: str, scene: "Scene") -> set | None:
+    """The parts a mark of part `ref` is read against (§4c): every part for a dot (None), the parts that take a mark
+    and `ref` itself for a directional one."""
+    if _dotlike(ink) or scene.marked is None:
+        return None
+    return scene.marked | {ref}
 
 
 def _part_words(e) -> str:
@@ -834,13 +1038,16 @@ def no_pin_fact(ref: str, s: dict, scene: "Scene") -> str | None:
     return f"names no pin: pads {near[0][2]} and {near[1][2]} are {near[0][0]:.2f} and {near[1][0]:.2f} mm from it (G5: {MARGIN_MM:g} mm nearer one)"
 
 
-def plan(parts: list[dict], printed: list[tuple[str, str | None, dict]], pads, board, limits, *, make: bool = True) -> dict:
+def plan(parts: list[dict], printed: list[tuple[str, str | None, dict]], pads, board, limits, *, make: bool = True, recut=None) -> dict:
     """The orientation marks of `parts` (`part_of`, each with its `"layer"`).
 
     `printed`: every silk shape that will print, as (who: "<ref>'s library silk" or a `layout.core.py` line,
     the footprint it is drawn in or None for a board drawing, the world shape). `pads`: every pad opening on
     the board, `(ref, num, box)` — a fiducial's included. `board`: the box the silk stays inside. `make`:
     generate the missing marks (the place stage); False judges what is printed (the check of an emitted board).
+    `recut(ref, prim)`: part `ref`'s library outline (world shapes) as it prints cut clear of the generated mark `prim`
+    (`silk._orient_pass`: `silk._trim` with the mark among the board's drawings, the cut a `layout.core.py` line makes);
+    without it the strokes the mark comes within the clearance of are left out.
 
     Which part a mark belongs to is measured, over every pad on the board: a footprint's drawing is its
     footprint's, but a dot that sits nearer another part (or as near two) names that part's pin and is not
@@ -848,7 +1055,8 @@ def plan(parts: list[dict], printed: list[tuple[str, str | None, dict]], pads, b
     `MARGIN_MM`, each part's distance its nearest pad's opening or, for a pad under its body, the body's edge
     (`Scene.owner_of`), and no farther than `OWN_MM` so measured (farther, it is decoration).
 
-    Returns `{"marks": [{"ref", "pad", "shape", "prim"}], "drop": [(index into printed, fact)], "rows": [{"ref",
+    Returns `{"marks": [{"ref", "pad", "shape", "prim"}], "drop": [(index into printed, fact)], "yield": [(ref, prim,
+    fact)] (a part's own outline cut where its generated mark goes), "rows": [{"ref",
     "need", "pad", "verdict": "kept" | "generated" | "failed" | "none", ...}], "errors": [facts], "notes":
     [facts]}`. A library mark that names another pin, another part or (a dot) no pin is in `drop` (the caller
     leaves it out); a board drawing of a part that names another of its pins, names none (a dot), or names its
@@ -860,7 +1068,7 @@ def plan(parts: list[dict], printed: list[tuple[str, str | None, dict]], pads, b
     scene = Scene(pads, bodies, [(i, who, owner, ink_of(s)) for i, (who, owner, s) in enumerate(printed)], board, limits, pins=None, under=under)
     scene.marked = {r for r, n in needs.items() if n["need"] != "none"}
     by_ref = {p["ref"]: p for p in parts}
-    out: dict = {"marks": [], "drop": [], "rows": [], "errors": [], "notes": []}
+    out: dict = {"marks": [], "drop": [], "rows": [], "errors": [], "notes": [], "yield": []}
 
     def refuse(i: int, fact: str, line_fact: str) -> None:
         """A library mark is left out with its fact (the place stage); on an emitted board, or a board drawing, the
@@ -872,6 +1080,31 @@ def plan(parts: list[dict], printed: list[tuple[str, str | None, dict]], pads, b
         else:
             out["errors"].append(line_fact)
 
+    def own_outline(ref: str) -> tuple:
+        """The scene keys of part `ref`'s own library outline still printed: its drawings that are not marks."""
+        live = {e[0] for e in scene.silk}
+        return tuple(i for i, (_who, owner, s) in enumerate(printed) if owner == ref and i in live and not is_mark(s))
+
+    def give_way(ref: str, n: dict, op: dict, keys, prim: dict) -> int:
+        """Part `ref`'s own outline cut where its generated mark `prim` goes (the strokes `keys` cross its clearance),
+        with the note (§4c). The scene then holds the outline as it will print."""
+        fact = (
+            f"{ref}: library outline cut where its mark goes: no {role(n)} mark at pad {n['pad']} ({n['pin']}) clears it (G3) {reach_words(op, n)},"
+            f" so {len(keys)} of its outline strokes are cut {limits['clearance_mm']:g} mm clear of the generated {words(prim)} (docs/direction.md §4c)"
+        )
+        out["yield"].append((ref, prim, fact))
+        if recut is None:
+            for i in keys:
+                scene.drop_silk(i)
+        else:
+            for i in own_outline(ref):
+                scene.drop_silk(i)
+            for k, w in enumerate(recut(ref, prim)):
+                ink = ink_of(w)
+                scene.silk.append((("cut", ref, k), f"{ref}'s library silk", ref, ink, ink_box(ink)))
+        out["notes"].append(fact)
+        return len(keys)
+
     owned: dict[str, list[int]] = {}
     for i, (who, owner, s) in enumerate(printed):
         if not is_mark(s):
@@ -882,12 +1115,13 @@ def plan(parts: list[dict], printed: list[tuple[str, str | None, dict]], pads, b
             if o in by_ref and near[0][0] <= OWN_MM + 1e-9:
                 owned.setdefault(o, []).append(i)
             continue
-        if _is_dot(s):
-            _o, near = scene.owner_of(ink)
-            tail = other_part_fact(owner, near)
-            if tail is not None:
-                refuse(i, f"{owner}: silkscreen mark not printed: the library's {words(s)} mark {tail}", f"{who}: a {words(s)} mark {tail}")
-                continue
+        # Every library mark, whatever draws it, is read as a board drawing is: a dot against every pad, a directional
+        # mark against the parts that take a mark (its own part among them).
+        _o, near = scene.owner_of(ink, among=_among(ink, owner, scene))
+        tail = other_part_fact(owner, near)
+        if tail is not None:
+            refuse(i, f"{owner}: silkscreen mark not printed: the library's {words(s)} mark {tail}", f"{who}: a {words(s)} mark {tail}")
+            continue
         if owner in by_ref:
             owned.setdefault(owner, []).append(i)
     todo = []
@@ -924,6 +1158,8 @@ def plan(parts: list[dict], printed: list[tuple[str, str | None, dict]], pads, b
             out["rows"].append({"ref": ref, "need": n["need"], "pad": n["pad"], "verdict": "failed"})
             continue
         if good:
+            # A layout.core.py mark (the generated one locked) already cut the outline where it goes (`silk._trim` keeps
+            # library silk clear of every board drawing): the board it was generated on.
             who, s, j = good[0]
             out["rows"].append({"ref": ref, "need": n["need"], "pad": n["pad"], "verdict": "kept" if make else "printed", "mark": f"{who}: {words(s)}", "gap": round(j["gap"], 3), "margin": round(j["margin"], 3)})
             continue
@@ -937,7 +1173,9 @@ def plan(parts: list[dict], printed: list[tuple[str, str | None, dict]], pads, b
             else:
                 out["rows"].append({"ref": ref, "need": n["need"], "pad": n["pad"], "verdict": "none"})
             continue
-        prim, rec = generate(op, n, scene)
+        # A required mark's part's own library outline (its silk that is not a mark) yields where the mark goes when no
+        # spot clears it (§4c).
+        prim, rec = generate(op, n, scene, own_outline(ref) if n["need"] == "required" else ())
         if prim is None:
             if n["need"] == "required":
                 out["errors"].append(fail_line(op, n, rec, limits))
@@ -949,7 +1187,10 @@ def plan(parts: list[dict], printed: list[tuple[str, str | None, dict]], pads, b
         scene.add_silk(("mark", ref), f"{ref}'s orientation mark", prim_ink(prim))
         j = rec["judge"]
         out["marks"].append({"ref": ref, "pad": n["pad"], "shape": n["shape"], "prim": prim})
-        out["rows"].append({"ref": ref, "need": n["need"], "pad": n["pad"], "verdict": "generated", "mark": words(prim), "gap": round(j["gap"], 3), "margin": round(j["margin"], 3), "clearance": rec["tier"]})
+        row = {"ref": ref, "need": n["need"], "pad": n["pad"], "verdict": "generated", "mark": words(prim), "gap": round(j["gap"], 3), "margin": round(j["margin"], 3), "clearance": rec["tier"]}
+        if rec["yielded"]:
+            row["yielded"] = give_way(ref, n, op, rec["yielded"], prim)
+        out["rows"].append(row)
     return out
 
 
@@ -963,7 +1204,8 @@ def row_line(r: dict) -> str:
     if r["verdict"] == "kept":
         return f"{r['ref']}: orientation mark kept ({r['need']}): {r['mark']} at pad {r['pad']}, {r['gap']:.2f} mm from its opening, every other pad at least {r['margin']:.2f} mm further"
     if r["verdict"] == "generated":
-        return f"{r['ref']}: orientation mark generated ({r['need']}): a {r['mark']} at pad {r['pad']}, {r['gap']:.2f} mm from its opening, every other pad at least {r['margin']:.2f} mm further"
+        given = f"; {r['ref']}'s own library outline is cut where it goes ({r['yielded']} strokes)" if r.get("yielded") else ""
+        return f"{r['ref']}: orientation mark generated ({r['need']}): a {r['mark']} at pad {r['pad']}, {r['gap']:.2f} mm from its opening, every other pad at least {r['margin']:.2f} mm further{given}"
     if r["verdict"] == "failed":
         return f"{r['ref']}: no orientation mark (required) at pad {r['pad']}"
     return f"{r['ref']}: no orientation mark ({r['need']}; none is required) at pad {r['pad']}"
@@ -1010,6 +1252,14 @@ def pins_of(inst) -> dict:
     return {name: tuple(str(x) for x in pin.pads) for name, pin in inst.part.pins.items()}
 
 
+def part_kw(inst) -> dict:
+    """What `part_of` reads off an instance's part: its pins, kind, prefix and declared turns. One place, so every
+    caller judges G1 on the same facts."""
+    if inst is None:
+        return {"pins": {}, "kind": "", "prefix": "", "symmetric": None}
+    return {"pins": pins_of(inst), "kind": inst.part.kind, "prefix": inst.part.prefix, "symmetric": getattr(inst.part, "symmetric", None)}
+
+
 def board_scene(text: str, design) -> dict:
     """A board text as these rules read it: `{"parts": the design's parts (`part_of`, each with its `"layer"`),
     "printed": every F.SilkS drawing (`plan`'s form: each footprint's own, then the board's), "pads": every pad
@@ -1030,7 +1280,7 @@ def board_scene(text: str, design) -> dict:
         ats[ref] = at
         lm = re.search(r'\(layer "([^"]+)"\)', block)
         inst = insts.get(ref)
-        op = part_of(ref, at, pad_specs(block), body=body_box(block), pins=pins_of(inst) if inst else {}, kind=inst.part.kind if inst else "", prefix=inst.part.prefix if inst else "", board_angle=True)
+        op = part_of(ref, at, pad_specs(block), body=body_box(block), **part_kw(inst), board_angle=True)
         op["layer"] = lm.group(1) if lm else "F.Cu"
         pads += [(ref, p["num"], p["box"]) for p in op["pads"]]
         if inst is not None:
@@ -1105,16 +1355,26 @@ def check_text(text: str, design, limits: dict, board=None) -> dict:
     return {"fails": got["errors"], "rows": got["rows"], "lines": [row_line(r) for r in got["rows"]], "notes": got["notes"], "silk_mask": silk_mask(sc, limits, float(m.group(1)) if m else 0.0)}
 
 
-def _where_printed(s: dict, ref: str, sc: dict, limits: dict) -> dict:
+def _where_printed(s: dict, ref: str, sc: dict, limits: dict, core: frozenset[str] | None = None) -> dict:
     """A library mark (world frame) where the place stage's silk pass prints it: where the library draws it when that
     spot is legal, else moved whole as `silk._mark_move` moves it — against every pad opening, the other parts' silk
-    on the board and its edge — so a fact about what it names is measured where it was judged."""
+    on the board, the `layout.core.py` drawings and its edge — so a fact about what it names is measured where it was
+    judged. `core`: the uuids of the board's `layout.core.py` drawings; a board drawing not among them is a mark the
+    place stage generated after it judged the library's (`layout.gen.py`), so it is not in the way (r4: c3_usb's and
+    node's U1, now marked, had their generated dot in the way of where fab moved the library's 0.45 mm circle, and
+    fab's fact disagreed with the place stage's). None: every board drawing is in the way."""
     from .silk import _grow, _mark_clear, _mark_move, _seg_boxes, _shifted
 
     clr = limits["clearance_mm"]
     board = sc.get("board") or (-1e9, -1e9, 1e9, 1e9)
     keepouts = [b for _r, _n, b in sc["pads"]]
-    silk = [b for who, owner, o in sc["printed"] if owner != ref for b in _seg_boxes(o, clr)]
+
+    def in_way(who: str, owner) -> bool:
+        if owner is not None:
+            return owner != ref
+        return core is None or who.removeprefix("board drawing ") in core
+
+    silk = [b for who, owner, o in sc["printed"] if in_way(who, owner) for b in _seg_boxes(o, clr)]
     hw = s["width"] / 2
     edge = _grow(board, -(clr + hw + 0.005))
     holes = [_grow(k, clr + hw + 0.005) for k in keepouts] + [_grow(k, hw + 0.005) for k in silk]
@@ -1133,12 +1393,14 @@ def library_mark_reason(design, feet, limits: dict, text: str | None = None):
 
     insts = {i.ref: i for i in design.instances}
     by = {pf.ref: pf for pf in feet}
+    core = frozenset(str(g.f.get("uuid")) for g in getattr(design, "graphics", ()) if g.source == "core")
     sc = board_scene(text, design) if text is not None else None
     world = None
     if sc is not None:
         parts = sc["parts"]
         under = {(p["ref"], q["num"]) for p in parts for q in p["pads"] if under_body(p, q)}
         world = Scene(sc["pads"], [(p["ref"], body_poly(p)) for p in parts], [], (-1e9, -1e9, 1e9, 1e9), limits, pins=None, under=under)
+        world.marked = {p["ref"] for p in parts if need(p)["need"] != "none"}
         ops = {p["ref"]: p for p in parts}
 
     def reason(ref: str, shape: dict) -> str | None:
@@ -1150,13 +1412,12 @@ def library_mark_reason(design, feet, limits: dict, text: str | None = None):
             op = ops[ref]
             scene = world
             s = _world(s, sc["at"][ref])
-            s = _where_printed(s, ref, sc, limits)
-            if _is_dot(s):
-                tail = other_part_fact(ref, scene.owner_of(ink_of(s))[1])
-                if tail is not None:
-                    return f"{ref}: silkscreen mark not printed: the library's {words(sw)} mark {tail}"
+            s = _where_printed(s, ref, sc, limits, core)
+            tail = other_part_fact(ref, scene.owner_of(ink_of(s), among=_among(ink_of(s), ref, scene))[1])
+            if tail is not None:
+                return f"{ref}: silkscreen mark not printed: the library's {words(sw)} mark {tail}"
         else:
-            op = part_of(ref, (0.0, 0.0, 0.0), pf.lib.pads, body=pf.lib.body, pins=pins_of(inst), kind=inst.part.kind, prefix=inst.part.prefix)
+            op = part_of(ref, (0.0, 0.0, 0.0), pf.lib.pads, body=pf.lib.body, **part_kw(inst))
             scene = Scene([(ref, q["num"], q["box"]) for q in op["pads"]], [], [], (-1e9, -1e9, 1e9, 1e9), {})
         n = need(op)
         if n["need"] == "none":

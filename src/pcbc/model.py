@@ -211,6 +211,21 @@ class Graphic:
 
 
 @dataclass
+class OmitSpec:
+    """An absence lock in `layout.core.py`: the build writes no copper of the pattern `pattern` (tap, hop, stitch,
+    chain, thermal) whose role is `owner`, the `<owner>` of the `pcbc:<pattern>:<owner>` group gen writes for it (a tap's is its
+    pad, `C_IN1.2`). The pattern's other copper is laid as before; what the omitted copper joined is the router's and
+    the build's to judge like any other open link."""
+
+    pattern: str
+    owner: str
+    reason: str = ""
+    source: str = "core"
+    line: int = 0  # layout.core.py line of the Omit()
+    at: tuple | None = None  # pattern "thermal": the one via of the array at this site (None: the whole array)
+
+
+@dataclass
 class KeepoutSpec:
     name: str
     box: tuple[float, float, float, float] | None = None
@@ -555,6 +570,18 @@ class Part:
     origin: Path | None = None
     pins: dict[str, Pin] = field(default_factory=dict)
     optional_pins: tuple[str, ...] = ()
+    # Declared in part.py: the quarter turns (of 90, 180, 270) at which the physical part is its own turned self — its
+    # terminals interchangeable, its housing unkeyed (a plain unshrouded header: every turn; a two-terminal push switch
+    # with four pads: 180). `()` declares a keyed part that never is (a box header). None: G1 infers it (`orient.need`).
+    # Measured when it loads: a declared turn holds only where the body maps onto itself (`orient.need`, "declared").
+    symmetric: tuple[int, ...] | None = None
+    # A symbol of more than one unit (a dual op-amp): unit letter -> the pin names that unit draws, a shared pin (unit 0)
+    # under every unit. Read from the `.kicad_sym` when the part loads; empty for a one-unit symbol. The schematic draws
+    # each unit as its own symbol with the part's one reference (docs/schematic-layout.md §3.7).
+    units: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    # `parts.PartRecord`: the library facts decided when board.py loaded (docs/direction.md §4d) — whether its
+    # orientation matters, whether it is the LCSC/EasyEDA pair, and its registration against JLC's footprint. Fab reads it.
+    record: object | None = field(default=None, compare=False, repr=False)
 
     def __call__(self, ref: str, **pin_nets: object) -> Instance:
         from .circuit import instantiate
@@ -576,6 +603,7 @@ class Design:
     places: list[PlaceSpec] = field(default_factory=list)
     keepouts: list[KeepoutSpec] = field(default_factory=list)
     regions: list[RegionSpec] = field(default_factory=list)
+    omits: list[OmitSpec] = field(default_factory=list)  # `layout.core.py`'s absence locks (`Omit()`)
     netreqs: list[NetReqSpec] = field(default_factory=list)
     pairs: list[PairReq] = field(default_factory=list)
     buses: list[BusReq] = field(default_factory=list)

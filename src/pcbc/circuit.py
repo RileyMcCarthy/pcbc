@@ -45,8 +45,9 @@ def check_design(design: Design, pcb: bool = True, notes: list[str] | None = Non
     Place() is not needed to draw the sheet.
 
     ``notes`` is an out-parameter for findings that are **moves and not failures**: the caller passes
-    a list and gets back the sentences to print with an exit code of 0. Only one thing writes to it
-    today — two `Ground()` nets with nothing tying them (`_untied_grounds`) — and the reason it is a
+    a list and gets back the sentences to print with an exit code of 0. Two things write to it today:
+    a part that is its own turned self by its part.py declaration, measured (`parts.notes`, docs/direction.md
+    §4c G1), and two `Ground()` nets with nothing tying them (`_untied_grounds`) — and the reason the latter is a
     note rather than a `fails` entry is H.3's promotion procedure: the DS2 Addon ships with this
     defect and builds green, so failing on it would stop a board on a fault its author has not been
     told about yet, which is how an AI learns to reach for `--force`. It is promoted to a failure in
@@ -86,6 +87,16 @@ def check_design(design: Design, pcb: bool = True, notes: list[str] | None = Non
                 generic_mod(inst.part.prefix, inst.part.package)
             except FileNotFoundError as exc:
                 fails.append(f"{inst.ref}: {exc}")
+
+    if pcb:
+        # docs/direction.md §4d: a part whose orientation matters is the LCSC/EasyEDA pair, and every part with an LCSC
+        # number registers against JLC's footprint — facts stored when board.py loaded, failed here, before placement.
+        from .parts import facts, notes as part_notes, record_parts
+
+        record_parts(design, Path(design.source).parent if design.source else None)
+        fails.extend(facts(design))
+        if notes is not None:
+            notes.extend(part_notes(design))
 
     placed = {p.ref for p in design.places}
     # A part's SchPlace() is optional (docs/schematic-layout.md §2: the sheet is laid out from the netlist) and a second
@@ -318,9 +329,10 @@ def load_part(path: Path) -> Part:
         sym = pkg / part.symbol
         if not sym.exists():
             raise FileNotFoundError(f"{part.name}: symbol {sym} missing")
-        from .symbol import parse_symbol_pins
+        from .symbol import parse_symbol_pins, unit_pin_names
 
         part.pins = parse_symbol_pins(sym)
+        part.units = unit_pin_names(sym.read_text(), part.pins)
         for name in part.optional_pins:
             if name in part.pins:
                 part.pins[name].optional = True
@@ -328,7 +340,30 @@ def load_part(path: Path) -> Part:
         raise ValueError(
             f"{part.name}: package needs one .kicad_sym (that is the pin map)"
         )
+    _refuse_symmetric(part, src)
     return part
+
+
+def _refuse_symmetric(part: Part, src: Path) -> None:
+    """Owner, 2026-10-26: `symmetric=` is refused on a part whose turned pins are not interchangeable (an IC, a diode, a
+    polarised part, any pin with a function of its own moved onto another): a load error naming the pins
+    (`orient.refused_turns`, docs/direction.md §4c G1). A footprint that cannot be read moves no pin (the checks that
+    report a missing file report it); a diode or a cathode or `+` pin is refused without one."""
+    if not part.symmetric:
+        return
+    from .footprints import footprint_path
+    from .orient import body_box, part_of, refused_turns
+    from .pads import pad_specs
+
+    try:
+        text = footprint_path(part).read_text()
+    except (FileNotFoundError, OSError):
+        text = ""
+    pins = {name: tuple(str(x) for x in pin.pads) for name, pin in part.pins.items()}
+    op = part_of(part.name, (0.0, 0.0, 0.0), list(pad_specs(text)) if text else [], body=body_box(text) if text else None, pins=pins, kind=part.kind, prefix=part.prefix, symmetric=part.symmetric)
+    facts = refused_turns(op, {name: pin.etype for name, pin in part.pins.items()})
+    if facts:
+        raise ValueError(f"part.py {part.name} ({src}): " + "; ".join(facts))
 
 
 def _library_component(**kwargs) -> Part:
@@ -345,4 +380,19 @@ def _library_component(**kwargs) -> Part:
         value=str(kwargs.get("value") or ""),
         kind=str(kwargs.get("kind") or "ic"),
         optional_pins=tuple(str(n) for n in (kwargs.get("optional_pins") or ())),
+        symmetric=_symmetric(kwargs.get("symmetric"), str(kwargs.get("name") or "part")),
     )
+
+
+def _symmetric(v, name: str) -> tuple[int, ...] | None:
+    """part.py's `symmetric=`: True (every quarter turn), False (none: a keyed part), or the turns (of 90, 180, 270) at
+    which the physical part is its own turned self; None when it does not say (docs/direction.md §4c G1)."""
+    if v is None:
+        return None
+    if v is True:
+        return (90, 180, 270)
+    if v is False:
+        return ()
+    if isinstance(v, (tuple, list)) and all(type(d) is int and d in (90, 180, 270) for d in v):
+        return tuple(sorted(set(v)))
+    raise ValueError(f"part.py {name}: symmetric={v!r} is not True, False or turns of 90, 180, 270 degrees")

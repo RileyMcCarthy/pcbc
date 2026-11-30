@@ -385,9 +385,10 @@ file order, then fiducials, then relations, against the content box.
      depends on the group alone.
    - **Docked.** The whole group then moves as one rigid body, perpendicular to its edge. It starts where
      its line (the edge part's outer face plus its own `_edge_css` inset) is at the farther of two
-     places: I's side, or every placed pad plus `edge_clearance`. From there it steps outward by
-     0.01 mm until every courtyard in the group clears every placed courtyard, fanout lane (`Foot.keep`)
-     and keepout by `GAP` (`pcb_place._clashes`).
+     places: I's side, or every placed pad plus `edge_clearance`, rounded outward to a whole number of
+     0.05 mm placement-grid steps (the group's parts are on that grid and stay on it, direction.md §5d).
+     From there it steps outward one grid step at a time until every courtyard in the group clears every
+     placed courtyard, fanout lane (`Foot.keep`) and keepout by `GAP` (`pcb_place._clashes`).
    - The pad floor keeps every non-group pad at least `edge_clearance` inside the line. The first
      revision's `R_SCL.1` sat 0.150 mm from node's right line. Under this rule, no pad on any of the
      four boards is within `edge_clearance` of a fixed line (command 7, the `pad … inside` check).
@@ -395,8 +396,8 @@ file order, then fiducials, then relations, against the content box.
    - Each side that has edge groups is fixed at the outermost of their lines, rounded outward to the
      0.01 mm grid (2026-10-07: the report prints two decimals and B.6 freezes from them; node's right line
      at U4's pad floor, 56.6935, froze 0.0035 mm inside it and failed KiCad's edge clearance). Every group
-     on that side is moved outward to it, keeping each part's own inset, so an `overhang=` part keeps its
-     overhang. When the pad floor set the line, the report says which pad (`standing at U4.1 pad ...`).
+     on that side is moved outward to it by whole grid steps, never past it (a group may stand inside it by
+     under 0.05 mm), keeping each part's own inset, so an `overhang=` part keeps its overhang. When the pad floor set the line, the report says which pad (`standing at U4.1 pad ...`).
    - Then each side with no edge part, where the keepouts reach at least as far out as every courtyard
      and every Region, is fixed at the keepout's face, rounded outward to the grid. A keep-out that reaches the placement's boundary stands at the
      board edge, which is what the antenna keep-out on node and c3_usb is for. It also stops routing

@@ -1,0 +1,22 @@
+[
+ {
+  "netclass": "Power",
+  "pattern": "VIN"
+ },
+ {
+  "netclass": "Power",
+  "pattern": "GND"
+ },
+ {
+  "netclass": "Power",
+  "pattern": "5V"
+ },
+ {
+  "netclass": "Switch",
+  "pattern": "SW"
+ },
+ {
+  "netclass": "Analog",
+  "pattern": "FB"
+ }
+]

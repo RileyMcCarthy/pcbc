@@ -1,0 +1,305 @@
+{
+  "buck.gate-h2h.physics.star": {
+    "facts": {
+      "arbiter.rules_differ": 1,
+      "arbiter.setting_differs": 18,
+      "hygiene.fiducial": 3,
+      "net.unstated": 4,
+      "net.volts_not_derived": 1,
+      "parity.board_only": 3,
+      "parity.board_only_attr": 3,
+      "parity.footprint_field": 12,
+      "parity.footprint_path": 12,
+      "parity.pad_net": 10,
+      "parity.pad_override": 3,
+      "part.no_3d": 10,
+      "part.pin_roles": 3,
+      "part.registration": 13,
+      "part.unbound": 12,
+      "rail.partial": 2,
+      "spec.net_renamed": 4,
+      "spec.netlist_changed": 12,
+      "spec.unknown_net": 6
+    },
+    "verdicts": [
+      [
+        "Rail(VIN)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Rail(VIN)",
+        "tolerance",
+        "not_checked"
+      ],
+      [
+        "Rail(5V)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Rail(5V)",
+        "tolerance",
+        "not_checked"
+      ],
+      [
+        "Net(SW)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Net(SW)",
+        "span",
+        "not_checked"
+      ],
+      [
+        "Net(BOOT)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Path(SW:U1.SW>L1.1)",
+        "topology",
+        "not_checked"
+      ],
+      [
+        "Path(SW:U1.SW>L1.1)",
+        "current",
+        "not_checked"
+      ],
+      [
+        "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+        "topology",
+        "not_checked"
+      ],
+      [
+        "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+        "current",
+        "not_checked"
+      ],
+      [
+        "Path(5V:C_OUT1.1>R_FB_TOP.1)",
+        "topology",
+        "not_checked"
+      ],
+      [
+        "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+        "topology",
+        "not_checked"
+      ],
+      [
+        "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+        "current",
+        "not_checked"
+      ],
+      [
+        "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
+        "inductance",
+        "not_checked"
+      ],
+      [
+        "Under(U1)",
+        "under",
+        "not_checked"
+      ]
+    ]
+  },
+  "buck.gate.physics.star": {
+    "facts": {
+      "arbiter.rules_differ": 1,
+      "arbiter.setting_differs": 18,
+      "hygiene.fiducial": 3,
+      "net.unstated": 4,
+      "net.volts_not_derived": 1,
+      "parity.board_only": 3,
+      "parity.board_only_attr": 3,
+      "parity.footprint_field": 12,
+      "parity.footprint_path": 12,
+      "parity.pad_net": 10,
+      "parity.pad_override": 3,
+      "part.no_3d": 10,
+      "part.pin_roles": 3,
+      "part.registration": 13,
+      "part.unbound": 12,
+      "rail.partial": 2,
+      "spec.net_renamed": 3,
+      "spec.netlist_changed": 16,
+      "spec.unknown_net": 6
+    },
+    "verdicts": [
+      [
+        "Rail(VIN)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Rail(VIN)",
+        "tolerance",
+        "not_checked"
+      ],
+      [
+        "Rail(5V)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Rail(5V)",
+        "tolerance",
+        "not_checked"
+      ],
+      [
+        "Net(SW)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Net(SW)",
+        "span",
+        "not_checked"
+      ],
+      [
+        "Net(BOOT)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Path(SW:U1.SW>L1.1)",
+        "topology",
+        "not_checked"
+      ],
+      [
+        "Path(SW:U1.SW>L1.1)",
+        "current",
+        "not_checked"
+      ],
+      [
+        "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+        "topology",
+        "not_checked"
+      ],
+      [
+        "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+        "current",
+        "not_checked"
+      ],
+      [
+        "Path(5V:C_OUT1.1>R_FB_TOP.1)",
+        "topology",
+        "not_checked"
+      ],
+      [
+        "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+        "topology",
+        "not_checked"
+      ],
+      [
+        "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+        "current",
+        "not_checked"
+      ],
+      [
+        "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
+        "inductance",
+        "not_checked"
+      ],
+      [
+        "Under(U1)",
+        "under",
+        "not_checked"
+      ]
+    ]
+  },
+  "buck.physics.star": {
+    "facts": {
+      "arbiter.rules_differ": 1,
+      "arbiter.setting_differs": 18,
+      "hygiene.fiducial": 3,
+      "loop.no_budget": 1,
+      "net.unstated": 4,
+      "net.volts_not_derived": 1,
+      "parity.board_only": 3,
+      "parity.board_only_attr": 3,
+      "parity.footprint_field": 12,
+      "parity.footprint_path": 12,
+      "parity.pad_net": 10,
+      "parity.pad_override": 3,
+      "part.no_3d": 10,
+      "part.pin_roles": 3,
+      "part.registration": 13,
+      "part.unbound": 12,
+      "path.no_temp_rise": 3,
+      "rail.partial": 2,
+      "spec.gap": 4,
+      "spec.net_renamed": 4,
+      "spec.netlist_changed": 12,
+      "spec.unknown_net": 5
+    },
+    "verdicts": [
+      [
+        "Rail(VIN)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Rail(VIN)",
+        "tolerance",
+        "not_checked"
+      ],
+      [
+        "Rail(5V)",
+        "clearance",
+        "not_checked"
+      ],
+      [
+        "Rail(5V)",
+        "tolerance",
+        "not_checked"
+      ],
+      [
+        "Net(SW)",
+        "span",
+        "not_checked"
+      ],
+      [
+        "Path(SW:U1.SW>L1.1)",
+        "topology",
+        "not_checked"
+      ],
+      [
+        "Path(SW:U1.SW>L1.1)",
+        "current",
+        "not_checked"
+      ],
+      [
+        "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+        "topology",
+        "not_checked"
+      ],
+      [
+        "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
+        "current",
+        "not_checked"
+      ],
+      [
+        "Path(5V:C_OUT1.1>R_FB_TOP.1)",
+        "topology",
+        "not_checked"
+      ],
+      [
+        "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+        "topology",
+        "not_checked"
+      ],
+      [
+        "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
+        "current",
+        "not_checked"
+      ],
+      [
+        "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
+        "inductance",
+        "not_checked"
+      ]
+    ]
+  }
+}

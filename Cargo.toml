@@ -1,0 +1,50 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.85"
+
+[workspace.dependencies]
+pcbc-model = { path = "crates/pcbc-model" }
+pcbc-geom = { path = "crates/pcbc-geom" }
+pcbc-judge = { path = "crates/pcbc-judge" }
+pcbc-kicad = { path = "crates/pcbc-kicad" }
+pcbc-lang = { path = "crates/pcbc-lang" }
+pcbc-check = { path = "crates/pcbc-check" }
+pcbc-compile = { path = "crates/pcbc-compile" }
+pcbc-ext = { path = "crates/pcbc-ext" }
+pcbc-sch = { path = "crates/pcbc-sch" }
+pcbc-stage = { path = "crates/pcbc-stage" }
+pcbc-physics = { path = "crates/pcbc-physics" }
+pcbc-place = { path = "crates/pcbc-place" }
+pcbc-verify = { path = "crates/pcbc-verify" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.10"
+starlark = "0.14.2"
+starlark_derive = "0.14.2"
+anyhow = "1"
+allocative = "0.3"
+clap = { version = "4", features = ["derive"] }
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.dev.package."*"]
+opt-level = 1
+
+# The physics objective and the placement search run in every test of a board; unoptimised they take ten times as
+# long (node's place stage: 7.4 s against 0.9 s, measured 2026-11-01), so the default `cargo test` tier builds them
+# optimised.
+[profile.dev.package.pcbc-physics]
+opt-level = 2
+
+[profile.dev.package.pcbc-place]
+opt-level = 2
+
+[profile.dev.package.pcbc-model]
+opt-level = 2

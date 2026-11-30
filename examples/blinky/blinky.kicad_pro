@@ -1,0 +1,34 @@
+{
+  "board": {
+    "design_settings": {
+      "rules": {
+        "min_clearance": 0.1,
+        "min_copper_edge_clearance": 0.2,
+        "min_hole_clearance": 0.28,
+        "min_hole_to_hole": 0.45,
+        "min_silk_clearance": 0.15,
+        "min_text_height": 1.0,
+        "min_text_thickness": 0.15,
+        "min_through_hole_diameter": 0.15,
+        "min_track_width": 0.1,
+        "min_via_annular_width": 0.05,
+        "min_via_diameter": 0.25
+      }
+    }
+  },
+  "meta": {
+    "filename": "blinky.kicad_pro",
+    "version": 3
+  },
+  "net_settings": {
+    "classes": [
+      {
+        "clearance": 0.1,
+        "name": "Default",
+        "track_width": 0.1,
+        "via_diameter": 0.45,
+        "via_drill": 0.3
+      }
+    ]
+  }
+}

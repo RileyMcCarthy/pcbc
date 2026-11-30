@@ -1,0 +1,6 @@
+(version 1)
+
+(rule "sk"
+	(constraint skew (max 2mm))
+	(condition "A.NetName == 'B0' || A.NetName == 'B1' || A.NetName == 'B2'")
+)

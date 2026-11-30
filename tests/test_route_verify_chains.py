@@ -163,7 +163,9 @@ def test_the_junction_that_makes_ds2_pass_is_inside_the_caps_copper_and_not_a_ju
     pads = {p.id: p for p in board_pad_geoms(text) if p.net == "VDDA"}
     c4 = pads["C4.1"].copper[0]
     junction = (20.35, 6.45)
-    assert round(math.dist(junction, pads["C4.1"].at), 6) == 0.021891, "the stub is 21.9 um, not 12.6"
+    # The fixture is the old router's copper and stays where it was drawn; C4 stands on the 0.05 mm grid since r3-grid,
+    # (20.325, 6.4) where it was (20.33, 6.4411), so the stub is 55.9 um and the depth and the centre line inside move.
+    assert round(math.dist(junction, pads["C4.1"].at), 6) == 0.055902, "the stub is 55.9 um (21.9 before r3-grid), not 12.6"
     # Inside the roundrect outline by (r - distance to the nearest hull edge), which is the number
     # the tolerance has to be smaller than for this board to pass.
     pts = c4.pts
@@ -172,7 +174,7 @@ def test_the_junction_that_makes_ds2_pass_is_inside_the_caps_copper_and_not_a_ju
         for a, b in zip(pts, pts[1:] + pts[:1])
     )
     assert hull_dist2((junction,), pts) == 0.0, "inside the hull, so inside the copper"
-    assert round(edge + c4.r, 4) == 0.4300, (edge + c4.r, "the junction is 0.43 mm inside C4.1's copper")
+    assert round(edge + c4.r, 4) == 0.4250, (edge + c4.r, "the junction is 0.425 mm inside C4.1's copper (0.43 before r3-grid)")
     trunk = [((19.45, 7.35), (20.35, 6.45)), ((20.35, 6.45), (20.85, 6.45))]
     for a, b in trunk:
         assert re.search(rf"\(start {a[0]} {a[1]}\)\s*\(end {b[0]} {b[1]}\)", text), (a, b, "the trunk moved")
@@ -181,7 +183,7 @@ def test_the_junction_that_makes_ds2_pass_is_inside_the_caps_copper_and_not_a_ju
         n = 200000
         hit = sum(1 for k in range(n) if hull_dist2(((a[0] + (b[0] - a[0]) * (k + 0.5) / n, a[1] + (b[1] - a[1]) * (k + 0.5) / n),), pts) <= c4.r**2)
         inside += math.dist(a, b) * hit / n
-    assert round(inside, 3) == 0.999, (inside, "0.9987 mm of trunk centre line inside the pad")
+    assert round(inside, 3) == 0.965, (inside, "0.9654 mm of trunk centre line inside the pad (0.9987 before r3-grid)")
 
 
 # --- the gate can fail -----------------------------------------------------------------------------
@@ -259,8 +261,12 @@ def test_the_pair_chains_are_the_routers_now_and_a_violated_one_is_fatal():
     # VBUS are unfinished (`open`: the build stops on `unrouted:` first), c3_usb's 3V3 and node's LOAD hold, and node's
     # 3V3 Path is on its pour (`poured`, a note and no verdict).
     for name, want in (
-        ("c3_usb", {"VBUS": "open", "3V3": "held", "USB_DP": "spur", "USB_DN": "held"}),
-        ("node", {"VBUS": "open", "LOAD": "held", "USB_DP": "held", "USB_DN": "held", "3V3": "poured"}),
+        # Re-measured 2026-10-16 (integrate): c3_usb's USB_DP holds since 106876f, which anchors U3 on J1.DP1's own pad A6
+        # (it was a spur, the J1 -> U3 link reaching U3.1 off the feed); the gate fails on VBUS alone.
+        # Round 4 (2026-10-19, verify/r4-router/boards-m7 decl-*): VBUS routes as a tee on both and holds; c3_usb's CC2 is
+        # its one open link, on no Path.
+        ("c3_usb", {"VBUS": "held", "3V3": "held", "USB_DP": "held", "USB_DN": "held"}),
+        ("node", {"VBUS": "held", "LOAD": "held", "USB_DP": "held", "USB_DN": "held", "3V3": "poured"}),
     ):
         got = {r.net: r for r in _ask(name)}
         assert {n: r.verdict for n, r in got.items()} == want, (name, got)
@@ -300,18 +306,29 @@ def test_the_tolerance_decides_nothing_on_any_board_in_this_repo():
     Re-measured 2026-09-25 on natively routed boards (bisected): the one spur left, c3_usb's `USB_DP`,
     flips at **0.4775 mm**, where the dilated pad swallows the spur: 3.76x that board's own 0.127 mm
     process floor. node's two chains and ds2's `VDDA` hold at any tolerance (swept to 6 mm).
+
+    Round 4 (2026-10-19): one verdict moves below the floor, node's `USB_DP` at 0.0488 mm, because the router's through
+    rule now counts contact inside a station pad by the same floor (the end of this test).
     """
     names = ["c3_usb", "node"] + (["ds2"] if HAS_DS2 else [])
     for name in names:
         base = {r.net: r.verdict for r in _ask(name)}
         for tol in SWEEP:
+            if name == "node" and tol < 0.0488:
+                continue  # node's USB_DP, below (round 4)
             assert {r.net: r.verdict for r in _ask(name, floor=tol)} == base, (name, tol, base)
     if HAS_DS2:
         assert base == {"VDDA": "held"}, base
-    for name, net, below, above in (("c3_usb", "USB_DP", 0.4774, 0.4776),):
-        assert {r.net: r.verdict for r in _ask(name, floor=below)}[net] == "spur", (name, net, below, "still a spur a tenth of a micron below")
-        assert {r.net: r.verdict for r in _ask(name, floor=above)}[net] == "held", (name, net, above, "the dilated pad has swallowed the spur")
-    assert {r.net: r.verdict for r in _ask("node", floor=6.0)} == {"VBUS": "open", "LOAD": "held", "USB_DP": "held", "USB_DN": "held", "3V3": "poured"}, "node's held chains have no flip to find"
+    # Re-measured 2026-10-16 (integrate): c3_usb's USB_DP, the one spur and the one flip (0.4775 mm), holds since 106876f
+    # anchors U3 on J1.DP1's own pad A6, so no board here has a spur left to flip, and every verdict holds at every tolerance.
+    assert {r.net: r.verdict for r in _ask("c3_usb", floor=0.0)} == {"VBUS": "held", "3V3": "held", "USB_DP": "held", "USB_DN": "held"}, "no spur left on c3_usb"
+    assert {r.net: r.verdict for r in _ask("node", floor=6.0)} == {"VBUS": "held", "LOAD": "held", "USB_DP": "held", "USB_DN": "held", "3V3": "poured"}, "node's held chains"
+    # Round 4 (2026-10-19, verify/r4-router/flip-m7-declared.txt): node's USB_DP flips at 0.0488 mm, 0.38x the 0.127 mm
+    # floor. The router's through rule counts contact inside a station pad by that floor (`JunctionRule.region`), and
+    # `J1.B6 -> U3.6` meets the pair's `U3.6 -> U1.27` half 0.049 mm off U3.6's pad: a spur at the pad's exact copper,
+    # held at every tolerance from 0.0488 mm up. With the region at the pad itself the declared node left VBUS open.
+    assert _ask("node", floor=0.0) and {r.net: r.verdict for r in _ask("node", floor=0.0)}["USB_DP"] == "spur"
+    assert {r.net: r.verdict for r in _ask("node", floor=0.049)}["USB_DP"] == "held" and {r.net: r.verdict for r in _ask("node", floor=0.048)}["USB_DP"] == "spur"
 
 
 # --- the two things the copper cannot answer -------------------------------------------------------

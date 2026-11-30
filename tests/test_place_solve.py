@@ -67,7 +67,9 @@ def test_blinky_warns_that_the_led_pad_faces_away_and_does_not_move_it():
     from pcbc.build import pcb_job
 
     result = pcb_job(BLINKY)
-    notes = [n for n in result["layout_notes"] if n.startswith("D1:")]
+    # The placement's notes about D1; its silkscreen's (KT-0603R's anode dot left out, its outline yielding to the
+    # cathode bar: docs/direction.md §4c) are the silk pass's, not a placement warning.
+    notes = [n for n in result["layout_notes"] if n.startswith("D1:") and not n.startswith(("D1: silkscreen mark not printed", "D1: library outline not printed"))]
     assert len(notes) == 1, result["layout_notes"]
     assert "LED" in notes[0] and "far side" in notes[0]
     assert "Place(" not in notes[0]

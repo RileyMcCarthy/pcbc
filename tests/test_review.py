@@ -26,6 +26,41 @@ def test_review_html_has_schematic_layout_3d_tabs():
     assert "Board(width=40, height=25)" in page
     assert "default.net" not in page
     assert "pcb apply schematic" not in page
+    assert 'data-tab="schcore"' in page and 'data-tab="schgen"' in page
+    assert 'data-tab="placecore"' in page and 'data-tab="placegen"' in page
+    assert "No schematic.core.py beside the board." in page
+    assert "No layout.gen.py: pcbc pcb writes placed/layout.gen.py, pcbc build writes routed/layout.gen.py." in page
+
+
+def test_the_review_page_shows_schematic_and_placement_core_and_gen():
+    """The source tabs carry the four files, and a missing one says so and names the path it looked for."""
+    page = render_html(
+        title="blinky",
+        board_mm=(40.0, 25.0),
+        layers=2,
+        stackup="jlcpcb_2l_1oz",
+        pcb_name="layout.kicad_pcb",
+        source_text="Board(layers=2)\n",
+        sch_svg=None,
+        front_svg=None,
+        back_svg=None,
+        copper_svg=None,
+        silk_svg=None,
+        glb_b64=None,
+        bom_rows=[],
+        notes=[],
+        sources={
+            "schcore": ("/boards/blinky/schematic.core.py", 'SchPlace("R1", to="U1.1")\n'),
+            "schgen": ("/boards/blinky/layout/blinky/schematic.gen.py", None),
+            "placecore": ("/boards/blinky/layout.core.py", 'Place("R1", to="D1.2")\n'),
+            "placegen": ("/boards/blinky/layout/blinky/placed/layout.gen.py", 'Place("R1", at=(8.93, 12.5), rot=0.0)\n'),
+        },
+    )
+    assert '<section id="schcore"><p class="hint">/boards/blinky/schematic.core.py</p><pre class="src">SchPlace(&quot;R1&quot;, to=&quot;U1.1&quot;)\n</pre></section>' in page
+    assert '<section id="schgen"><p class="hint">/boards/blinky/layout/blinky/schematic.gen.py</p><p class="empty">No schematic.gen.py. The sch stage writes it under layout/&lt;board&gt;/.</p></section>' in page
+    assert 'Place(&quot;R1&quot;, to=&quot;D1.2&quot;)' in page
+    assert "at=(8.93, 12.5)" in page
+    assert "No layout.core.py beside the board." not in page
 
 
 def test_the_review_page_inlines_a_pinned_three_js_and_its_3d_tab_has_no_request_in_it():
@@ -563,10 +598,12 @@ def test_every_tab_opens_with_a_tap_on_a_phone_with_and_without_javascript(tmp_p
     long board path wraps), the pictures fit the screen, ArrowRight on the focused tab moves on with a visible outline.
     Without JS: the schematic leaves pinch/scroll to the phone and the 3D tab shows its note, not an empty box. With
     JS: the zoom script runs and the interactive 3D view replaces the note and reaches "ready"."""
+    from pcbc.review import TABS
+
     r = _tabs(_full_page(tmp_path), *(["--nojs"] if js == "nojs" else []))
     assert r["ok"], r
     assert r["scriptsRan"] is (js == "js"), r
-    assert [t["tab"] for t in r["tabs"]] == ["sch", "front", "silk", "back", "both", "three", "bom", "src", "sch"], r
+    assert [t["tab"] for t in r["tabs"]] == [k for k, _ in TABS] + ["sch"], r
     three = next(t for t in r["tabs"] if t["tab"] == "three")["three"]
     if js == "nojs":
         assert three["note"] and not three["box"], r
@@ -674,7 +711,11 @@ def test_the_static_page_has_no_script_and_every_picture_decodes():
     assert "<script" not in page.lower() and f'content="{STATIC_CSP}"' in page
     assert not _re.search(r"""(?:src|href)=["'](?!data:|#)""", page), "nothing but data: pictures and in-page anchors"
     imgs = _re.findall(r'<img src="data:(image/[\w+.-]+);base64,([A-Za-z0-9+/=]+)"', page)
-    assert [m for m, _ in imgs] == ["image/svg+xml"] * 5 + ["image/jpeg"] * 4
+    from pcbc.sch_tiles import cut
+
+    crops = len(cut(_SCH_SVG).tiles)  # the 200 mm sheet in crops a phone can read, after the whole sheet
+    assert crops > 1
+    assert [m for m, _ in imgs] == ["image/svg+xml"] * (5 + crops) + ["image/jpeg"] * 4
     for mime, b64 in imgs:
         data = base64.b64decode(b64)
         if mime == "image/svg+xml":
@@ -736,7 +777,10 @@ def test_the_static_page_shows_every_section_decoded_on_a_phone_and_a_desktop_wi
     assert r["ok"], r
     for name, vw in (("phone", 375), ("desktop", 1280)):
         v = r["views"][name]
-        assert v["scripts"] == 0 and v["images"] == v["decoded"] == 9 and v["scrollWidth"] == v["vw"] == vw, v
+        from pcbc.sch_tiles import cut
+
+        want = 9 + len(cut(_SCH_SVG).tiles)
+        assert v["scripts"] == 0 and v["images"] == v["decoded"] == want and v["scrollWidth"] == v["vw"] == vw, v
     assert (tmp_path / "shots" / "static-phone.png").stat().st_size > 1000
 
 
@@ -777,6 +821,23 @@ def test_the_review_command_names_both_pages(tmp_path, monkeypatch, capsys):
     assert out["html"].endswith("review/index.html") and out["static_html"].endswith("review/static.html"), out
 
 
+@_pytest.mark.parametrize("written, rc", [(False, 1), (True, 0)])
+def test_the_review_command_fails_unless_this_review_wrote_its_pages(tmp_path, monkeypatch, capsys, written, rc):
+    """An error with pages on disk from an earlier review is a refusal (rc 1, the fact on stderr), not a review (refute
+    r3b tools-infra: it exited 0 because index.html existed). An error this review wrote its pages through (kicad-cli
+    missing: the pages say so) is still a review."""
+    import pcbc.cli as cli
+
+    board = tmp_path / "b.py"
+    board.write_text("")
+    (tmp_path / "review").mkdir()
+    (tmp_path / "review" / "index.html").write_text("the last review's page")
+    res = {"html": str(tmp_path / "review" / "index.html"), "static_html": None, "pcb": None, "error": "the fact", "steps": [], "written": written}
+    monkeypatch.setattr(cli, "review_job", lambda path, open_html=True: dict(res))
+    assert cli.main(["review", str(board), "--no-open"]) == rc
+    assert ("the fact" in capsys.readouterr().err) == (rc == 1)
+
+
 @_pytest.mark.kicad
 def test_review_renders_four_still_pictures_of_the_board(tmp_path):
     """The static page's 3D pictures come from kicad-cli pcb render: top, bottom and two angled views, JPEG at about
@@ -791,7 +852,11 @@ def test_review_renders_four_still_pictures_of_the_board(tmp_path):
     from pcbc.review import STILL_SIZE, _render_stills
 
     blinky = _Path(__file__).resolve().parents[1] / "examples" / "blinky" / "blinky.py"
-    steps, stills = _render_stills(kicad_cli(), placed_board("blinky", blinky), tmp_path)
+    from pcbc.review import _plot_copy
+
+    (tmp_path / "board").mkdir()
+    # A copy: kicad-cli writes a .kicad_prl beside the board it renders, and the cached placed board is every test's.
+    steps, stills = _render_stills(kicad_cli(), _plot_copy(placed_board("blinky", blinky), tmp_path / "board"), tmp_path)
     assert [s["returncode"] for s in steps] == [0, 0, 0, 0], steps
     assert tuple(c for c, _, _ in stills) == _STILL_CAPTIONS
     seen = set()
@@ -803,3 +868,544 @@ def test_review_renders_four_still_pictures_of_the_board(tmp_path):
         assert len(set(small)) > 10, "a picture, not a blank"
         seen.add(small)
     assert len(seen) == 4, "four different views"
+
+
+# ------------------------------------------------------------------------------------------------ 3D bodies
+# A fresh checkout has no STEP for the example parts (.gitignore: examples/**/*.step), kicad-cli's GLB export prints
+# "File not found" and exits 0, and the review used to say nothing (the marks refuter, 2026-10-16: buck J_IN, J_OUT, U1
+# and node J_LOAD, U4 had no body). The review measures the GLB and states every part without a body, with why.
+
+
+def _fp(ref: str, model: str | None = None, *, hide: bool = False, attr: str = "smd") -> str:
+    m = (f'\n\t\t(model "{model}"\n\t\t\t(offset (xyz 0 0 0))' + ("\n\t\t\t(hide yes)" if hide else "") + "\n\t\t)") if model else ""
+    return (f'\n\t(footprint "x:{ref}"\n\t\t(layer "F.Cu")\n\t\t(at 0 0 0)\n\t\t(property "Reference" "{ref}" (at 0 0 0) (layer "F.SilkS"))'
+            f"\n\t\t(attr {attr}){m}\n\t)")
+
+
+def test_every_part_without_a_3d_body_is_named_with_why(tmp_path):
+    from pcbc.model3d import missing_bodies
+
+    board_dir = tmp_path / "box"
+    pcb = board_dir / "layout" / "box" / "routed" / "layout.kicad_pcb"
+    pcb.parent.mkdir(parents=True)
+    (board_dir / "components").mkdir()
+    (board_dir / "components" / "a.step").write_text("ISO-10303-21;")
+    lib = tmp_path / "kicadlib"
+    (lib / "R.3dshapes").mkdir(parents=True)
+    (lib / "R.3dshapes" / "R.step").write_text("ISO-10303-21;")
+    pcb.write_text("(kicad_pcb (version 20260206)" + "".join([
+        _fp("A", "../../../components/a.step"),          # on disk, KiCad drew nothing from it
+        _fp("B", "../../../components/b.step"),          # not on disk (a gitignored STEP)
+        _fp("C"),                                        # no model at all (the ESP32-C6)
+        _fp("D", "${PCBC_TEST_UNSET_3D}/d.step"),        # a library variable that is not set
+        _fp("E", "../../../components/b.step", attr="smd dnp"),  # do not populate: the export leaves it out
+        _fp("F", "${KICAD10_3DMODEL_DIR}/R.3dshapes/R.step"),    # drawn
+        _fp("G", "../../../components/a.step", hide=True),        # hidden
+        _fp("FID1"),                                     # on the board, not a part of board.py
+    ]) + "\n)\n")
+    glb = tmp_path / "board.glb"
+    glb.write_bytes(_boxes_glb([("F", (0, 0, 0), (1, 1, 1), _KICAD_PAD)]))
+    env = {"KICAD10_3DMODEL_DIR": str(lib)}
+    got = missing_bodies(pcb, glb, ["A", "B", "C", "D", "E", "F", "G", "H"], env, shown_from=board_dir)
+    assert got == {
+        "A": "KiCad loaded no geometry from components/a.step",
+        "B": "components/b.step is not on disk",
+        "C": "its footprint names no 3D model",
+        "D": "${PCBC_TEST_UNSET_3D}/d.step: PCBC_TEST_UNSET_3D is not set",
+        "G": "its footprint's 3D model is hidden",
+    }, got
+
+
+def test_both_pages_state_the_parts_without_a_3d_body():
+    from pcbc.review import bodies_fact
+
+    bodies = bodies_fact({"J_IN": "components/JST/B2B-XH-A/X.step is not on disk", "U1": "its footprint names no 3D model"}, 13)
+    assert bodies == ("11 of 13 parts; no 3D body: J_IN (components/JST/B2B-XH-A/X.step is not on disk); "
+                      "U1 (its footprint names no 3D model)", True)
+    assert bodies_fact({}, 13) == ("every part has one (13 of 13)", False)
+    assert bodies_fact(None, 13)[1] is True
+    static = _static_text(bodies=bodies)
+    assert '<p class="bad" id="bodies">3D bodies: 11 of 13 parts; no 3D body: J_IN (components/JST/B2B-XH-A/X.step is not on disk)' in static
+    full = render_html(title="b", board_mm=(1.0, 1.0), layers=2, stackup="s", pcb_name="p", source_text=None, sch_svg=None,
+                       front_svg=None, back_svg=None, copper_svg=None, silk_svg=None, glb_b64="AAAA", bom_rows=[], notes=[],
+                       bodies=bodies)
+    assert '<p class="viewer-error" id="board-3d-bodies">3D bodies: 11 of 13 parts; no 3D body: J_IN' in full
+    assert "Chip footprints here have no STEP" not in full  # the old blanket claim, true of no board in particular
+
+
+@_pytest.mark.kicad
+def test_the_glb_kicad_writes_is_the_measure_of_which_parts_have_a_body(tmp_path):
+    """buck placed, its footprints' STEPs copied beside a copy of the board: KiCad draws every part whose model is on
+    disk, and the one whose STEP is taken away is named, with the path, and nothing else is."""
+    from conftest import placed_board
+    from pcbc.fab import kicad_cli
+    from pcbc.model3d import missing_bodies
+    from pcbc.review import _export_glb, _kicad_env
+
+    buck = _Path(__file__).resolve().parents[1] / "examples" / "buck" / "buck.py"
+    placed = placed_board("buck", buck)
+    work = tmp_path / "buck"
+    pcb = work / "layout" / "buck" / "placed" / "layout.kicad_pcb"
+    pcb.parent.mkdir(parents=True)
+    _shutil.copy(placed, pcb)
+    _shutil.copytree(buck.parent / "components", work / "components")
+    steps = sorted((work / "components").rglob("*.step"))
+    refs = _re.findall(r'\(property "Reference" "([^"]+)"', pcb.read_text())
+    parts = [r for r in refs if not r.startswith("FID")]
+
+    def measure() -> dict[str, str]:
+        glb = tmp_path / "board.glb"
+        step = _export_glb(kicad_cli(), pcb, glb)
+        assert step["returncode"] == 0, step
+        return missing_bodies(pcb, glb, parts, _kicad_env(), shown_from=work)
+
+    before = measure()
+    assert all(why.endswith("is not on disk") for why in before.values()), before  # a fresh checkout has no STEP
+    if not steps:
+        _pytest.skip("no example STEP on disk (a fresh checkout); `pcbc fetch` restores them")
+    gone = next(s for s in steps if "TPS54202" in str(s))
+    gone.unlink()
+    after = measure()
+    rel = gone.relative_to(work).as_posix()
+    assert after == {**before, "U1": f"{rel} is not on disk"}, after
+
+
+@_pytest.mark.kicad
+def test_the_review_of_a_board_whose_step_is_gone_says_so_on_both_pages_and_in_its_report(tmp_path, monkeypatch):
+    """review_job end to end on a copy of placed buck with the TPS54202's STEP taken away (still renders stubbed: they
+    are the slow part and say nothing about which bodies exist)."""
+    import pcbc.review as review
+    from conftest import placed_board
+
+    buck = _Path(__file__).resolve().parents[1] / "examples" / "buck" / "buck.py"
+    placed = placed_board("buck", buck)
+    work = tmp_path / "buck"
+    _shutil.copytree(placed.parents[3], work)
+    steps = sorted((work / "components").rglob("*.step"))
+    if not steps:
+        _pytest.skip("no example STEP on disk (a fresh checkout); `pcbc fetch` restores them")
+    gone = next(s for s in steps if "TPS54202" in str(s))
+    gone.unlink()
+    monkeypatch.setattr(review, "_render_stills", lambda cli, pcb, out_dir: ([], []))
+    r = review.review_job(work / "buck.py", open_html=False)
+    assert r["error"] is None and r["stage"] == "place", r
+    rel = gone.relative_to(work).as_posix()
+    assert r["no_3d_body"] == {"U1": f"{rel} is not on disk"}, r["no_3d_body"]
+    static = _Path(r["static_html"]).read_text()
+    full = _Path(r["html"]).read_text()
+    want = f"no 3D body: U1 ({rel} is not on disk)"
+    assert f'<div class="bad"><dt>3D bodies</dt><dd>' in static and want in static
+    assert '<p class="bad" id="bodies">' in static and '<p class="viewer-error" id="board-3d-bodies">' in full and want in full
+    # Paths on the pages are the board.py directory's (the phone that reads them has none of this machine's paths).
+    for where in {str(work), str(work.resolve())}:
+        assert where not in static and where not in full, where
+    assert "<dt>Board file</dt><dd>layout/buck/placed/layout.kicad_pcb</dd>" in static
+    assert '<p class="hint">layout.core.py</p>' in full and '<p class="hint">layout/buck/placed/layout.gen.py: the gen file the place stage emitted the reviewed board from (sha256 ' in full
+    assert '<label for="tab-placegen" data-tab="placegen">placed/layout.gen.py</label>' in full and r["gen"]["stale"] is None
+    # The GLB is the full page's; the static page, which has none, does not speak of one.
+    assert "export glb" in full and "export glb" not in static
+
+
+# ------------------------------------------------------------------------------------------------ one review, staged
+# refute r3b tools-infra (dev-next 4a4f429): a review killed while it wrote its pages left index.html the new board's
+# and static.html the old one's, or index.html empty; and `pcbc review` with no fresh board exited 0 with `html` naming
+# the untouched pages of the superseded board. review_job now writes every output into one staging root swapped in
+# whole (`staging.Stage`), and refuses with no page when the build stamped no board as fresh.
+
+
+def test_a_test_that_writes_into_the_cached_placed_board_changes_nothing_the_next_one_reads():
+    """refute r4 sch-marks-review (minor): test_silk's `kicad-cli pcb drc` on the cached placed board wrote
+    placed/layout.kicad_prl into it, and the review tests, which copy that tree, then found the place stage stale; they
+    passed only in the default order. `conftest.placed_board` now hands out the tree `pcb_job` wrote, restored from a
+    pristine copy when anything in it changed. Mutation: `conftest._restored` returns at once."""
+    from conftest import placed_board
+
+    from pcbc.build import stale_reason
+
+    blinky = _Path(__file__).resolve().parents[1] / "examples" / "blinky" / "blinky.py"
+    placed = placed_board("blinky", blinky)
+    work = placed.parents[3]
+    want = {p.relative_to(work).as_posix(): p.read_bytes() for p in work.rglob("*") if p.is_file()}
+    (placed.parent / "layout.kicad_prl").write_text("{}\n")  # what kicad-cli leaves beside a board it opens
+    placed.write_text(placed.read_text() + "\n")
+    (placed.parent / "layout.gen.py").unlink()
+    assert placed_board("blinky", blinky) == placed
+    assert {p.relative_to(work).as_posix(): p.read_bytes() for p in work.rglob("*") if p.is_file()} == want
+    assert stale_reason(placed.parents[1], work / "blinky.py") == ("place", None)
+
+
+class _Work(type(_Path())):
+    snapshot: dict = {}
+
+
+def _reviewed_buck(tmp_path, monkeypatch, snapshot=None):
+    import pcbc.review as review
+    from conftest import placed_board
+
+    buck = _Path(__file__).resolve().parents[1] / "examples" / "buck" / "buck.py"
+    work = _Work(tmp_path / "buck")
+    _shutil.copytree(placed_board("buck", buck).parents[3], work)
+    if snapshot is not None:
+        work.snapshot = {p.name: p.read_bytes() for p in _Path(snapshot).iterdir()}
+    monkeypatch.setattr(review, "_render_stills", lambda cli, pcb, out_dir: ([], []))
+    r = review.review_job(work / "buck.py", open_html=False)
+    assert r["error"] is None and r["written"], r
+    out = work / "layout" / "buck" / "review"
+    return work, out, {n: (out / n).read_bytes() for n in ("index.html", "static.html", "report.json")}
+
+
+@_pytest.mark.kicad
+def test_a_review_leaves_the_build_as_it_was_so_the_next_review_reviews_it_too(tmp_path, monkeypatch):
+    """r4: kicad-cli's SVG export wrote placed/layout.kicad_prl, stamped build output, so one review made the place stage
+    stale: the next review found no fresh board (and before r4 exited 0 with the old pages), the next build placed again."""
+    import pcbc.review as review
+    from pcbc.build import stale_reason
+
+    placed = tmp_path / "buck" / "layout" / "buck" / "placed"
+    work, out, before = _reviewed_buck(tmp_path, monkeypatch, snapshot=placed)
+    assert {p.name: p.read_bytes() for p in placed.iterdir()} == work.snapshot
+    assert stale_reason(placed.parent, work / "buck.py") == ("place", None)
+    r = review.review_job(work / "buck.py", open_html=False)
+    assert r["error"] is None and r["written"] and r["stage"] == "place", r
+
+
+_KILLED_BETWEEN_PAGES = """
+import os, signal, sys
+import pcbc.review as r
+r._render_stills = lambda cli, pcb, out_dir: ([], [])
+full = r.render_html
+r.render_html = lambda **k: full(**k) + "<!-- the second review -->"
+def die(**k):
+    os.kill(os.getpid(), signal.SIGKILL)
+r.render_static_html = die
+r.review_job(sys.argv[1], open_html=False)
+"""
+
+
+@_pytest.mark.kicad
+def test_a_review_killed_between_its_two_pages_leaves_both_the_last_reviews(tmp_path, monkeypatch):
+    import pcbc
+    import pcbc.review as review
+
+    work, out, before = _reviewed_buck(tmp_path, monkeypatch)
+    env = {**_os.environ, "PYTHONPATH": str(_Path(pcbc.__file__).resolve().parents[1])}
+    p = _subprocess.run([__import__("sys").executable, "-c", _KILLED_BETWEEN_PAGES, str(work / "buck.py")], env=env, capture_output=True, text=True, timeout=600)
+    assert p.returncode == -9, (p.returncode, p.stderr[-2000:])
+    # Killed with the second review's index.html written and its static.html not: that index.html is in the staging
+    # root the kill left, and review/ is the first review's, every file of it.
+    roots = sorted((work / "layout" / "buck").glob(".stage-*"))
+    assert len(roots) == 1 and "<!-- the second review -->" in (roots[0] / "review" / "index.html").read_text(), roots
+    assert not (roots[0] / "review" / "static.html").exists()
+    assert {n: (out / n).read_bytes() for n in before} == before
+    # The next review sweeps the killed one's root, and the one it replaces is kept as the fallback.
+    r = review.review_job(work / "buck.py", open_html=False)
+    assert r["written"] and not list((work / "layout" / "buck").glob(".stage-*"))
+    assert (work / "layout" / "buck" / ".prev" / "review" / "index.html").read_bytes() == before["index.html"]
+    rep = _json.loads((out / "report.json").read_text())
+    assert rep["html"] == str(out / "index.html") and ".stage-" not in (out / "report.json").read_text() + (out / "index.html").read_text()
+
+
+@_pytest.mark.kicad
+def test_a_review_that_fails_part_way_changes_no_page(tmp_path, monkeypatch):
+    import pcbc.review as review
+
+    work, out, before = _reviewed_buck(tmp_path, monkeypatch)
+
+    def broken(**k):
+        raise RuntimeError("static page")
+
+    monkeypatch.setattr(review, "render_static_html", broken)
+    with _pytest.raises(RuntimeError, match="static page"):
+        review.review_job(work / "buck.py", open_html=False)
+    assert {n: (out / n).read_bytes() for n in before} == before
+    assert not list((work / "layout" / "buck").glob(".stage-*"))
+
+
+@_pytest.mark.kicad
+def test_review_with_no_fresh_board_refuses_hands_back_no_page_and_moves_the_superseded_pages_aside(tmp_path, monkeypatch, capsys):
+    """refute r4 sch-marks-review (major): refused on a stale build, review left the superseded board's pages in review/,
+    still saying "fresh through place" (or fab) of a board that is not this build's. A refusal now moves them to
+    `.prev/review/`, as a refused build stage's output is (`staging.retire`); a second refusal keeps that fallback, and
+    the next review that is written keeps it too. Mutation: `_retire_pages` reports and moves nothing."""
+    import pcbc.cli as cli
+    import pcbc.review as review
+    from pcbc.build import pcb_job
+
+    work, out, before = _reviewed_buck(tmp_path, monkeypatch)
+    prev = work / "layout" / "buck" / ".prev" / "review"
+    assert b"fresh through place" in before["static.html"]
+    board = work / "buck.py"
+    text = board.read_text()
+    board.write_text(text + "\n# edited after the build\n")
+    capsys.readouterr()
+    assert cli.main(["review", str(board), "--no-open"]) == 1
+    got = capsys.readouterr()
+    shown = _json.loads(got.out)
+    assert shown["html"] is None and shown["static_html"] is None and shown["pcb"] is None, shown
+    assert got.err.startswith("no board the build stamped as fresh (") and got.err.rstrip().endswith(
+        " — run pcbc build first; the last review's pages (index.html and static.html, a review of the place stage's "
+        "layout/buck/placed/layout.kicad_pcb, which this build has superseded) are moved from layout/buck/review/ to "
+        "layout/buck/.prev/review/"), got.err
+    # Nothing at review/ calls the superseded board fresh: its pages are the fallback, byte for byte.
+    assert not out.exists(), sorted(p.name for p in out.iterdir())
+    assert {n: (prev / n).read_bytes() for n in before} == before
+    # Refused again: the fallback is kept (no page moves over it), and the refusal says where it is.
+    assert cli.main(["review", str(board), "--no-open"]) == 1
+    err = capsys.readouterr().err
+    assert err.rstrip().endswith("layout/buck/review/ holds no page; the last review's (index.html and static.html, a review of the place "
+                                 "stage's layout/buck/placed/layout.kicad_pcb) is in layout/buck/.prev/review/"), err
+    assert {n: (prev / n).read_bytes() for n in before} == before
+    # Built again and reviewed: written whole into review/, with the fallback left as it was.
+    assert pcb_job(board).get("error") is None
+    r = review.review_job(board, open_html=False)
+    assert r["written"] and (out / "index.html").is_file() and {n: (prev / n).read_bytes() for n in before} == before
+
+
+@_pytest.mark.kicad
+def test_a_build_that_refuses_a_source_or_replaces_a_stage_moves_the_review_pages_aside(tmp_path, monkeypatch, capsys):
+    """r5b refute (major): the build retired placed/, routed/ and fab/ when it refused a layout.core.py line, never
+    review/, so static.html still said "fresh through fab" of a board in `.prev/`; a refused board.py left it too; a
+    successful rebuild that changed the BOM left the old BOM "fresh"; and `pcbc review` raised the load's ValueError (a
+    traceback) instead of refusing. Now a stage that replaces or retires an output the pages show, and a build that
+    refuses a source at load, moves the pages to `.prev/review/` (`staging.retire_review`), and review refuses with the
+    load's fact. Mutations: `retire_review` moves nothing; review_job loads outside its try."""
+    import pcbc.cli as cli
+    import pcbc.review as review
+    from pcbc.build import build_job, pcb_job
+
+    work, out, before = _reviewed_buck(tmp_path, monkeypatch)
+    prev = work / "layout" / "buck" / ".prev" / "review"
+    board, core = work / "buck.py", work / "layout.core.py"
+    text, ctext = board.read_text(), core.read_text()
+    assert b"fresh through place" in before["static.html"]
+
+    # (A) a layout.core.py line the load refuses
+    n = len(ctext.splitlines()) + 1
+    core.write_text(ctext + 'Place("NOPE", at=(1, 1))\n')
+    res = build_job(board)
+    assert res["error"] == f"layout.core.py:{n}: Place('NOPE'): buck.py has no part NOPE", res["error"]
+    assert not out.exists() and {k: (prev / k).read_bytes() for k in before} == before and res["review_retired"] == str(prev)
+    capsys.readouterr()
+    assert cli.main(["review", str(board), "--no-open"]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith(f"the build refuses this source at load: layout.core.py:{n}: Place('NOPE'): buck.py has no part NOPE; ") and "Traceback" not in err, err
+    assert {k: (prev / k).read_bytes() for k in before} == before
+
+    # (D) a stage that replaces what the pages show: R_EN 100k -> 120k, placed again
+    core.write_text(ctext)
+    assert pcb_job(board).get("error") is None
+    r = review.review_job(board, open_html=False)
+    assert r["written"]
+    second = {k: (out / k).read_bytes() for k in before}
+    board.write_text(text.replace('Resistor("R_EN", "100k"', 'Resistor("R_EN", "120k"'))
+    assert pcb_job(board).get("error") is None
+    assert not out.exists() and {k: (prev / k).read_bytes() for k in before} == second
+
+    # (C) a board.py line the load refuses
+    r = review.review_job(board, open_html=False)
+    assert r["written"]
+    third = {k: (out / k).read_bytes() for k in before}
+    board.write_text(board.read_text() + 'BAD = Net("A\\\\B")\n')
+    res = build_job(board)
+    assert "carries a backslash" in str(res["error"]), res["error"]
+    assert not out.exists() and {k: (prev / k).read_bytes() for k in before} == third
+    assert cli.main(["review", str(board), "--no-open"]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("the build refuses this source at load: ") and "carries a backslash" in err and "Traceback" not in err, err
+
+
+def _blinky_refused_by_its_sheet(tmp_path):
+    """A copy of blinky whose schematic.core.py the sch stage refuses (no KiCad needed: the line is refused before the
+    sheet is drawn), with that stage run once."""
+    from conftest import copy_board
+
+    from pcbc.build import sch_stage
+    from pcbc.language import load_board
+    from pcbc.project import layout_dir
+
+    board = copy_board(_Path(__file__).resolve().parents[1] / "examples" / "blinky" / "blinky.py", tmp_path / "blinky")
+    (board.parent / "schematic.core.py").write_text('SchPlace("R1", to="D1.K", pin="1")\n')
+    _step, err = sch_stage(load_board(board, core=False), board, layout_dir(board), name="blinky")
+    assert err and err.startswith("schematic: schematic.core.py:1: SchPlace('R1'): to='D1.K' is on net GND"), err
+    return board, layout_dir(board), err
+
+
+def test_a_review_after_the_sch_stage_refused_states_that_refusal_and_its_stage(tmp_path, capsys):
+    """refute r4 sch-marks-review (minor, the owner's DS2 copy): after the sch stage refused, review said only "no board
+    the build stamped as fresh — run pcbc build first", and that build refuses again. The sch stage now keeps its
+    refusal with what it refused (`build.SCH_REFUSED`), and review states it, with its stage, while those sources are
+    unchanged; once one changes, it says which, and that a build draws the sheet again. Mutation: `_refused_why`
+    ignores the record (back to "run pcbc build first")."""
+    import pcbc.cli as cli
+    from pcbc.build import SCH_REFUSED
+
+    board, layout, err = _blinky_refused_by_its_sheet(tmp_path)
+    assert _json.loads((layout / SCH_REFUSED).read_text())["error"] == err
+    assert cli.main(["review", str(board), "--no-open"]) == 1
+    got = capsys.readouterr().err.rstrip()
+    assert got == ("no board the build stamped as fresh; the build stops at the sch stage, which refused this board's sheet when it "
+                   f"last ran: {err} — nothing it drew from has changed since (board.py, its modules and part files, "
+                   "schematic.core.py, pcbc), so pcbc build refuses it the same way until the sheet is fixed"), got
+    assert "run pcbc build" not in got
+    board.write_text(board.read_text() + "\n# edited\n")
+    assert cli.main(["review", str(board), "--no-open"]) == 1
+    got = capsys.readouterr().err.rstrip()
+    assert got.endswith(f"; the sch stage refused this board's sheet when it last ran, and board.py changed since: {err} — run pcbc build to draw it again"), got
+
+
+def test_the_sch_stage_s_refusal_record_goes_when_the_stage_next_returns_without_refusing(tmp_path):
+    """The record lies in layout/<name>/ exactly while the sheet's last run there refused: a stage that returns without
+    refusing moves it to `.prev/sch/` with the sheet it described (`SCH_OWNS`), and a stage that refuses again replaces
+    it. KiCad is not asked: the stage's KiCad checks are stubbed to pass."""
+    import pcbc.build as build
+    from pcbc.language import load_board
+
+    board, layout, err = _blinky_refused_by_its_sheet(tmp_path)
+    (board.parent / "schematic.core.py").write_text("")
+    with _pytest.MonkeyPatch.context() as mp:
+        mp.setattr(build, "check_schematic", lambda design, sch: [])
+        mp.setattr(build, "check_erc", lambda sch: {"errors": [], "warnings": []})
+        mp.setattr("pcbc.sch_score.kicad_vector", lambda sch, report: report["readability"])
+        _step, again = build.sch_stage(load_board(board, core=False), board, layout, name="blinky")
+    assert again is None, again
+    assert not (layout / build.SCH_REFUSED).exists() and build.sch_refusal(layout, board) is None
+    assert _json.loads((layout / ".prev" / "sch" / build.SCH_REFUSED).read_text())["error"] == err
+
+
+# ------------------------------------------------------------------------------------------------ the phone schematic
+# The static page's sheet in crops (pcbc.sch_tiles; its own tests: test_sch_tiles.py, whose KiCad-shaped sheet these use).
+from test_sch_tiles import _kicad_sheet, _sheet_grid_texts  # noqa: E402
+
+
+def test_the_static_page_carries_the_whole_sheet_then_its_crops():
+    from pcbc.sch_tiles import cut
+
+    sheet = _kicad_sheet(300.0, 200.0, _sheet_grid_texts())
+    c = cut(sheet)
+    page = _static_text(sch_svg=sheet)
+    sch = page[page.index('<section id="sch">'):page.index('<section id="front">')]
+    assert sch.count("<img ") == 1 + len(c.tiles)
+    assert f"in {len(c.tiles)} crops" in sch and "1.27 mm text is 8 CSS px tall on a 375 px phone" in sch
+    for label, _, _ in c.tiles:
+        assert f'id="sch-{label}"' in sch and f'href="#sch-{label}"' in sch
+
+
+def _real_static(**over) -> str:
+    """The static page of a 300 x 200 mm KiCad-shaped sheet, its BOM and its 3D renders."""
+    return _static_text(sch_svg=_kicad_sheet(300.0, 200.0, _sheet_grid_texts()), **over)
+
+
+_PAGE_MUTANTS = {
+    # (how the page is made wrong, what the checker must say)
+    "no-crops": ("sch", "schematic texts are under 8 px in every picture they are whole in"),
+    "crops-at-4px": ("tiles4", "schematic texts are under 8 px in every picture they are whole in"),
+    "bom-wraps-anywhere": (lambda p: p.replace("  th, td {{ overflow-wrap: normal; word-break: normal; }}\n".replace("{{", "{").replace("}}", "}"), ""),
+                           "BOM cells break inside a word"),
+    "no-size-attrs": (lambda p: _re.sub(r' width="\d+" height="\d+"', "", p), "states no width and height attributes"),
+    "wrong-size-attrs": (lambda p: _re.sub(r' width="343" height="(\d+)"', lambda m: f' width="343" height="{int(m.group(1)) * 2}"', p, count=1),
+                         "not its own proportions"),
+    "renders-3-plus-1": (lambda p: p.replace("grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;",
+                                             "grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 12px;"),
+                         "the 3D renders sit in rows of 3 + 1"),
+}
+
+
+def test_the_static_page_of_a_wide_sheet_reads_at_8px_on_a_phone_with_scripts_off(tmp_path):
+    """Chrome, scripts off, a 375 px phone and a desktop: every text of the sheet is whole in a picture where it is at
+    least 8 CSS px tall (measured from the drawn SVG, not from pcbc's numbers), every picture states its size, no BOM
+    cell breaks inside a word, the 3D renders fill two rows of two on the desktop."""
+    r = _static_check(_static_page(tmp_path, _real_static()), "--shots", str(tmp_path / "shots"))
+    assert r["ok"], r["failures"]
+    phone = r["views"]["phone"]["schText"]
+    assert phone["smallest"] >= 8 * 0.97 and phone["overview"]["textPx"] < 2, phone  # whole sheet ~1.4 px; crops >= 8
+
+
+@_pytest.mark.parametrize("mutant", sorted(_PAGE_MUTANTS))
+def test_a_static_page_a_phone_cannot_read_fails_the_check(tmp_path, monkeypatch, mutant):
+    import pcbc.review as review
+    import pcbc.sch_tiles as tiles
+
+    how, want = _PAGE_MUTANTS[mutant]
+    if how == "sch":
+        monkeypatch.setattr(review, "_static_sheet", lambda svg, pic: pic(svg, "Schematic", "none", "sch"))
+        page = _real_static()
+    elif how == "tiles4":
+        monkeypatch.setattr(tiles, "TEXT_PX", 4.0)
+        monkeypatch.setattr(tiles.cut, "__kwdefaults__", {"phone_px": tiles.PHONE_PX, "text_px": 4.0, "aspect": tiles.TILE_ASPECT})
+        page = _real_static()
+    else:
+        page = how(_real_static())
+        assert page != _real_static(), "the mutation changed nothing"
+    r = _static_check(_static_page(tmp_path, page, f"{mutant}.html"))
+    assert not r["ok"] and any(want in f for f in r["failures"]), r.get("failures", r)
+
+
+def test_the_check_asks_for_the_inner_copper_sections(tmp_path):
+    r = _static_check(_static_page(tmp_path, _real_static()), "--inner", "2")
+    assert not r["ok"] and any("no section in1" in f for f in r["failures"]), r["failures"]
+    page = _real_static(inner=[("In1.Cu", _PCB_SVG), ("In2.Cu", _PCB_SVG)])
+    r = _static_check(_static_page(tmp_path, page, "inner.html"), "--inner", "2")
+    assert r["ok"], r["failures"]
+
+
+def test_inner_copper_gets_a_section_and_a_tab_and_the_static_check_counts_it():
+    from pcbc.review import STATIC_PICTURES, inner_layers, static_page_problems
+
+    assert inner_layers(2) == [] and inner_layers(4) == ["In1.Cu", "In2.Cu"] and inner_layers(6)[-1] == "In4.Cu"
+    page = _static_text(inner=[("In1.Cu", _PCB_SVG), ("In2.Cu", _PCB_SVG)])
+    assert '<section id="in1"><h2>Inner copper In1.Cu</h2>' in page and '<a href="#in2">In2.Cu</a>' in page
+    assert page.index('<section id="back">') < page.index('<section id="in1">') < page.index('<section id="silk">')
+    need = {**STATIC_PICTURES, "in1": 1, "in2": 1}
+    assert static_page_problems(page, need) == []
+    assert "no section in2" in static_page_problems(_static_text(inner=[("In1.Cu", _PCB_SVG)]), need)
+    full = render_html(title="b", board_mm=(1.0, 1.0), layers=4, stackup="s", pcb_name="p", source_text=None, sch_svg=None,
+                       front_svg=None, back_svg=None, copper_svg=None, silk_svg=None, glb_b64=None, bom_rows=[], notes=[],
+                       inner_svgs=[("In1.Cu", _PCB_SVG), ("In2.Cu", None)])
+    assert 'data-tab="in1">In1.Cu</label>' in full and '<section id="in1"><div class="plot">' in full
+    assert '<section id="in2"><p class="empty">In2.Cu SVG missing' in full and "#tab-in2:checked ~ #in2" in full
+
+
+def test_every_static_picture_states_its_size_and_bom_cells_break_only_between_words():
+    import base64
+
+    page = _real_static()
+    for m in _re.finditer(r'<img src="data:(image/[\w+.-]+);base64,([A-Za-z0-9+/=]+)"( width="(\d+)" height="(\d+)")?', page):
+        assert m.group(3), f"a {m.group(1)} picture without width and height"
+        w, h = int(m.group(4)), int(m.group(5))
+        data = base64.b64decode(m.group(2))
+        if m.group(1) == "image/svg+xml":
+            vb = [float(v) for v in _re.search(rb'viewBox="([^"]+)"', data).group(1).split()]
+            ratio = vb[3] / vb[2]
+        else:
+            import io
+
+            from PIL import Image
+
+            iw, ih = Image.open(io.BytesIO(data)).size
+            ratio = ih / iw
+        assert w == 343 and abs(h - 343 * ratio) <= 1, (w, h, ratio)
+    assert "<td>C1,<wbr>C2,<wbr>C3" in page and "th, td { overflow-wrap: normal; word-break: normal; }" in page
+
+
+@_pytest.mark.kicad
+def test_a_four_layer_board_s_review_shows_its_inner_copper(tmp_path, monkeypatch):
+    """node is 4 layers (GND on In1.Cu, 3V3 on In2.Cu): both pages show each inner layer as KiCad plots it."""
+    import pcbc.review as review
+    from conftest import placed_board
+
+    node = _Path(__file__).resolve().parents[1] / "examples" / "node" / "node.py"
+    work = tmp_path / "node"
+    _shutil.copytree(placed_board("node", node).parents[3], work)
+    monkeypatch.setattr(review, "_render_stills", lambda cli, pcb, out_dir: ([], []))
+    r = review.review_job(work / "node.py", open_html=False)
+    assert r["error"] is None, r
+    static = _Path(r["static_html"]).read_text()
+    full = _Path(r["html"]).read_text()
+    for k, layer in ((1, "In1.Cu"), (2, "In2.Cu")):
+        svg = (work / "layout" / "node" / "review" / f"{layer.replace('.', '_')}.svg").read_text()
+        assert "<path" in svg or "<polygon" in svg, f"{layer} plotted nothing"
+        sec = static[static.index(f'<section id="in{k}">'):]
+        sec = sec[:sec.index("</section>")]
+        assert f"Inner copper {layer}" in sec and "<img " in sec, sec[:300]
+        assert f'data-tab="in{k}">{layer}</label>' in full
+    assert not [p for p in r["static_problems"] if "in1" in p or "in2" in p], r["static_problems"]

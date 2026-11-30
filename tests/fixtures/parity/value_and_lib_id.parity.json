@@ -1,0 +1,24 @@
+[
+ {
+  "type": "footprint_symbol_mismatch",
+  "severity": "warning",
+  "description": "Value (X) doesn't match symbol value (TPS54202DDCR)",
+  "items": [
+   {
+    "description": "Footprint U1",
+    "uuid": "64961516-d820-43c9-839b-3b8f8ea27338"
+   }
+  ]
+ },
+ {
+  "type": "footprint_symbol_mismatch",
+  "severity": "warning",
+  "description": "buck:SOT-23-6_other doesn't match footprint given by symbol (buck:SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL)",
+  "items": [
+   {
+    "description": "Footprint U1",
+    "uuid": "64961516-d820-43c9-839b-3b8f8ea27338"
+   }
+  ]
+ }
+]

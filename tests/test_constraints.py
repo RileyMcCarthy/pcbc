@@ -138,6 +138,11 @@ def test_the_five_boards_keep_todays_classes_and_nets(tmp_path: Path):
                     c["patterns"] = [x for x in c["patterns"] if x != "LOAD"]
             if c["name"] == "Default" and name == "node":
                 c["patterns"] = ["LOAD"]
+        # docs/direction.md §4d (the parts round): U2 is C51118's EasyEDA land, KiCad's SOT-23-5 turned 90 degrees, so
+        # its Place line sets rot=270 to keep the pads where KiCad's land had them; nothing else of a place moved.
+        for p in was["places"]:
+            if name in ("c3_usb", "node") and p["ref"] == "U2":
+                p.update(rot=270.0, rot_set=True)
         now = json.loads(json.dumps(compile_design(load_board(path)).to_dict()))
         assert "krt" not in now and "net_order" not in now
         for key in ("keepouts", "places", "regions", "planes"):
@@ -159,9 +164,9 @@ def test_the_five_boards_keep_todays_classes_and_nets(tmp_path: Path):
             assert a == b, (name, a.get("patterns"))
         classes = [{k: v for k, v in c.items() if k != "lane_clearance_mm"} for c in now["classes"]]
         if name == "node":
-            # H.2: jlcpcb_4l_1oz is JLC04161H-7628, so the 90 ohm pair is 0.2288 / 0.15 (was 0.1554 / 0.12).
+            # H.2: jlcpcb_4l_1oz is JLC04161H-7628, so the 90 ohm pair is 0.2303 / 0.15 (was 0.1554 / 0.12).
             usb = next(c for c in classes if c["name"] == "USB")
-            assert (usb["track_width_mm"], usb["diff_pair_width_mm"], usb["diff_pair_gap_mm"]) == (0.2288, 0.2288, 0.15), "C.2 vector 9: JLC row 0.2332 within 2.3 %"
+            assert (usb["track_width_mm"], usb["diff_pair_width_mm"], usb["diff_pair_gap_mm"]) == (0.2303, 0.2303, 0.15), "C.2 vector 9: JLC row 0.2332 within 1.3 % (0.2288 before the 2026-10-26 thickness correction)"
             classes = [c for c in classes if c["name"] != "USB"]
             was["classes"] = [c for c in was["classes"] if c["name"] != "USB"]
         assert classes == was["classes"], name
@@ -262,7 +267,7 @@ def test_a_controlled_pair_on_four_layers_wants_its_plane_declared(tmp_path: Pat
     """F.6 at compile: node with planes=[] is refused before any geometry."""
     src = (EXAMPLES / "node" / "node.py").read_text().replace('planes=[("GND", "In1.Cu"), ("3V3", "In2.Cu")]', "planes=[]")
     write_split(tmp_path / "node.py", src)
-    shutil.copytree(EXAMPLES / "node" / "components", tmp_path / "components")
+    shutil.copytree(EXAMPLES / "node" / "components", tmp_path / "components", dirs_exist_ok=True)
     assert compile_constraints(load_board(tmp_path / "node.py")).refusals == (
         'USB_DP: 90 ohm on F.Cu (Pair line 62) has no reference plane: In1.Cu, the layer next to F.Cu, is not in Board(planes=)',
         # S6: the second statement on the board that needs a plane. A `Thermal()` array's whole job
@@ -317,8 +322,8 @@ def test_every_kind_compiles_on_two_layers_and_its_lines_are_pinned(tmp_path: Pa
         ("CLK: via 0.5/0.3 mm (stackup jlcpcb_2l_1oz)", "PR 5: the stackup via, no budget"),
         ("CLK: spacing 5W (preset clock)", "D: 5W"),
         # usb_hs on 2L: the pair-fit clamp (C.3), stated
-        ("D_P: pair with D_N, 0.127 mm wide, gap 0.127 mm on F.Cu over the B.Cu pour: 140.05 ohm (hj_coupled_microstrip x 1 jlcpcb_2l_1oz; formula only; target 90 +-15 %; uncontrolled; preset usb_hs)", "C.10 vector 10: zdiff(0.127, 0.127, 1.53, 0.035, 4.6) = 140.05; bias 1.0 (uncalibrated)"),
-        ('D_P/D_N: 90 ohm needs 0.7746 mm members at gap 0.15 on jlcpcb_2l_1oz (formula only); pair written at the fab floor 0.127/0.127 = 140.1 ohm; within the USB full speed tolerance, outside the high speed one', "C.3 pair-fit clamp note: solved member 0.7746 > PAIR_FIT_MM 0.25 (vector 10)"),
+        ("D_P: pair with D_N, 0.127 mm wide, gap 0.127 mm on F.Cu over the B.Cu pour: 119.25 ohm (hj_coupled_microstrip x 1 jlcpcb_2l_1oz; formula only; target 90 +-15 %; uncontrolled; preset usb_hs)", "C.10 vector 10: zdiff(0.127, 0.127, 1.53, 0.035, 4.6) = 119.25 (140.05 before the thickness correction); bias 1.0 (uncalibrated)"),
+        ('D_P/D_N: 90 ohm needs 0.6937 mm members at gap 0.15 on jlcpcb_2l_1oz (formula only); pair written at the fab floor 0.127/0.127 = 119.2 ohm; within the USB full speed tolerance, outside the high speed one', "C.3 pair-fit clamp note: solved member 0.7746 > PAIR_FIT_MM 0.25 (vector 10)"),
         ("D_P: clearance 0.155 mm (class_floor 0.16 over hole_clearance 0.25 - ring 0.1 + 0.005 = 0.155)", "D usb_hs: min(0.16, w) then the floor: 0.155 on 2L"),
         ("D_P: via 0.5/0.3 mm (stackup jlcpcb_2l_1oz), at most 2 (preset usb_hs) [soft: warning in R1]", "D usb_hs: stackup via, budget 2"),
         ("D_P: skew 0.5 mm (preset usb_hs; TI usb_layout_basics) [soft: warning in R1]", "R-Z5: skew 0.5 (TI usb_layout_basics, the tight number)"),
@@ -357,7 +362,7 @@ def test_every_kind_compiles_on_four_layers_and_its_lines_are_pinned(tmp_path: P
     _expect(cs.lines, [
         ("VCC: width 0.16 mm (class_floor max(0.16, track_min 0.0889))", "PR 3: the net's own copper is the class floor"),
         ("VCC: path C1.1 -> R1.1 (Path line 26): width 0.4 mm on F.Cu (pcbc_floor amps >= 0.2; plane 0.430 at 0.2104 mm In1.Cu), 1.799 mm on In2.Cu (ipc2221_int 1 A 10 C 0.4343 oz In2.Cu 0.0152 mm jlcpcb_4l_1oz; plane 0.536 at 1.065 mm In1.Cu), 0.4 mm on B.Cu (pcbc_floor amps >= 0.2; no plane); 2 vias per layer change, flow-through at 1.3 mm pitch, worst barrel 0.500 A of 0.871 (via_barrel 0.4/0.018 mm at 10 C; lumped DC model)", "C.6 node case on the Path: 1 A over In1.Cu at 0.2104 under the 0.4 floor; C.7 on KD 13's 0.4 drill"),
-        ("D_P: pair with D_N, 0.2288 mm wide, gap 0.15 mm on F.Cu over In1.Cu (GND): 90 ohm (hj_coupled_microstrip x 0.8532 JLC04161H-7628; JLC row 0.2332/0.15; target 90 +-15 %; preset usb_hs)", "C.10 vector 9: (0.2288, 0.15) on 7628 with bias 0.8532; JLC row 0.2332/0.15; diff_pair_z rounds to 90.0"),
+        ("D_P: pair with D_N, 0.2303 mm wide, gap 0.15 mm on F.Cu over In1.Cu (GND): 90 ohm (hj_coupled_microstrip x 0.8836 JLC04161H-7628; JLC row 0.2332/0.15; target 90 +-15 %; preset usb_hs)", "C.10 vector 9: (0.2303, 0.15) on 7628 with bias 0.8836; JLC row 0.2332/0.15; diff_pair_z rounds to 90.0"),
         ("D_P: clearance 0.18 mm (class_floor hole_clearance 0.25 - ring 0.075 + 0.005)", "D usb_hs: the floor is 0.18 on 4L"),
         ("D_P: via 0.35/0.2 mm (stackup jlcpcb_4l_1oz), at most 2 (preset usb_hs) [soft: warning in R1]", "B.2 4L via 0.35/0.2"),
         ("MISO: width 0.16 mm (class_floor max(0.16, track_min 0.0889))", "D: floor max(0.16, 4L track_min 0.0889)"),
@@ -403,10 +408,10 @@ Guard("AIN0", stitch_mm=2.0)
     cs = compile_constraints(design)
     assert cs.refusals == ()
     _expect(cs.lines, [
-        ("D_P: pair with D_N, 0.2004 mm wide, gap 0.2 mm on F.Cu over In1.Cu (GND): 100 ohm (hj_coupled_microstrip x 0.8532 JLC04161H-7628; JLC row 0.1722/0.15; target 100 +-15 %; Pair line 16)", "PR 6: the usb_hs Pair line overrides z_diff_ohm and gap_mm on its own preset; C.3 solved at gap 0.2"),
+        ("D_P: pair with D_N, 0.2017 mm wide, gap 0.2 mm on F.Cu over In1.Cu (GND): 100 ohm (hj_coupled_microstrip x 0.8836 JLC04161H-7628; JLC row 0.1722/0.15; target 100 +-15 %; Pair line 16)", "PR 6: the usb_hs Pair line overrides z_diff_ohm and gap_mm on its own preset; C.3 solved at gap 0.2"),
         ("D_P: skew 0.3 mm (Pair line 16; overrides preset usb_hs 0.5) [soft: warning in R1]", "A.4: never silent"),
         ("D_P: uncoupled 2 mm (preset usb_hs; TI usb_layout_basics) [soft: warning in R1]", "PR 6: a field the Pair line leaves out is the preset's, and says so"),
-        ("SENSE_P: pair with SENSE_N, 0.1759 mm wide, gap 0.15 mm on F.Cu over In1.Cu (GND): 100.01 ohm (hj_coupled_microstrip x 0.8532 JLC04161H-7628; JLC row 0.1722/0.15; target 100 +-10 %; Pair line 17)", "C.10 vector 9: 100 ohm on 7628 = 0.1762/0.15 (JLC row 0.1722); a bare Pair is +-10 %"),
+        ("SENSE_P: pair with SENSE_N, 0.1746 mm wide, gap 0.15 mm on F.Cu over In1.Cu (GND): 100 ohm (hj_coupled_microstrip x 0.8836 JLC04161H-7628; JLC row 0.1722/0.15; target 100 +-10 %; Pair line 17)", "C.10 vector 9: 100 ohm on 7628 = 0.1746/0.15 (JLC row 0.1722); a bare Pair is +-10 %"),
         ("SENSE_P: skew 0.5 mm (Pair line 17) [soft: warning in R1]", "D: a bare Pair carries its own numbers"),
         ("MISO: bus SCK, MOSI, MISO matched to SCK within 1 mm (Bus line 18) [soft: warning in R1]", "D: Bus() sets the group on generic constraints"),
         ("MISO: length 60 mm (Bus line 18)", "A.2 BusReq.length_mm"),
@@ -511,7 +516,7 @@ def test_node_lines_are_pinned():
     cs = compile_constraints(load_board(EXAMPLES / "node" / "node.py"))
     assert cs.refusals == ()
     _expect(cs.lines, [
-        ("USB_DP: pair with USB_DN, 0.2288 mm wide, gap 0.15 mm on F.Cu over In1.Cu (GND): 90 ohm (hj_coupled_microstrip x 0.8532 JLC04161H-7628; JLC row 0.2332/0.15; target 90 +-15 %; Pair line 62)", "H.2 / C.2: node's pair is 0.2288 / 0.15 on 7628 (JLC row 0.2332, -1.8 %)"),
+        ("USB_DP: pair with USB_DN, 0.2303 mm wide, gap 0.15 mm on F.Cu over In1.Cu (GND): 90 ohm (hj_coupled_microstrip x 0.8836 JLC04161H-7628; JLC row 0.2332/0.15; target 90 +-15 %; Pair line 62)", "H.2 / C.2: node's pair is 0.2303 / 0.15 on 7628 (JLC row 0.2332, -1.2 %)"),
         ("USB_DP: clearance 0.18 mm (class_floor hole_clearance 0.25 - ring 0.075 + 0.005)", "D: hole_floor 0.25 - 0.075 + 0.005 = 0.18 on 4L"),
         ("USB_DP: via 0.35/0.2 mm (stackup jlcpcb_4l_1oz), at most 2 (preset usb_hs) [soft: warning in R1]", "B.2 4L via; D usb_hs budget 2"),
         ("USB_DP: skew 0.5 mm (preset usb_hs; TI usb_layout_basics) [soft: warning in R1]", "R-Z5"),
@@ -521,7 +526,7 @@ def test_node_lines_are_pinned():
         ("VBUS: width 0.16 mm (class_floor max(0.16, track_min 0.0889))", "PR 3: no net current"),
         ("VBUS: clearance 0.2 mm (preset power; ipc2221_6_1 row 0-15 V B2 0.1)", "C.8: 5 V is row 0-15 B2 = 0.1, under the 0.20 preset"),
         ("VBUS: via 0.35/0.2 mm (stackup jlcpcb_4l_1oz)", "PR 5: a net kind sets no via; the Path's 0.8/0.4 is KD 13's"),
-        ("VBUS: path J1.VBUS -> U2.VIN (Path line 66): width 0.4 mm on F.Cu (pcbc_floor amps >= 0.2; plane 0.430 at 0.2104 mm In1.Cu), 0.4 mm on B.Cu (pcbc_floor amps >= 0.2; plane 0.430 at 0.2104 mm In2.Cu); 2 vias per layer change, flow-through at 1.3 mm pitch, worst barrel 0.500 A of 0.871 (via_barrel 0.4/0.018 mm at 10 C; lumped DC model); J1.VBUS's pads joined at 1 A (join J1.A4B9~J1.B4A9, conservative: each pad carries part of the current)", "C.6/C.7 on the Path: 1 A under the 0.4 floor; 2 per change on KD 13's 0.4 drill; PR 5: F.Cu, B.Cu, the layers no plane takes"),
+        ("VBUS: path J1.VBUS -> U2.VIN (Path line 66): width 0.4 mm on F.Cu (pcbc_floor amps >= 0.2; plane 0.430 at 0.2104 mm In1.Cu), 0.4 mm on B.Cu (pcbc_floor amps >= 0.2; plane 0.430 at 0.2104 mm In2.Cu); 2 vias per layer change, flow-through at 1.3 mm pitch, worst barrel 0.500 A of 0.871 (via_barrel 0.4/0.018 mm at 10 C; lumped DC model); J1.VBUS's tee: a lead from each pad, J1.VBUS's 1 A split evenly over its 2 pads (J1.A4B9, J1.B4A9), 0.5 A per lead: an assumption, since the board files do not say how the mate divides the current between the pads: width 0.4 mm on F.Cu (pcbc_floor amps >= 0.2; plane 0.430 at 0.2104 mm In1.Cu), 0.4 mm on B.Cu (pcbc_floor amps >= 0.2; plane 0.430 at 0.2104 mm In2.Cu); 1 via per layer change (via_barrel 0.4/0.018 mm 0.871 A at 10 C); the leads meet the trunk to U2.VIN, sized for the full current, only at one tee point within the station's span (its two farthest pad centres) of each pad", "C.6/C.7 on the Path: 1 A under the 0.4 floor; 2 per change on KD 13's 0.4 drill; PR 5: F.Cu, B.Cu, the layers no plane takes; the tee (owner 2026-10-18): each lead 0.5 A, one via"),
         # §8: LOAD is the switch's drain, kind generic: clearance the class floor 0.18 (over B2's 0.1 at 3.3 V), class Default.
         ("LOAD: width 0.16 mm (class_floor max(0.16, track_min 0.0889))", "PR 3: no net current"),
         ("LOAD: clearance 0.18 mm (class_floor hole_clearance 0.25 - ring 0.075 + 0.005; ipc2221_6_1 row 0-15 V B2 0.1)", "§8: 0.20 (preset power) -> 0.18 (class floor)"),
@@ -533,7 +538,7 @@ def test_node_lines_are_pinned():
         ("T_DIV: airwire 25 mm (preset analog)", "D analog: 25 (today)"),
         ("T_DIV: keep_clear_of none", "D notes: keep-away is explicit; node has no switch_node net, so no hint"),
         ("T_DIV: spacing 5W (preset analog)", "D: 5W"),
-        ("classes: Default 0.16/0.18, USB 0.2288/0.18 pair 0.2288/0.15, Power 0.16/0.2, Analog 0.16/0.2", "the class summary line of the spec's node report"),
+        ("classes: Default 0.16/0.18, USB 0.2303/0.18 pair 0.2303/0.15, Power 0.16/0.2, Analog 0.16/0.2", "the class summary line of the spec's node report"),
     ])
     assert cs.lines[-1].startswith("classes: ")
 
@@ -542,8 +547,8 @@ def test_c3_usb_keeps_its_two_layer_pair_and_its_report_stops_lying():
     cs = compile_constraints(load_board(EXAMPLES / "c3_usb" / "c3_usb.py"))
     usb = cs.by_net("USB_DP")
     assert usb is not None and usb.pair is not None and (usb.pair.width_mm.value, usb.pair.gap_mm.value, usb.pair.controlled) == (0.127, 0.127, False), "C.3: the pair-fit clamp writes (track_min, clearance_min), controlled False"
-    assert usb.pair.z_computed.value == 140.05 and usb.clearance_mm.value == 0.155, "C.10 vector 10; D: 0.155 on 2L"
-    assert 'USB_DP/USB_DN: 90 ohm needs 0.7746 mm members at gap 0.15 on jlcpcb_2l_1oz (formula only); pair written at the fab floor 0.127/0.127 = 140.1 ohm; within the USB full speed tolerance, outside the high speed one' in cs.lines
+    assert usb.pair.z_computed.value == 119.25 and usb.clearance_mm.value == 0.155, "C.10 vector 10; D: 0.155 on 2L"
+    assert 'USB_DP/USB_DN: 90 ohm needs 0.6937 mm members at gap 0.15 on jlcpcb_2l_1oz (formula only); pair written at the fab floor 0.127/0.127 = 119.2 ohm; within the USB full speed tolerance, outside the high speed one' in cs.lines
     assert sum(1 for l in cs.lines if l.startswith("USB_DP/USB_DN:")) == 1, "the note is printed once, not per member"
 
 

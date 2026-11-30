@@ -1,0 +1,13 @@
+[
+ {
+  "type": "net_conflict",
+  "severity": "warning",
+  "description": "No pad found for pin 4 in schematic",
+  "items": [
+   {
+    "description": "Footprint U1",
+    "uuid": "190cdcba-39fa-4677-9916-1bc1cce395e1"
+   }
+  ]
+ }
+]

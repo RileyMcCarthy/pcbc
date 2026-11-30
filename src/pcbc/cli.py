@@ -40,6 +40,18 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="fail the build when a rail cannot carry its declared current, instead of printing it as a warning",
     )
+    bd.add_argument(
+        "--router",
+        choices=("on", "off"),
+        help="off: the route stage lays no searched copper and states every open link (the router trial's arm B); "
+        "sets PCBC_ROUTER for the build, which its stamp records (default: the environment's, else on)",
+    )
+    bd.add_argument(
+        "--patterns",
+        choices=("on", "off"),
+        help="off: no pattern copper (taps, hops, chains, stitching, thermal arrays) and no fanout; sets PCBC_PATTERNS "
+        "(default: the environment's, else on)",
+    )
     bd.set_defaults(func=cmd_build)
 
     sc = sub.add_parser("sch", help="Draw the schematic, prove it is board.py's netlist, list its warnings")
@@ -58,6 +70,10 @@ def main(argv: list[str] | None = None) -> int:
     ro.add_argument("--channels", action="store_true", help="the congestion map: every channel between two obstacles, what fits through it, and the pads with no way out")
     ro.add_argument("--json", action="store_true", help="with --channels: the congestion map as JSON")
     ro.set_defaults(func=cmd_route)
+
+    tl = sub.add_parser("tool", help="the router as a call, per link, for the AI (docs/ai-tools.md): open, state, route, blockers, channels, rip, move, check, kicad, show, commit, spice", add_help=False)
+    tl.add_argument("rest", nargs=argparse.REMAINDER)
+    tl.set_defaults(func=cmd_tool)
 
     rv = sub.add_parser("review", help="two HTML pages: index.html (full, interactive) and static.html (pictures, no script, for a phone)")
     rv.add_argument("board")
@@ -82,6 +98,12 @@ def main(argv: list[str] | None = None) -> int:
     so.add_argument("--json", action="store_true")
     so.set_defaults(func=cmd_score)
 
+    raw = list(sys.argv[1:] if argv is None else argv)
+    if raw[:1] == ["tool"]:
+        # `pcbc tool` has its own parser (`pcbc.tool.parser`): every option after `tool` is its.
+        from .tool import main as tool_main
+
+        return tool_main(raw[1:])
     args = parser.parse_args(argv)
     return int(args.func(args))
 
@@ -118,10 +140,14 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 
 @contextlib.contextmanager
-def _env(values: dict[str, str]):
-    """Set these environment variables for the block and put the old ones back, whatever happens."""
+def _env(values: dict[str, str | None]):
+    """Set these environment variables for the block (None: unset it) and put the old ones back, whatever happens."""
     before = {k: os.environ.get(k) for k in values}
-    os.environ.update(values)
+    for k, v in values.items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
     try:
         yield
     finally:
@@ -146,7 +172,14 @@ def cmd_build(args: argparse.Namespace) -> int:
         "PCBC_STRICT_PATTERNS": getattr(args, "strict_patterns", False),
         "PCBC_STRICT_POWER": getattr(args, "strict_power", False),
     }
-    with _env({k: "1" for k, on in strict.items() if on}):
+    from .progress import beat
+
+    # Where the build is, on stderr, at every stage and at least every 30 s (`progress`): a build that runs
+    # for hours and dies says how far it got (2026-10-16: the waist board's build 29 left an empty log).
+    # The router trial's switches (`route_native.build_switches`): a flag given sets its variable for this build (on
+    # unsets it: unset is on, and the stamp of an ordinary build records it unset); no flag leaves the environment's.
+    switches = {env: (None if v == "on" else "off") for env, v in (("PCBC_ROUTER", getattr(args, "router", None)), ("PCBC_PATTERNS", getattr(args, "patterns", None))) if v is not None}
+    with _env({**{k: "1" for k, on in strict.items() if on}, **switches}), beat():
         try:
             result = build_job(path, upto=args.upto, force=args.force)
         except ValueError as exc:
@@ -154,7 +187,7 @@ def cmd_build(args: argparse.Namespace) -> int:
             # traceback (third review T3).
             print(f"build: {exc}", file=sys.stderr)
             return 1
-    print(json.dumps(result, indent=2, default=str))
+    print(json.dumps(result, indent=2, default=str), flush=True)
     # On stderr as well as in the JSON: a rail that cannot carry its declared current is the one
     # thing a passing build says that a reader must not scroll past (`ampacity.power_moves`).
     for line in result.get("power") or []:
@@ -262,7 +295,10 @@ def cmd_review(args: argparse.Namespace) -> int:
     # Both pages: html is the full one (tabs, interactive 3D), static_html the pictures-only one a viewer that runs no
     # JavaScript (a phone app) can show. Publish both.
     print(json.dumps({k: result[k] for k in ("html", "static_html", "static_bytes", "static_problems", "pcb", "error") if k in result}, indent=2))
-    if result.get("error") and not (result.get("html") and Path(result["html"]).exists()):
+    # Refused (no board the build stamped as fresh) or failed before its pages were written: no page is this build's,
+    # and the ones in review/ from an earlier review are not handed back; a refusal moves them to .prev/review/
+    # (`review_job`).
+    if result.get("error") and not result.get("written"):
         print(result["error"], file=sys.stderr)
         return 1
     return 0
@@ -273,8 +309,11 @@ def cmd_pcb(args: argparse.Namespace) -> int:
     if not path.exists():
         print(f"no such file: {path}", file=sys.stderr)
         return 2
+    from .progress import beat
+
     try:
-        result = pcb_job(path)
+        with beat():
+            result = pcb_job(path)
     except ValueError as exc:
         print(f"placement: {exc}", file=sys.stderr)
         return 2
@@ -335,8 +374,11 @@ def cmd_route(args: argparse.Namespace) -> int:
         print("pcbc route today ships only --channels (the congestion map).", file=sys.stderr)
         print("To route a board, use: pcbc build --upto route", file=sys.stderr)
         return 2
+    from .progress import beat
+
     try:
-        result = pcb_job(path)
+        with beat():
+            result = pcb_job(path)
     except ValueError as exc:
         print(f"placement: {exc}", file=sys.stderr)
         return 2
@@ -365,6 +407,13 @@ def cmd_route(args: argparse.Namespace) -> int:
     # A sealed pad is a placement refusal, so the command exits non-zero the way `pcbc pcb` does when
     # it has moves: this is meant to be run in a loop that edits `board.py` until it is quiet.
     return 1 if moves(escapes(scene, maps, widths, layers_of=layers_of)) else 0
+
+
+def cmd_tool(args: argparse.Namespace) -> int:
+    """`pcbc tool <cmd> <board.py> ...`: see `pcbc.tool` (every call prints one JSON document)."""
+    from .tool import main as tool_main
+
+    return tool_main(list(args.rest))
 
 
 def cmd_search(args: argparse.Namespace) -> int:

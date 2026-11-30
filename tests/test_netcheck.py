@@ -17,8 +17,8 @@ def test_expected_nets_expand_pin_names_to_pads():
     nets = expected_nets(load_board(C3_USB))
     assert nets["USB_DP"] >= {("J1", "A6"), ("J1", "B6"), ("U3", "6"), ("U1", "27")}
     assert ("U1", "3") in nets["3V3"]
-    assert ("D1", "1") in nets["GND"]  # Led K is pad 1
-    assert ("D1", "2") in nets["LED_A"]
+    assert ("D1", "2") in nets["GND"]  # KT-0603R (C2286), the LCSC/EasyEDA pair: K is pad 2
+    assert ("D1", "1") in nets["LED_A"]
 
 
 def test_compare_identical_is_clean():

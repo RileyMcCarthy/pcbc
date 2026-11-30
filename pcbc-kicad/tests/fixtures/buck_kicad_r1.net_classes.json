@@ -1,0 +1,206 @@
+[
+ {
+  "board": {
+   "clearance": {
+    "value_nm": "150000"
+   },
+   "diff_pair_gap": {
+    "value_nm": "250000"
+   },
+   "diff_pair_track_width": {
+    "value_nm": "200000"
+   },
+   "diff_pair_via_gap": {
+    "value_nm": "250000"
+   },
+   "track_width": {
+    "value_nm": "200000"
+   },
+   "via_stack": {
+    "copper_layers": [
+     {
+      "layer": "BL_F_Cu",
+      "shape": "PSS_CIRCLE",
+      "size": {
+       "x_nm": "600000",
+       "y_nm": "600000"
+      }
+     }
+    ],
+    "drill": {
+     "diameter": {
+      "x_nm": "300000",
+      "y_nm": "300000"
+     }
+    }
+   }
+  },
+  "constituents": [
+   "Default"
+  ],
+  "name": "Default",
+  "priority": 2147483647,
+  "schematic": {
+   "bus_width": {
+    "value_nm": "304800"
+   },
+   "wire_width": {
+    "value_nm": "152400"
+   }
+  },
+  "type": "NCT_EXPLICIT"
+ },
+ {
+  "board": {
+   "clearance": {
+    "value_nm": "150000"
+   },
+   "diff_pair_gap": {
+    "value_nm": "250000"
+   },
+   "diff_pair_track_width": {
+    "value_nm": "200000"
+   },
+   "diff_pair_via_gap": {
+    "value_nm": "250000"
+   },
+   "track_width": {
+    "value_nm": "200000"
+   },
+   "via_stack": {
+    "copper_layers": [
+     {
+      "layer": "BL_F_Cu",
+      "shape": "PSS_CIRCLE",
+      "size": {
+       "x_nm": "600000",
+       "y_nm": "600000"
+      }
+     }
+    ],
+    "drill": {
+     "diameter": {
+      "x_nm": "300000",
+      "y_nm": "300000"
+     }
+    }
+   }
+  },
+  "constituents": [
+   "Analog"
+  ],
+  "name": "Analog",
+  "priority": 2,
+  "schematic": {
+   "bus_width": {
+    "value_nm": "304800"
+   },
+   "wire_width": {
+    "value_nm": "152400"
+   }
+  },
+  "type": "NCT_EXPLICIT"
+ },
+ {
+  "board": {
+   "clearance": {
+    "value_nm": "150000"
+   },
+   "diff_pair_gap": {
+    "value_nm": "250000"
+   },
+   "diff_pair_track_width": {
+    "value_nm": "200000"
+   },
+   "diff_pair_via_gap": {
+    "value_nm": "250000"
+   },
+   "track_width": {
+    "value_nm": "1000000"
+   },
+   "via_stack": {
+    "copper_layers": [
+     {
+      "layer": "BL_F_Cu",
+      "shape": "PSS_CIRCLE",
+      "size": {
+       "x_nm": "600000",
+       "y_nm": "600000"
+      }
+     }
+    ],
+    "drill": {
+     "diameter": {
+      "x_nm": "300000",
+      "y_nm": "300000"
+     }
+    }
+   }
+  },
+  "constituents": [
+   "Power"
+  ],
+  "name": "Power",
+  "priority": 0,
+  "schematic": {
+   "bus_width": {
+    "value_nm": "304800"
+   },
+   "wire_width": {
+    "value_nm": "152400"
+   }
+  },
+  "type": "NCT_EXPLICIT"
+ },
+ {
+  "board": {
+   "clearance": {
+    "value_nm": "150000"
+   },
+   "diff_pair_gap": {
+    "value_nm": "250000"
+   },
+   "diff_pair_track_width": {
+    "value_nm": "200000"
+   },
+   "diff_pair_via_gap": {
+    "value_nm": "250000"
+   },
+   "track_width": {
+    "value_nm": "800000"
+   },
+   "via_stack": {
+    "copper_layers": [
+     {
+      "layer": "BL_F_Cu",
+      "shape": "PSS_CIRCLE",
+      "size": {
+       "x_nm": "600000",
+       "y_nm": "600000"
+      }
+     }
+    ],
+    "drill": {
+     "diameter": {
+      "x_nm": "300000",
+      "y_nm": "300000"
+     }
+    }
+   }
+  },
+  "constituents": [
+   "Switch"
+  ],
+  "name": "Switch",
+  "priority": 1,
+  "schematic": {
+   "bus_width": {
+    "value_nm": "304800"
+   },
+   "wire_width": {
+    "value_nm": "152400"
+   }
+  },
+  "type": "NCT_EXPLICIT"
+ }
+]

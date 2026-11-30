@@ -1,0 +1,44 @@
+{
+  "board": {
+    "design_settings": {
+      "defaults": {},
+      "rules": {
+        "min_clearance": 0.1,
+        "min_track_width": 0.1,
+        "min_connection": 0.0,
+        "min_via_diameter": 0.4,
+        "min_via_annular_width": 0.05,
+        "min_through_hole_diameter": 0.2,
+        "min_hole_clearance": 0.1,
+        "min_hole_to_hole": 0.2,
+        "min_copper_edge_clearance": 0.3,
+        "min_silk_clearance": 0.0,
+        "solder_mask_to_copper_clearance": 0.0
+      },
+      "rule_severities": {
+        "lib_footprint_issues": "ignore",
+        "lib_footprint_mismatch": "ignore"
+      }
+    }
+  },
+  "meta": {
+    "filename": "len_ft_straight_fail.kicad_pro",
+    "version": 3
+  },
+  "net_settings": {
+    "classes": [
+      {
+        "name": "Default",
+        "clearance": 0.2,
+        "track_width": 0.25,
+        "via_diameter": 0.6,
+        "via_drill": 0.3
+      }
+    ],
+    "meta": {
+      "version": 4
+    },
+    "netclass_patterns": []
+  },
+  "text_variables": {}
+}

@@ -1,0 +1,4 @@
+(fp_lib_table
+	(version 7)
+	(lib (name "e")(type "KiCad")(uri "${KIPRJMOD}/e.pretty")(options "")(descr "buck: the footprints given in in/components"))
+)

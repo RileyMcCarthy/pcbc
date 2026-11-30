@@ -99,15 +99,19 @@ def _final(name: str):
 # ---------------------------------------------------------------------------------------------
 
 ROUTED_BY_PCBC = {
-    "blinky": ["LED"],
+    # LED left 2026-10-17 (the parts round): KT-0603R's box is its pads, so Place(to="R1.2") stands D1.1 1.02 mm from R1.2
+    # centre to centre; their exits cross, no hop candidate has a shape, and the router routes LED (one straight segment).
+    "blinky": [],
     "buck": [],
     # LED left 2026-10-07: U1.3V3's caps stand beside the pin again (pcb_place._relate's decoupling reach), so the spot
     # right of U1 they took inside I0 is free and R_LED takes it, at (20.48, 13.45): its hop to U1.16 passes U1.14 [GND]
     # with -0.080 mm of the 0.200 mm Power needs, and the router routes LED instead (3 segments, 6.31 mm; it was a 4.18 mm hop).
-    "c3_usb": ["CC1", "CC2"],
+    # CC2 left 2026-10-18 on c3_usb and node: every hop that fits takes J1.B4A9's one exit, a VBUS tee's lead pad
+    # (patterns.hop.exit_rooms, rule `exit`; docs/net-path-physics.md "The tee").
+    "c3_usb": ["CC1"],
     # LOAD left 2026-10-02: its 1 A link is a Path's, which a hop or chain does not draw (docs/physics-subjects.md PR 3).
     # LED_A left 2026-10-03: D1 and R_LED sit 1.34 mm apart and the shortest hop runs 1.885x that (2026-10-03: the silkscreen no longer re-places a part whose reference has no room (node's C_EN, R_EN and R_LED went 0.6 mm further out before)).
-    "node": ["CC1", "CC2", "LED"],
+    "node": ["CC1", "LED"],
     "ds2": ["A0", "A1", "A2", "A3", "DRDY", "REFN", "REFP", "UART_RX", "UART_TX", "nRESET"],
 }
 """Every net pcbc routes **end to end** on each board, measured 2026-09-21 over the pre + fanout + mid
@@ -299,7 +303,7 @@ def test_net_runs_walks_a_net_into_runs_and_stops_at_a_junction():
     scene = scene_from_text(design, job, job.constraints, merged.text)
     runs = net_runs(scene, "SIG", "F.Cu")
     assert len(runs) == 1 and runs[0].layer == "F.Cu", runs
-    assert runs[0].pts == ((7.5925, 9.35), (23.7675, 9.35)), runs[0].pts
+    assert runs[0].pts == ((7.6125, 9.35), (23.7875, 9.35)), runs[0].pts  # +0.02 mm since r3-grid (R1, R2 on the 0.05 mm grid)
     assert round(runs[0].mm, 4) == 16.175 and runs[0].widths == (0.16,)
     assert all(scene.items[i].kind == "track" for i in runs[0].ids)
     # SIG2 is one run of five legs — the two stubs, the mitre chords and the 45 between them.
@@ -493,7 +497,7 @@ def test_a_blocked_stretch_is_dropped_and_the_note_says_how_much_of_the_run_is_g
     # and the other two are cut to their vias (24.898 -> 17.5 mm: 5.0 + 12.5, both at the 2.5 mm pitch).
     assert notes == [
         "style: stitch SIG guard: 9 of 16 placed, 17.5 mm of 32.35 mm (above its floor); "
-        "a 3.518 mm stretch on the left got one stitch via; a shield track ends on a via at each end, so it needs two; "
+        "a 3.538 mm stretch on the left got one stitch via; a shield track ends on a via at each end, so it needs two; "  # 3.518 before r3-grid
         "a 2.173 mm stretch on the left got no stitch via, so nothing would weld it to the GND pour"
     ], notes
     segs = [p for p in plan.pieces if p.kind == "seg" and p.owner == "SIG guard"]
@@ -713,7 +717,8 @@ def test_the_fixture_builds_to_fab_with_the_guard_gate_verified(tmp_path: Path):
     assert route["guards"]["lines"][-1] == "guards: 2 of 2 shield(s) welded to their pour on every piece"
     assert not any(k.endswith(("track_dangling", "via_dangling")) for k in route["drc_by_type"]), route["drc_by_type"]
     assert route["planes"]["islands"] == {"GND B.Cu": 1}, route["planes"]["islands"]
-    assert route["copper_bar"]["totals"]["vias_pattern"]["guard"] == 18
+    # 16 since the grid rules (grid-r2's build measures 16 too; r3-grid): two fewer guard stitch vias than the 18 of 2026-09-25.
+    assert route["copper_bar"]["totals"]["vias_pattern"]["guard"] == 16
     assert not any(n.startswith("guard AIN: deferred") for n in route["notes"])
 
 

@@ -146,7 +146,12 @@ SchPower("VSS", pin="U1.AVSS", side="left", stub=12.7)  # a power symbol's stub;
 SchLabel("EN", pin="R_EN.2", side="left", stub=2.54)     # a stub label: that pin takes no wire
 SchText("R_EN", "Reference", at=(2.54, -1.27))      # a field as seen, relative to the symbol
 SchSheet(paper="A3", wire_mm=25.4); SchNet("SDA", wire_mm=0)
+SchPlace("U5:B", below="U5:A")                      # a part of several units (a dual op-amp): one symbol per unit, REF:UNIT
 ```
+
+A part whose symbol has several units is drawn one symbol per unit (its `part.py` comment lists each unit's pins).
+`SchPlace`, `below=` and `SchText` name a unit (`"U5:B"`); a pin needs no unit (`to="U5.OUTB"` is unit B's);
+`SchRegion(members=("U5",))` is every unit no other region names. docs/schematic-layout.md §3.7.
 
 A sheet with a hard readability number above 0 (body overlap, text collision on KiCad's SVG, wire through text, part
 off the paper, region frames overlapping, a wire over a pin's drawn line) fails the sch stage — `pcbc sch` and
@@ -215,7 +220,7 @@ Each line is a fact: what collides or fails, by how much, and the line that put 
 No line proposes an edit (`docs/direction.md` §7b).
 - `pcbc check --constraints`: one number per line, sorted by net, the source in parentheses:
   `VBUS: path J1.VBUS -> U2.VIN (Path line 147): width 0.4 mm on F.Cu (pcbc_floor amps >= 0.2; ...)`,
-  `USB_DP: pair with USB_DN, 0.2288 mm wide, gap 0.15 mm on F.Cu over In1.Cu (GND): 90 ohm (hj_coupled_microstrip x 0.85 JLC04161H-7628; ...)`.
+  `USB_DP: pair with USB_DN, 0.2303 mm wide, gap 0.15 mm on F.Cu over In1.Cu (GND): 90 ohm (hj_coupled_microstrip x 0.8836 JLC04161H-7628; ...)`.
   `pcbc default` is a number with no standard behind it; `uncalibrated` / `formula only` is a
   formula off JLC's published rows; `[soft: warning in R1]` is a rule KiCad reports as a
   warning, counted by the copper bar; `[report only in R1]` (vias per layer change) is
@@ -253,7 +258,7 @@ Place line 72; the build leaves SW open with the same facts. Hold a new board to
   creepage distance: `NetReq(kind=, volts=)`, `Path(amps=)` and the stackup decide them and
   `pcbc check --constraints` prints them. If the printed number is wrong, the fix is in
   `stackup.py` / `constraints.py` with a test vector and its reference, not a literal in
-  `board.py`. `class_name=` and `layers=` are intent; `z_diff_ohm=90` is intent; `0.2288` is not.
+  `board.py`. `class_name=` and `layers=` are intent; `z_diff_ohm=90` is intent; `0.2303` is not.
 - Decide from a render. Renders are for a human at the end (`pcbc review`); the reports and
   the tests decide. If a report misses something a render shows, that is a missing rule in
   the tool: add the rule and its test, do not hand-place around it.

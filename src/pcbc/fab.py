@@ -338,6 +338,11 @@ def via_in_pad_blockers(hits: list[dict], design=None) -> list[dict]:
     return out
 
 
+def blocker_line(b: dict) -> str:
+    """One `via_in_pad_blockers` row as fab's error and the route stage's gate state it."""
+    return f"{b['pad']} [{b.get('net') or 'no net'}] via at ({b['via'][0]:g},{b['via'][1]:g}){' inside the pad' if b.get('inside') else ' over its edge'}"
+
+
 def _fiducial_sexp(ref: str, x: float, y: float) -> str:
     """One fiducial footprint: a 1 mm copper dot in a 2 mm mask opening, its reference hidden on the
     silkscreen exactly as the place stage's silk pass (`silk.legalize_silk`) leaves every `FID` reference, and one uuid per
@@ -649,6 +654,27 @@ def _sense_copper(doc, job) -> frozenset:
     return frozenset(out)
 
 
+def _lead_copper(doc, job) -> frozenset:
+    """`copper_bar.bar_key`s of every piece a tee's lead owns (`docs/net-path-physics.md` §1.2): the ampacity walk
+    rates a Path's trunk at its full current with this copper unbounded, and walks each lead at its share."""
+    from .copper_bar import bar_key
+
+    cs = job.constraints
+    if cs is None or not hasattr(cs, "link_by_key"):
+        return frozenset()
+    out = set()
+    for i in doc.items:
+        lk = cs.link_by_key(str(i.get("owner", "")))
+        if lk is None or not lk.lead:
+            continue
+        key = i.get("key") or [""]
+        if key[0] == "seg":
+            out.add(bar_key("seg", key[1], tuple(key[2]), tuple(key[3]), float(i.get("w") or 0.0)))
+        elif key[0] == "via":
+            out.add(bar_key("via", tuple(key[1])))
+    return frozenset(out)
+
+
 def _via_groups(doc) -> dict[tuple, tuple]:
     """`{(x, y): (members, landing_mm, landing layers)}` for every via the board's `pcbc:route_group:` roles name: a via group is
     joined by its own landings, never by distance (`docs/net-path-physics.md` §4.3), so the ampacity
@@ -715,7 +741,10 @@ def fab_job(
     components: Path | None = None,
     insert_fids: bool = True,
     design=None,
+    report_root: Path | None = None,
 ) -> dict:
+    """The fab package for `pcb`, written to `out_dir`. `report_root` is the layout directory `report.json`'s paths are written relative to: `out_dir`'s
+    parent unless the build writes `out_dir` staged (`staging.Stage`)."""
     pcb = Path(pcb)
     out_dir = Path(out_dir) if out_dir else _default_fab_dir(pcb)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -813,11 +842,11 @@ def fab_job(
     result["check"] = lock_fail
     if lock_fail:
         result["error"] = "pcbc check: " + "; ".join(lock_fail)
-        _write_notes(out_dir, job, result)
+        _write_notes(out_dir, job, result, report_root)
         return result
     if not cli.exists() and shutil.which(str(cli)) is None:
         result["error"] = f"kicad-cli not found ({cli})"
-        _write_notes(out_dir, job, result)
+        _write_notes(out_dir, job, result, report_root)
         return result
 
     drc_json = out_dir / "drc.json"
@@ -852,7 +881,7 @@ def fab_job(
         except DuplicateUuid as exc:
             result["copper_equal"] = False
             result["error"] = f"the fab board is not the routed board: the fab board carries a uuid twice: {exc}"
-            _write_notes(out_dir, job, result)
+            _write_notes(out_dir, job, result, report_root)
             return result
         except Exception:  # noqa: BLE001 - a board the decompiler cannot read is judged below
             pass
@@ -874,7 +903,7 @@ def fab_job(
             "kicad-cli DRC did not write json (need KiCad 10 for this board): "
             + err[-500:]
         )
-        _write_notes(out_dir, job, result)
+        _write_notes(out_dir, job, result, report_root)
         return result
     # (S1) The board fab exports is the board the route step's gates judged, **node for node**: every
     # segment, arc, via, zone and `pcbc:` role group by uuid and field, and every other top-level
@@ -894,14 +923,14 @@ def fab_job(
         if side:
             result["copper_equal"] = False
             result["error"] = "fab's sidecars are not the compiled job's: " + "; ".join(side)
-            _write_notes(out_dir, job, result)
+            _write_notes(out_dir, job, result, report_root)
             return result
     expected = expected_fab_board(pcb.read_text(), fids, work.parent.name)
     moved = fab_board_diff(expected, work.read_text())
     result["copper_equal"] = not moved
     if moved:
         result["error"] = "the fab board is not the routed board: " + "; ".join(moved[:6])
-        _write_notes(out_dir, job, result)
+        _write_notes(out_dir, job, result, report_root)
         return result
     # The BOM from the board that passed, never before (fifth review: a refused fab left a `bom.csv`
     # built from the refused board beside it).
@@ -913,7 +942,7 @@ def fab_job(
     if unconnected:
         shown = "; ".join(str(u.get("description", "")) for u in unconnected[:4])
         result["error"] = f"kicad-cli DRC: {len(unconnected)} unconnected item(s) on the fab board: {shown}"
-        _write_notes(out_dir, job, result)
+        _write_notes(out_dir, job, result, report_root)
         return result
     # 2-layer USB floor is 0.10. 4-layer JLCPCB standard is 0.127 mm (5 mil);
     # 0.16 was a house comfort value that flagged 0.15 mm via-seg scrapes the
@@ -930,9 +959,10 @@ def fab_job(
     text = work.read_text()
     # docs/direction.md §4c: each part's rotation and centre in JLC's own footprint's frame, registered against that
     # footprint (`cpl.py`); KiCad's `(at)` copied verbatim put KiCad's SOT-23-5 180 degrees off JLC's.
-    from .cpl import board_rows, cpl_csv, library_roots, note_lines
+    # The registration itself was decided when board.py loaded (`parts.record`, §4d); fab composes it with the board.
+    from .cpl import cpl_csv, note_lines, stored_rows
 
-    cpl_rows = board_rows(text, design, roots=library_roots(comp_root))
+    cpl_rows = stored_rows(text, design)
     result["cpl"] = note_lines(cpl_rows)
     result["cpl_fails"] = [r["fact"] for r in cpl_rows if r["fails"]]
     (out_dir / "cpl.csv").write_text(cpl_csv(cpl_rows, {r["ref"]: footprint_side_of(text, r["ref"]) for r in cpl_rows}))
@@ -963,39 +993,39 @@ def fab_job(
 
     if copper_err:
         result["error"] = f"kicad-cli DRC {len(copper_err)} copper error(s): " + drc_error_lines(copper_err, [n for n, _x, _y in fids])
-        _write_notes(out_dir, job, result)
+        _write_notes(out_dir, job, result, report_root)
         return result
     if blockers:
-        shown = "; ".join(f"{b['pad']} [{b.get('net') or 'no net'}] via at ({b['via'][0]:g},{b['via'][1]:g}){' inside the pad' if b.get('inside') else ' over its edge'}" for b in blockers)
+        shown = "; ".join(blocker_line(b) for b in blockers)
         result["error"] = f"{len(blockers)} via-in-pad on passives/mounting pegs, which JLC Standard assembly cannot take: {shown}"
-        _write_notes(out_dir, job, result)
+        _write_notes(out_dir, job, result, report_root)
         return result
     if missing_cpl:
         result["error"] = f"BOM refs missing from CPL: {', '.join(missing_cpl)}"
-        _write_notes(out_dir, job, result)
+        _write_notes(out_dir, job, result, report_root)
         return result
     smask = (result.get("silk") or {}).get("silk_mask") or []
     if smask:
         # The fab board is the routed board plus fiducials: an inserted fiducial's opening is measured here too.
         result["error"] = "the silkscreen is nearer a pad's mask opening than the fab prints: " + "; ".join(smask)
-        _write_notes(out_dir, job, result)
+        _write_notes(out_dir, job, result, report_root)
         return result
     if result["cpl_fails"]:
         result["error"] = "the placement file cannot give JLC's rotation: " + "; ".join(result["cpl_fails"])
-        _write_notes(out_dir, job, result)
+        _write_notes(out_dir, job, result, report_root)
         return result
 
     opens = unrouted_nets(text)
     result["unrouted"] = opens
     if opens:
         result["error"] = "unrouted net " + ", ".join(opens)
-        _write_notes(out_dir, job, result)
+        _write_notes(out_dir, job, result, report_root)
         return result
     via_fail = vias_on_no_via_nets(job, text)
     result["no_via_violations"] = via_fail
     if via_fail:
         result["error"] = "; ".join(via_fail)
-        _write_notes(out_dir, job, result)
+        _write_notes(out_dir, job, result, report_root)
         return result
     # Two different questions, and the S7 review is the reason they are two (findings 1, 2, 3, 7,
     # 12, 20). `power_ampacity_failures` is the **gate**: pcbc's own pattern copper, at the class
@@ -1025,7 +1055,8 @@ def fab_job(
     amp = sorted(set(amp + paths))
     result["ampacity"] = amp
     result["ampacity_bottleneck"] = power_bottlenecks(
-        job, text, redundant=_shield_copper(roles), groups=_via_groups(roles), sense_copper=_sense_copper(roles, job), necks=frozenset(n["key"] for n in necks[0])
+        job, text, redundant=_shield_copper(roles), groups=_via_groups(roles), sense_copper=_sense_copper(roles, job), necks=frozenset(n["key"] for n in necks[0]),
+        leads=_lead_copper(roles, job),
     )
     # The measurement only counted while it sat in `FAB_NOTES.md`: the build printed
     # `copper: verified`, `error: null`, exit 0, and an AI reading that shipped buck with 1.21 A of
@@ -1037,11 +1068,11 @@ def fab_job(
     )
     if amp:
         result["error"] = "; ".join(amp)
-        _write_notes(out_dir, job, result)
+        _write_notes(out_dir, job, result, report_root)
         return result
     if result["power_moves"] and os.environ.get("PCBC_STRICT_POWER", "").lower() in _ON:
         result["error"] = "power: " + "; ".join(result["power_moves"])
-        _write_notes(out_dir, job, result)
+        _write_notes(out_dir, job, result, report_root)
         return result
 
     layers = copper_gerber_layers(job.layers)
@@ -1085,7 +1116,7 @@ def fab_job(
         side = sidecars_not_compiled(design, job, work, name=side_name)
         if side:
             result["error"] = "fab's sidecars are not the compiled job's after the export: " + "; ".join(side)
-            _write_notes(out_dir, job, result)
+            _write_notes(out_dir, job, result, report_root)
             return result
     # A failed or partial export is an error, not a package (third review A3): every requested layer's
     # Gerber and both drill files must be on disk and each export must have exited 0.
@@ -1099,7 +1130,7 @@ def fab_job(
     if missing_lcsc:
         result["error"] = result.get("error") or f"BOM missing LCSC for {', '.join(missing_lcsc)}"
     result["dates_pinned"] = len(pin_dates(out_dir))
-    _write_notes(out_dir, job, result)
+    _write_notes(out_dir, job, result, report_root)
     return result
 
 
@@ -1604,7 +1635,7 @@ def _outline_words(result: dict, job: CompiledJob) -> str:
     return f"{w:g}×{h:g} mm ({getattr(job, 'outline_source', 'declared')})"
 
 
-def _write_notes(out_dir: Path, job: CompiledJob, result: dict) -> None:
+def _write_notes(out_dir: Path, job: CompiledJob, result: dict, report_root: Path | None = None) -> None:
     if result.get("error"):
         _clear_refused(out_dir)
         result["refused_board"] = str(out_dir / "refused.kicad_pcb")
@@ -1722,7 +1753,7 @@ def _write_notes(out_dir: Path, job: CompiledJob, result: dict) -> None:
     if result.get("error"):
         lines += ["## Error", "", result["error"], ""]
     (out_dir / "FAB_NOTES.md").write_text("\n".join(lines))
-    (out_dir / "report.json").write_text(json.dumps(_relative(result, out_dir.parent), indent=2, default=str) + "\n")
+    (out_dir / "report.json").write_text(json.dumps(_relative(result, report_root if report_root is not None else out_dir.parent), indent=2, default=str) + "\n")
 
 
 def _relative(value, root: Path):

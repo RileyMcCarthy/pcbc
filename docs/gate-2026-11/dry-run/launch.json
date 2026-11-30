@@ -1,0 +1,216 @@
+{
+ "buck/kicad-r1": {
+  "board_error_codes": [
+   "hygiene.fiducial",
+   "hygiene.grid",
+   "judge.angle",
+   "judge.entry",
+   "judge.junction",
+   "judge.width",
+   "parity.part_missing",
+   "verify.drc"
+  ],
+  "board_errors": 39,
+  "mode": "full",
+  "ok": false,
+  "spec": "buck.gate.star",
+  "spec_errors": []
+ },
+ "buck/kicad-r2": {
+  "board_error_codes": [
+   "hygiene.fiducial",
+   "hygiene.grid",
+   "judge.angle",
+   "judge.entry",
+   "judge.junction",
+   "judge.sliver",
+   "parity.part_missing",
+   "verify.drc",
+   "verify.via_current"
+  ],
+  "board_errors": 58,
+  "mode": "full",
+  "ok": false,
+  "spec": "buck.gate.star",
+  "spec_errors": []
+ },
+ "buck/limits-r1": {
+  "board_error_codes": [
+   "hygiene.fiducial",
+   "hygiene.grid",
+   "judge.entry",
+   "judge.junction",
+   "parity.part_missing",
+   "verify.drc"
+  ],
+  "board_errors": 35,
+  "mode": "full",
+  "ok": false,
+  "spec": "buck.gate.star",
+  "spec_errors": []
+ },
+ "buck/limits-r2": {
+  "board_error_codes": [
+   "hygiene.fiducial",
+   "hygiene.grid",
+   "judge.entry",
+   "judge.junction",
+   "parity.part_missing",
+   "verify.drc"
+  ],
+  "board_errors": 42,
+  "mode": "full",
+  "ok": false,
+  "spec": "buck.gate.star",
+  "spec_errors": []
+ },
+ "buck/pcbc-r1": {
+  "board_error_codes": [
+   "hygiene.fiducial",
+   "parity.board_only_attr",
+   "parity.part_missing",
+   "verify.drc",
+   "verify.sch_pcb"
+  ],
+  "board_errors": 36,
+  "mode": "full",
+  "ok": false,
+  "spec": "buck.gate.star",
+  "spec_errors": []
+ },
+ "buck/pcbc-r2": {
+  "board_error_codes": [
+   "hygiene.fiducial",
+   "judge.sliver",
+   "judge.width",
+   "parity.board_only_attr",
+   "parity.part_missing",
+   "verify.drc",
+   "verify.sch_pcb"
+  ],
+  "board_errors": 40,
+  "mode": "full",
+  "ok": false,
+  "spec": "buck.gate.star",
+  "spec_errors": []
+ },
+ "c3_usb/kicad-r1": {
+  "board_error_codes": [
+   "arbiter.setup",
+   "hygiene.fiducial",
+   "hygiene.grid",
+   "judge.angle",
+   "judge.entry",
+   "judge.junction",
+   "judge.open",
+   "judge.sliver",
+   "parity.footprint",
+   "parity.pad_gap",
+   "verify.drc"
+  ],
+  "board_errors": 193,
+  "mode": "full",
+  "ok": false,
+  "spec": "c3_usb.gate.star",
+  "spec_errors": []
+ },
+ "c3_usb/kicad-r2": {
+  "board_error_codes": [
+   "arbiter.setup",
+   "hygiene.fiducial",
+   "hygiene.grid",
+   "judge.angle",
+   "judge.entry",
+   "judge.junction",
+   "judge.open",
+   "judge.sliver",
+   "parity.footprint",
+   "parity.pad_gap",
+   "verify.drc"
+  ],
+  "board_errors": 135,
+  "mode": "full",
+  "ok": false,
+  "spec": "c3_usb.gate.star",
+  "spec_errors": []
+ },
+ "c3_usb/limits-r1": {
+  "board_error_codes": [
+   "hygiene.fiducial",
+   "hygiene.grid",
+   "judge.angle",
+   "judge.entry",
+   "judge.junction",
+   "judge.open",
+   "judge.sliver",
+   "parity.footprint",
+   "parity.pad_gap",
+   "verify.drc"
+  ],
+  "board_errors": 136,
+  "mode": "full",
+  "ok": false,
+  "spec": "c3_usb.gate.star",
+  "spec_errors": []
+ },
+ "c3_usb/limits-r2": {
+  "board_error_codes": [
+   "hygiene.fiducial",
+   "hygiene.grid",
+   "judge.angle",
+   "judge.entry",
+   "judge.junction",
+   "judge.open",
+   "judge.sliver",
+   "parity.footprint",
+   "parity.pad_gap",
+   "verify.drc"
+  ],
+  "board_errors": 153,
+  "mode": "full",
+  "ok": false,
+  "spec": "c3_usb.gate.star",
+  "spec_errors": []
+ },
+ "c3_usb/pcbc-r1": {
+  "board_error_codes": [
+   "hygiene.fiducial",
+   "judge.entry",
+   "judge.junction",
+   "judge.open",
+   "judge.sliver",
+   "judge.via_in_pad",
+   "parity.board_only_attr",
+   "parity.footprint",
+   "parity.pad_gap",
+   "verify.drc",
+   "verify.sch_pcb"
+  ],
+  "board_errors": 101,
+  "mode": "full",
+  "ok": false,
+  "spec": "c3_usb.gate.star",
+  "spec_errors": []
+ },
+ "c3_usb/pcbc-r2": {
+  "board_error_codes": [
+   "hygiene.fiducial",
+   "judge.bend",
+   "judge.entry",
+   "judge.junction",
+   "judge.open",
+   "judge.sliver",
+   "judge.via_in_pad",
+   "parity.board_only_attr",
+   "parity.footprint",
+   "parity.pad_gap",
+   "verify.drc",
+   "verify.sch_pcb"
+  ],
+  "board_errors": 102,
+  "mode": "full",
+  "ok": false,
+  "spec": "c3_usb.gate.star",
+  "spec_errors": []
+ }
+}

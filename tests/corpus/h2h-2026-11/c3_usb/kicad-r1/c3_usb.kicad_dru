@@ -1,0 +1,8 @@
+(version 1)
+# The supplied J1 footprint (HRO TYPE-C-31-M-12, EasyEDA) has its own GND and VBUS pads 0.100 mm apart
+# (pads A1B12/A4B9 and B1A12/B4A9: 0.7 mm wide copper on a 0.8 mm pitch). That is inside the profile's
+# 0.127 mm clearance and exactly at JLCPCB's published 0.10 mm floor. The footprint may not be changed,
+# so this one rule lets those pad pairs (and nothing else) down to the fab's published floor.
+(rule "J1 intrinsic GND-VBUS pad gap at the JLC 0.10 mm floor"
+	(condition "A.Type == 'Pad' && B.Type == 'Pad' && A.memberOfFootprint('J1') && B.memberOfFootprint('J1')")
+	(constraint clearance (min 0.1mm)))

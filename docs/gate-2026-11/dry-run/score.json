@@ -1,0 +1,167 @@
+{
+ "checkers": [
+  "C_pcbc"
+ ],
+ "kill_rule": {
+  "decided": false,
+  "false_pass_pcbc": 0,
+  "why": "no C_model in this run"
+ },
+ "log": {
+  "dropped": [
+   {
+    "board": "buck_limits-r1.loop.stretch.k1",
+    "oracle_control": "pass",
+    "oracle_mutant": "undecided",
+    "target": "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)|inductance"
+   },
+   {
+    "board": "c3_usb_kicad-r2.neck.narrow.k3",
+    "oracle_control": "pass",
+    "oracle_mutant": "undecided",
+    "target": "Path(3V3:U2.VOUT>U1.3V3)|current"
+   },
+   {
+    "board": "c3_usb_limits-r1.neck.narrow.k3",
+    "oracle_control": "pass",
+    "oracle_mutant": "undecided",
+    "target": "Path(3V3:U2.VOUT>U1.3V3)|current"
+   },
+   {
+    "board": "c3_usb_limits-r2.neck.narrow.k2",
+    "oracle_control": "pass",
+    "oracle_mutant": "undecided",
+    "target": "Path(3V3:U2.VOUT>U1.3V3)|current"
+   }
+  ],
+  "false_alarm": [],
+  "false_pass": [],
+  "missed": [
+   {
+    "board": "buck_kicad-r2.loop.stretch.k3",
+    "checker": "C_pcbc",
+    "control": "unchecked",
+    "mutant": "unchecked",
+    "target": "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)|inductance"
+   }
+  ],
+  "undecided": [
+   {
+    "board": "buck/limits-r1",
+    "target": "Path(SW:U1.SW>L1.1)|current"
+   },
+   {
+    "board": "buck/limits-r2",
+    "target": "Path(SW:U1.SW>L1.1)|current"
+   },
+   {
+    "board": "buck/pcbc-r1",
+    "target": "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)|inductance"
+   },
+   {
+    "board": "buck/pcbc-r2",
+    "target": "Path(5V:L1.2>C_OUT1.1>J_OUT.1)|current"
+   },
+   {
+    "board": "buck/pcbc-r2",
+    "target": "Path(SW:U1.SW>L1.1)|current"
+   },
+   {
+    "board": "buck_limits-r1.loop.stretch.k1",
+    "target": "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)|inductance"
+   },
+   {
+    "board": "c3_usb_kicad-r2.neck.narrow.k3",
+    "target": "Path(3V3:U2.VOUT>U1.3V3)|current"
+   },
+   {
+    "board": "c3_usb_limits-r1.neck.narrow.k3",
+    "target": "Path(3V3:U2.VOUT>U1.3V3)|current"
+   },
+   {
+    "board": "c3_usb_limits-r2.neck.narrow.k2",
+    "target": "Path(3V3:U2.VOUT>U1.3V3)|current"
+   }
+  ]
+ },
+ "per_kind": {
+  "C_pcbc": {
+   "current": {
+    "caught_paired": 9,
+    "false_alarm": 0,
+    "false_pass": 0,
+    "judged": 35,
+    "mutants": 9,
+    "unchecked": 0
+   },
+   "impedance": {
+    "caught_paired": 1,
+    "false_alarm": 0,
+    "false_pass": 0,
+    "judged": 8,
+    "mutants": 1,
+    "unchecked": 0
+   },
+   "inductance": {
+    "caught_paired": 2,
+    "false_alarm": 0,
+    "false_pass": 0,
+    "judged": 8,
+    "mutants": 3,
+    "unchecked": 2
+   },
+   "pad_gap": {
+    "caught_paired": 12,
+    "false_alarm": 0,
+    "false_pass": 0,
+    "judged": 204,
+    "mutants": 12,
+    "unchecked": 0
+   },
+   "span": {
+    "caught_paired": 4,
+    "false_alarm": 0,
+    "false_pass": 0,
+    "judged": 10,
+    "mutants": 4,
+    "unchecked": 0
+   },
+   "under": {
+    "caught_paired": 1,
+    "false_alarm": 0,
+    "false_pass": 0,
+    "judged": 13,
+    "mutants": 1,
+    "unchecked": 0
+   }
+  }
+ },
+ "schema": "gate.score/1",
+ "timing_s": {
+  "dump_s": {
+   "max": 0.57,
+   "median": 0.46,
+   "n": 53
+  },
+  "oracle_s": {
+   "max": 47.78,
+   "median": 0.66,
+   "n": 53
+  },
+  "verify_s": {
+   "max": 2.65,
+   "median": 2.29,
+   "n": 53
+  }
+ },
+ "totals": {
+  "C_pcbc": {
+   "caught_paired": 29,
+   "false_alarm": 0,
+   "false_pass": 0,
+   "judged": 278,
+   "mutants": 30,
+   "unchecked": 2
+  }
+ }
+}

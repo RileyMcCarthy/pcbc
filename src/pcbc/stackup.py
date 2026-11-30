@@ -7,10 +7,12 @@ Formulas and their references:
 
 - microstrip: Hammerstad and Jensen 1980, static, with the strip-thickness correction and the
   `(Z01(u1)/Z01(ur))^2` factor KiCad's `microstrip.cpp` keeps.
-- coupled_microstrip: Hammerstad and Jensen 1980 even/odd (Q1..Q10), static.
+- coupled_microstrip: Kirschning and Jansen 1984 even/odd (Q1..Q10), static, with Jansen 1978's
+  even/odd thickness widths assembled as Hammerstad and Jensen assemble the single strip.
 - stripline / stripline_asym: Wadell 1991 section 4.2.1 (Cohn with thickness) and the parallel
   combination for an asymmetric line.
-- cpwg: Ghione and Naldi 1987 conductor-backed coplanar waveguide, t = 0.
+- cpwg: Ghione and Naldi 1987 conductor-backed coplanar waveguide, with Gupta et al. 1996's
+  thickness widening on the air half.
 - ipc2221_width_mm / ipc2152_width_mm: IPC-2221B eq. 6-2 and the IPC-2152 chart fits
   (Figures 5-1, 5-8, 5-11 as digitised by mbedded.ninja).
 - via_amps: IPC-2221 internal curve on the plated barrel area.
@@ -388,7 +390,7 @@ STACKUPS: dict[str, Stackup] = {
         jlc_code="JLC04161H-7628",
         stack=_four_layer("7628", 0.2104, 4.4, 1.065),
         z_bias_se=0.9147,
-        z_bias_diff=0.8532,
+        z_bias_diff=0.8836,
         z_bias_source=_FITTED.format(code="7628"),
         rows=_ROWS_7628,
         **_FOUR_LAYER_LIMITS,
@@ -399,7 +401,7 @@ STACKUPS: dict[str, Stackup] = {
         jlc_code="JLC04161H-3313",
         stack=_four_layer("3313", 0.0994, 4.1, 1.265),
         z_bias_se=0.9058,
-        z_bias_diff=0.842,
+        z_bias_diff=0.8839,
         z_bias_source=_INTERPOLATED,
         **_FOUR_LAYER_LIMITS,
     ),
@@ -409,7 +411,7 @@ STACKUPS: dict[str, Stackup] = {
         jlc_code="JLC04161H-2116",
         stack=_four_layer("2116", 0.1164, 4.16, 1.265),
         z_bias_se=0.9058,
-        z_bias_diff=0.842,
+        z_bias_diff=0.8839,
         z_bias_source=_INTERPOLATED,
         **_FOUR_LAYER_LIMITS,
     ),
@@ -419,7 +421,7 @@ STACKUPS: dict[str, Stackup] = {
         jlc_code="JLC04161H-1080",
         stack=_four_layer("1080", 0.0764, 3.91, 1.265),
         z_bias_se=0.8968,
-        z_bias_diff=0.8308,
+        z_bias_diff=0.8842,
         z_bias_source=_FITTED.format(code="1080"),
         rows=_ROWS_1080,
         **_FOUR_LAYER_LIMITS,
@@ -628,29 +630,54 @@ def microstrip_reported_eeff(w: float, h: float, t: float, er: float) -> float:
 
 
 # ---------------------------------------------------------------------------------------------
-# C.3 Coupled microstrip, edge-coupled: Hammerstad and Jensen 1980 even/odd, static
+# C.3 Coupled microstrip, edge-coupled: Kirschning and Jansen 1984 even/odd, static, with Jansen's
+# 1978 even/odd thickness widths
 # ---------------------------------------------------------------------------------------------
 
 
-def coupled_microstrip(w: float, s: float, h: float, t: float, er: float) -> tuple[float, float, float, float]:
-    """(Ze, Zo, eps_e, eps_o) of an edge-coupled microstrip pair; Zdiff = 2 Zo.
+def _coupled_widths(u: float, g: float, th: float, er: float) -> tuple[float, float]:
+    """(u_e, u_o): the even- and odd-mode strip widths, over h, that stand in for strips of thickness
+    `th` (over h) in a medium of Dk `er`.
 
-    Hammerstad and Jensen 1980, "Coupled microstrip" (Q1..Q10 theirs; no dispersion). `z0` and
-    `eeff` are C.1's thickness-corrected single line at width `w`; `u = w/h` is the bare ratio
-    (not `ur`) and `g = s/h`, so thickness enters only through `z0` and `eeff`. Valid
-    0.1 <= u <= 10, 0.1 <= g <= 10. KiCad's `coupled_microstrip.cpp` uses separate even/odd
-    thickness widths, which is close on the 7628 rows (under 0.6 ohm) and not on the thin ones:
-    3.1 ohm at the 1080 90 ohm row and 4.5 ohm at its 100 ohm row (2.7 to 3.8 %). The per-stackup
-    bias of C.2 is fitted against JLC's published rows, so that difference is absorbed where a
-    row exists and is stated as `interpolated` or `formula only` where none does.
+    Jansen, "High-speed computation of single and coupled microstrip parameters including
+    dispersion, high-order modes, loss and finite strip thickness", IEEE MTT-26(2):75-82, Feb.
+    1978, as carried by Kirschning and Jansen 1984:
+
+        dt  = th / (g er)                                  the gap's sidewall term
+        du_e = du (1 - 0.5 exp(-0.69 du / dt))             the even mode keeps under half the
+        du_o = du_e + dt                                   inner-edge widening; the odd adds dt
+
+    `du` is the single strip's widening, here Hammerstad and Jensen's `_hj_du(u, th, er)` (C.1)
+    so that a pair pulled apart (`g -> inf`, `dt -> 0`) becomes C.1's own `ur`. The same rule at
+    `er = 1` gives the air-filled widths C.3 needs for `eps_e` and `eps_o`.
     """
-    if s <= 0:
-        raise ValueError(f"coupled_microstrip needs s > 0; got s={s}")
-    z0, eeff = microstrip(w, h, t, er)
-    u = w / h
-    g = s / h
+    if th <= 0:
+        return u, u
+    du = _hj_du(u, th, er)
+    dt = th / (g * er)
+    du_e = du * (1.0 - 0.5 * math.exp(-0.69 * du / dt))
+    return u + du_e, u + du_e + dt
+
+
+def _kj_even(u: float, g: float, er: float) -> tuple[float, float]:
+    """(Ze, eps_e) of a zero-thickness pair at width ratio `u`, gap ratio `g`: Kirschning and Jansen
+    1984's static even mode (`v`, Q1-Q4), with the zero-thickness H&J single line (C.1) at the same `u`."""
+    eeff = _hj_eeff(u, er)
+    z0 = _hj_z01(u) / math.sqrt(eeff)
     v = u * (20.0 + g * g) / (10.0 + g * g) + g * math.exp(-g)
     eps_e = (er + 1.0) / 2.0 + (er - 1.0) / 2.0 * (1.0 + 10.0 / v) ** (-_hj_a(v) * _hj_b(er))
+    q1 = 0.8695 * u**0.194
+    q2 = 1.0 + 0.7519 * g + 0.189 * g**2.31
+    q3 = 0.1975 + (16.6 + (8.4 / g) ** 6) ** -0.387 + math.log(g**10 / (1.0 + (g / 3.4) ** 10)) / 241.0
+    q4 = 2.0 * q1 / q2 / (u**q3 * math.exp(-g) + (2.0 - math.exp(-g)) * u**-q3)
+    ze = z0 * math.sqrt(eeff / eps_e) / (1.0 - z0 * math.sqrt(eeff) * q4 / ETA0)
+    return ze, eps_e
+
+
+def _kj_odd(u: float, g: float, er: float) -> tuple[float, float]:
+    """(Zo, eps_o) of a zero-thickness pair: Kirschning and Jansen 1984's static odd mode (Q1-Q10)."""
+    eeff = _hj_eeff(u, er)
+    z0 = _hj_z01(u) / math.sqrt(eeff)
     a_o = 0.7287 * (eeff - (er + 1.0) / 2.0) * (1.0 - math.exp(-0.179 * u))
     b_o = 0.747 * er / (0.15 + er)
     c_o = b_o - (b_o - 0.207) * math.exp(-0.414 * u)
@@ -660,7 +687,6 @@ def coupled_microstrip(w: float, s: float, h: float, t: float, er: float) -> tup
     q2 = 1.0 + 0.7519 * g + 0.189 * g**2.31
     q3 = 0.1975 + (16.6 + (8.4 / g) ** 6) ** -0.387 + math.log(g**10 / (1.0 + (g / 3.4) ** 10)) / 241.0
     q4 = 2.0 * q1 / q2 / (u**q3 * math.exp(-g) + (2.0 - math.exp(-g)) * u**-q3)
-    ze = z0 * math.sqrt(eeff / eps_e) / (1.0 - z0 * math.sqrt(eeff) * q4 / ETA0)
     q5 = 1.794 + 1.14 * math.log(1.0 + 0.638 / (g + 0.517 * g**2.43))
     q6 = 0.2305 + math.log(g**10 / (1.0 + (g / 5.8) ** 10)) / 281.3 + math.log(1.0 + 0.598 * g**1.154) / 5.1
     q7 = (10.0 + 190.0 * g * g) / (1.0 + 82.3 * g**3)
@@ -668,7 +694,47 @@ def coupled_microstrip(w: float, s: float, h: float, t: float, er: float) -> tup
     q9 = math.log(q7) * (q8 + 1.0 / 16.5)
     q10 = (q2 * q4 - q5 * math.exp(math.log(u) * q6 * u**-q9)) / q2
     zo = z0 * math.sqrt(eeff / eps_o) / (1.0 - z0 * math.sqrt(eeff) * q10 / ETA0)
+    return zo, eps_o
+
+
+def coupled_microstrip(w: float, s: float, h: float, t: float, er: float) -> tuple[float, float, float, float]:
+    """(Ze, Zo, eps_e, eps_o) of an edge-coupled microstrip pair; Zdiff = 2 Zo, k = (Ze - Zo)/(Ze + Zo).
+
+    The zero-thickness pair is Kirschning and Jansen, "Accurate wide-range design equations for the
+    frequency-dependent characteristic of parallel coupled microstrip lines", IEEE MTT-32(1):83-90,
+    Jan. 1984 (errata MTT-33(3):288, 1985), static (no dispersion), built on the H&J single line.
+    Thickness is Jansen 1978's even/odd widths (`_coupled_widths`), assembled the way Hammerstad and
+    Jensen 1980 assemble the single strip (C.1): each mode's impedance is the zero-thickness form at
+    its dielectric-filled width, `Ze = Ze0(u_e(er))`, `Zo = Zo0(u_o(er))`; each mode's permittivity
+    carries the air-filled widening too, `eps_m = eps_m0(u_m(er)) (Za_m(u_m(1)) / Za_m(u_m(er)))^2`
+    with `Za` the same form at `er = 1`. The gap `g = s/h` is not narrowed.
+
+    Why: the earlier pcbc fed C.1's thickness-corrected `z0, eeff` into the Q-terms at the bare
+    `u`, which widens both modes alike. The odd mode's extra capacitance is between the two
+    sidewalls across the gap, so that form read Zo 6 to 12 % high and Ze low, Zdiff +6.5 to
+    +11.9 % and k 21 to 70 % low against openEMS with 35 um copper, while the zero-thickness twin
+    agreed to 0.3 % (docs/impedance.md). This form reads Zdiff -4.7 to +4.3 % on the same rows.
+
+    Valid 0.1 <= u <= 10, 0.1 <= g <= 10 (KJ 1984; 1 <= er <= 18). Note the limit `g -> inf` is
+    H&J's own single strip `Z01(ur)/sqrt(eeff(ur))`, without KiCad's `q_t` term that C.1 keeps.
+    """
+    if w <= 0 or s <= 0 or h <= 0 or er < 1 or t < 0:
+        raise ValueError(f"coupled_microstrip needs w, s, h > 0, t >= 0, er >= 1; got w={w}, s={s}, h={h}, t={t}, er={er}")
+    u, g, th = w / h, s / h, t / h
+    ue, uo = _coupled_widths(u, g, th, er)
+    ze, eps_e = _kj_even(ue, g, er)
+    zo, eps_o = _kj_odd(uo, g, er)
+    if th > 0:
+        ue1, uo1 = _coupled_widths(u, g, th, 1.0)
+        eps_e *= (_kj_even(ue1, g, 1.0)[0] / _kj_even(ue, g, 1.0)[0]) ** 2
+        eps_o *= (_kj_odd(uo1, g, 1.0)[0] / _kj_odd(uo, g, 1.0)[0]) ** 2
     return ze, zo, eps_e, eps_o
+
+
+def coupling_k(w: float, s: float, h: float, t: float, er: float) -> float:
+    """The backward (near-end) coupling coefficient of the pair, `(Ze - Zo)/(Ze + Zo)`."""
+    ze, zo, _, _ = coupled_microstrip(w, s, h, t, er)
+    return (ze - zo) / (ze + zo)
 
 
 def zdiff(w: float, s: float, h: float, t: float, er: float) -> float:
@@ -721,7 +787,7 @@ def exact_stripline(w: float, b: float, er: float) -> float:
 
 
 # ---------------------------------------------------------------------------------------------
-# C.5 Coplanar waveguide with ground: Ghione and Naldi 1987, t = 0
+# C.5 Coplanar waveguide with ground: Ghione and Naldi 1987, with Gupta's thickness widening
 # ---------------------------------------------------------------------------------------------
 
 
@@ -741,23 +807,56 @@ def _k_ratio(k: float) -> float:
     return elliptic_k(k) / elliptic_k(math.sqrt(1.0 - k * k))
 
 
-def cpwg(w: float, s: float, h: float, er: float) -> tuple[float, float]:
+def gupta_cpw_delta(w: float, t: float) -> float:
+    """The edge widening of a coplanar strip of width `w` and thickness `t`:
+    `D = (1.25 t / pi) (1 + ln(4 pi w / t))`. Gupta, Garg, Bahl and Bhartia, *Microstrip Lines and
+    Slotlines*, 2nd ed., Artech House 1996, ch. 7 (CPW with finite strip thickness); the same form
+    is Simons, *Coplanar Waveguide Circuits, Components, and Systems*, Wiley 2001, section 2.2,
+    which states `k_e = S_e/(S_e + 2 W_e)`, `S_e = S + D`, `W_e = W - D`, `k_e ~ k + (1 - k^2) D / 2W`
+    (`S` the strip, `W` the slot: the strip's and the two grounds' edges each move out by `D/2`)."""
+    return (1.25 * t / math.pi) * (1.0 + math.log(4.0 * math.pi * w / t)) if t > 0 else 0.0
+
+
+CPWG_SLOT_FLOOR = 0.05  # the narrowest effective slot, as a fraction of the drawn one (see cpwg)
+
+
+def cpwg(w: float, s: float, h: float, er: float, t: float = 0.0) -> tuple[float, float]:
     """(Z0, eeff) of a conductor-backed coplanar waveguide: track `w`, gap `s` to the flanking
-    pour, dielectric `h` to the ground plane. Ghione and Naldi 1987 eqs. 6-7; KiCad 10
-    `coplanar.cpp` (`backMetal`). Thickness is not applied (t = 0). Validity `s/h <= 1`."""
-    if w <= 0 or s <= 0 or h <= 0:
-        raise ValueError(f"cpwg needs w, s, h > 0; got w={w}, s={s}, h={h}")
-    k1 = w / (w + 2.0 * s)
+    pour, dielectric `h` to the ground plane, copper `t` (strip and pour alike).
+
+    Zero thickness is Ghione and Naldi 1987 eqs. 6-7 (KiCad 10 `coplanar.cpp`, `backMetal`): the
+    line's capacitance is an air half over the copper, `2 e0 K(k1)/K(k1')`, `k1 = w/(w + 2s)`, and a
+    dielectric half to the plane, `2 e0 er K(k3)/K(k3')`, `k3 = tanh(pi w/4h)/tanh(pi(w + 2s)/4h)`.
+
+    Thickness: the sidewalls face each other across the slot above the substrate, so their
+    capacitance is in air. pcbc widens the air half only, at Gupta's `k1e = (w + D)/(w + 2s - D)`
+    (`gupta_cpw_delta`), and leaves the dielectric half at `k3`:
+
+        C/2e0 = q1(k1e) + er q3(k3),   Ca/2e0 = q1(k1e) + q3(k3),   q(k) = K(k)/K(k')
+        eeff  = C/Ca,                  Z0 = (eta0/2) / sqrt((q1e + er q3)(q1e + q3))
+
+    Gupta's own CPW recipe also narrows the slot in the dielectric half and then pulls eeff down
+    by `0.7 (eeff - 1)(t/W)/(K/K' + 0.7 t/W)`; that is the same air-capacitance statement made a
+    second way, and on a backed line applying both read 5 to 12 % low against openEMS, where this
+    form reads -1.1 to +3.9 % (docs/impedance.md). Validity: Ghione-Naldi `s/h <= 1` (C.5's
+    `bare_z0` takes the smaller of this and the microstrip beyond); Gupta's widening assumes
+    `t << s`. Where `D` would close the slot (`s - D < 0.05 s`, far outside that), the effective
+    slot is held at `0.05 s` so a width solve stays monotone instead of raising.
+    """
+    if w <= 0 or s <= 0 or h <= 0 or t < 0:
+        raise ValueError(f"cpwg needs w, s, h > 0, t >= 0; got w={w}, s={s}, h={h}, t={t}")
     k3 = math.tanh(math.pi * w / (4.0 * h)) / math.tanh(math.pi * (w + 2.0 * s) / (4.0 * h))
     if k3 >= 1.0 - 1e-12:
         # Both tanh arguments saturate (w + 2s >= about 24 h): the flanking pour is electrically
         # far in units of h and the plane below dominates, so the structure IS a microstrip.
         # Left to K(k3) this raised ValueError, and the bisection in `solve_width` probes
         # 3.04 mm on its first step, so every CPWG width solve on a thin prepreg crashed.
-        return microstrip(w, h, 0.0, er)
+        return microstrip(w, h, t, er)
+    d = min(gupta_cpw_delta(w, t), (1.0 - CPWG_SLOT_FLOOR) * s)
+    k1 = (w + d) / (w + 2.0 * s - d)
     q1 = _k_ratio(k1)
     q3 = _k_ratio(k3)
-    eeff = 1.0 + q3 * (er - 1.0) / (q1 + q3)
+    eeff = (q1 + er * q3) / (q1 + q3)
     z0 = (ETA0 / 2.0) / ((q1 + q3) * math.sqrt(eeff))
     return z0, eeff
 
@@ -802,7 +901,7 @@ def bare_z0(w_mm: float, stack: Stackup, layer: str = "F.Cu", pour_gap: float | 
         z_ms = microstrip(w_mm, h, t, er)[0]
         if pour_gap is None:
             return z_ms
-        z_cp = cpwg(w_mm, pour_gap, h, er)[0]
+        z_cp = cpwg(w_mm, pour_gap, h, er, t)[0]
         return z_cp if pour_gap / h <= 1.0 else min(z_cp, z_ms)
     h1, h2, er1, er2 = _inner_heights(stack, layer)
     return stripline_asym(w_mm, h1, h2, stack.copper_t(layer), er1, er2)

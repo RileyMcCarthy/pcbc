@@ -344,16 +344,20 @@ async function main() {
     while (!contexts.has(frameId) && Date.now() < deadline) await sleep(50);
     if (!contexts.has(frameId)) throw new Error("no script context in the review page frame");
     const { ctx, session } = contexts.get(frameId);
-    const ev = async (expression) => {
-      const r = await cdp.send("Runtime.evaluate", { expression, contextId: ctx, returnByValue: true, awaitPromise: true },
-        session);
+    const ev = async (expression, extra = {}) => {
+      const r = await cdp.send("Runtime.evaluate", { expression, contextId: ctx, returnByValue: true, awaitPromise: true,
+        ...extra }, session);
       if (r.exceptionDetails) throw new Error("harness evaluate failed: " + JSON.stringify(r.exceptionDetails));
       return r.result.value;
     };
     // the on-load hosts install their fetch at 'load': open the tab after it, like a person would
     await ev(`new Promise(r => document.readyState === "complete" ? r(true) : addEventListener("load", () => r(true)))`);
     await sleep(100);
-    await ev(`(document.querySelector('nav [data-tab="three"]') || {click(){}}).click(), true`);
+    // Open the 3D tab as a person does: a click that carries user activation. Clicking the <label> focuses its radio
+    // input, and a scripted click has no activation, which Chrome 158 reports from the sandboxed frame as a log error
+    // the page did not cause: "Permissions policy violation: focus-without-user-activation is not allowed in this
+    // document". Runtime.evaluate's userGesture gives the click that activation.
+    await ev(`(document.querySelector('nav [data-tab="three"]') || {click(){}}).click(), true`, { userGesture: true });
     let state = null;
     while (Date.now() < deadline) {
       state = await ev(`(() => { const v = document.getElementById("board-3d"), s = document.getElementById("board-3d-status");

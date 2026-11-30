@@ -25,9 +25,10 @@ def pytest_collection_modifyitems(config, items):
 
 
 # What `--shard` deals out by: each test's seconds on GitHub's ubuntu runner with KiCad 10.0.8 (setup, call and
-# teardown), as the suite-with-kicad shards' `--durations=25` printed them on 2026-11-30 (PR #5, runs 46390407407 and
-# 46401235607): the 152 slowest, 6.8 h of the suite's 7.6 h. A test not in the file was under each shard's 25th
-# (about 10 s), and the rest of the suite took 1.3 s a test. A stale entry only balances the shards less well.
+# teardown), the longest the suite-with-kicad shards' `--durations=25` printed for it on 2026-11-30 (PR #5, runs
+# 46390407407, 46401235607 and 46473416842; the same test took 1 h in one and 1 h 46 min in another). A test not in
+# the file was under each shard's 25th (about 10 s), and the rest of the suite took 1.3 s a test. A stale entry only
+# balances the shards less well.
 SHARD_DURATIONS = Path(__file__).with_name("shard_durations.json")
 SHARD_DEFAULT_S, SHARD_DEFAULT_KICAD_S = 1.5, 8.0
 

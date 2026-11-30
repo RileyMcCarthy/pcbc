@@ -24,8 +24,8 @@ jobs:
   # PCBC_REQUIRE_KICAD=1: every test, the `kicad` ones included, and every unmarked one that does more when it finds
   # kicad-cli), spread over eight runners by the tests' measured time (tests/conftest.py --shard,
   # tests/shard_durations.json). In one step it took more than GitHub's six-hour job limit on main at 666e91d and
-  # 5646bbb, which kills a job with no summary. pytest-timeout fails a test that hangs with its stack instead (the
-  # slowest test, in test_tool, takes about an hour on the runner).
+  # 5646bbb, which kills a job with no summary. pytest-timeout fails a test that hangs with its stack instead, after
+  # three hours, half the job limit (the slowest test, in test_tool, took 1 h to 1 h 46 min on the runner).
   suite-with-kicad:
     runs-on: ubuntu-24.04
     strategy:
@@ -48,7 +48,7 @@ jobs:
           kicad-cli version | grep -q '^10\.' || { echo "need KiCad 10.x"; exit 1; }
       - run: pip install -e ".[dev]" pytest-timeout
       - name: Unit tests including kicad, shard ${{ matrix.shard }} of 8
-        run: pytest -q --tb=short --shard ${{ matrix.shard }}/8 --durations=25 --timeout=7200
+        run: pytest -q --tb=short --shard ${{ matrix.shard }}/8 --durations=25 --timeout=10800
         env:
           PCBC_REQUIRE_KICAD: "1"
       - uses: actions/upload-artifact@v4

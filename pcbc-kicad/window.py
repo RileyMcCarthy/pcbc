@@ -159,6 +159,7 @@ class AddDialog(wx.Dialog):
             side.Add(b, 0, wx.BOTTOM, 4)
         self.extra = wx.TextCtrl(self, style=wx.TE_PROCESS_ENTER)
         self.extra.SetHint("net, REF:NUMBER or part, Enter")
+        self.extra.SetMinSize(self.extra.GetSizeFromTextSize(self.extra.GetTextExtent(self.extra.GetHint()).x))  # its hint whole
         self.extra.Bind(wx.EVT_TEXT_ENTER, self.append)
         side.Add(self.extra, 0, wx.EXPAND)
         row.Add(side, 0, wx.LEFT, 6)

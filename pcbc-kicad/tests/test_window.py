@@ -622,6 +622,18 @@ class TheWxWindow(unittest.TestCase):
             self.assertEqual(d.GetSize().width, width, at)
         d.Destroy()
 
+    def test_the_add_dialogs_entry_shows_its_whole_hint(self):
+        """§37.15: the entry beside Up and Down took wx's default width, which cut its hint at "REF:NUMBE". It is as
+        wide as wx says a field must be to show the whole hint, inside the dialog."""
+        import window
+
+        d = window.AddDialog(None, [], {"Ground": {"doc": "The ground net.", "positional": [{"name": "net"}], "named": []}})
+        hint = d.extra.GetHint()
+        self.assertEqual(hint, "net, REF:NUMBER or part, Enter")
+        self.assertGreaterEqual(d.extra.GetSize().width, d.extra.GetSizeFromTextSize(d.extra.GetTextExtent(hint).x).x)
+        self.assertLessEqual(d.extra.GetRect().GetRight(), d.GetClientRect().GetRight())
+        d.Destroy()
+
     def test_the_set_dialog_offers_gap_only_where_it_may_stand(self):
         import window
 

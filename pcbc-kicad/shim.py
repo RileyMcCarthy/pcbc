@@ -306,6 +306,14 @@ def drc_not_run(status, message):
     return f"KiCad DRC not run: {status} {message}".strip()
 
 
+def drc_exclusions_held(held):
+    """Why Verify physics did not start KiCad's DRC task (§34.1, §34.6 step 4): the board holds `held` DRC exclusions,
+    and the task keeps only those whose violation it reports again (a schematic-parity one never, since the task does
+    not test parity; a stale one never), which KiCad then writes to `.kicad_pro` at the next save or close."""
+    return (f"KiCad DRC not run: the board holds {held} DRC exclusion{'' if held == 1 else 's'}, and KiCad's DRC task "
+            "would drop each one whose violation it does not report again; run DRC from Inspect > Design Rules Checker")
+
+
 def drc_failed(state, message):
     """Why a started DRC task ended without a result: the owner's own DRC running (§34.6 step 4), or the task's state
     and KiCad's message."""

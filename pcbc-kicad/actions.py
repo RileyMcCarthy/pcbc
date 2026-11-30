@@ -132,7 +132,7 @@ def schematic_hierarchy(client, doc):
 def run_drc(client, board_filename):
     """KiCad's DRC as a task (`StartDrcTask`, then `GetTaskStatus` until it ends, then `GetDrcTaskResult`): the result
     as a dict, or (state, message) when the task did not complete. The task deletes every marker on the board first, as
-    the DRC dialog does (§34.1)."""
+    the DRC dialog does, and keeps only the exclusions whose violation it reports again (§34.1)."""
     token = client.call(_board_tasks.StartDrcTask(board=_board_doc(board_filename))).token
     deadline = time.monotonic() + TASK_LIMIT_S
     while True:

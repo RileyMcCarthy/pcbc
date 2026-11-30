@@ -202,8 +202,10 @@ def jump(client, editor, names, board, sheet):
 def verify_physics(client, pcbc, project, env=None):
     """Verify physics in the window of `project` (§34.6): the live board through `SaveDocumentToString` into
     `.pcbc/live/`, fast verify of it on the saved project, then KiCad's DRC as a task; pcbc's findings first, then
-    KiCad's markers. A DRC KiCad refuses (routing, a DRC already running) leaves pcbc's findings and says why. KiCad's
-    open board must be the window's project's (`window_board`)."""
+    KiCad's markers. A DRC KiCad refuses (routing, a DRC already running) leaves pcbc's findings and says why. The task
+    runs only on a board that holds no DRC exclusion: it keeps only the exclusions whose violation it reports again,
+    and KiCad writes what it kept to `.kicad_pro` at the next save or close (§34.1), so on a board with exclusions the
+    window says so instead. KiCad's open board must be the window's project's (`window_board`)."""
     t0 = time.perf_counter()
     path, stem, board = window_board(client, project)
     r = Result("Verify physics", path, board)
@@ -220,11 +222,15 @@ def verify_physics(client, pcbc, project, env=None):
     r.rows = shim.pcbc_rows(r.doc)
     t = time.perf_counter()
     try:
-        drc = actions.run_drc(client, board)
-        if isinstance(drc, tuple):
-            r.notes.append(shim.drc_failed(*drc))
+        held = actions.board_rules(client, board).get("exclusions", [])
+        if held:
+            r.notes.append(shim.drc_exclusions_held(len(held)))
         else:
-            r.rows.extend(shim.kicad_rows(drc))
+            drc = actions.run_drc(client, board)
+            if isinstance(drc, tuple):
+                r.notes.append(shim.drc_failed(*drc))
+            else:
+                r.rows.extend(shim.kicad_rows(drc))
     except Refused as e:
         r.notes.append(shim.drc_not_run(e.status, e.message))
     r.timed("drc", t)

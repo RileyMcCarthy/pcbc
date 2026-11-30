@@ -30,8 +30,11 @@ Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-
    `~/Library/Caches/kicad/10.99/python-environments/org.pcbc.physics/bin/python -c "import wx, google.protobuf, pynng; print(wx.version(), google.protobuf.__version__, pynng.__version__)"`;
    (c) roughly how long it took.
 4. **The checklist projects.** `OWNER/buck` and `OWNER/MaD_Edge` (P1's: a copy of buck kicad-r1 and a copy of your
-   MaD_Edge, each with a physics file and one DRC exclusion seeded in its `.kicad_pro`), and `OWNER/flat/buck` (P2's: buck
-   kicad-r1 with appendix A.2 as its physics file, every field of which the window can write). The buck sheets are
+   MaD_Edge, each with a physics file; buck's `.kicad_pro` holds one seeded DRC exclusion, MaD_Edge's none, since
+   Verify physics runs no KiCad DRC on a board with exclusions, §34.6 step 4), and `OWNER/flat/buck` (P2's: buck
+   kicad-r1 with appendix A.2 as its physics file, every field of which the window can write; no exclusion). An
+   `OWNER` made before the exclusions fix of 2026-11-29 (§37.16) has an exclusion in MaD_Edge too, and seeds that lack
+   their marker's layer: make it again (below). The buck sheets are
    saved by the pinned KiCad, so they open with no edits (the corpus's own, written by an older build, opens marked
    modified and would show "unsaved edits (sheet)" with nothing edited). To make them again:
    remove `OWNER`, then in `RUST/pcbc-kicad`:
@@ -67,8 +70,9 @@ Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-
    states 0.8 mm), and whether it took a reload to get it. Do the same from a pad of net VIN (pcbc:VIN states 0.541 mm,
    under `Power`'s 1 mm: the list of step 7.5 said so). Undo the tracks (Ctrl+Z) afterwards.
 9. **Verify physics press to window rows ≤ 2 s, circuit cache warm; the cold time and the DRC task's time.** On
-   `OWNER/buck`: press **Verify physics** and time from the press to the rows showing (a stopwatch). Press it again
-   (cache warm) and time it. Then delete `OWNER/buck/.pcbc/circuit.net` and press once more (cold).
+   `OWNER/flat/buck` (no exclusion, so the DRC task runs; on `OWNER/buck` it does not, §34.6 step 4): press **Verify
+   physics** and time from the press to the rows showing (a stopwatch). Press it again (cache warm) and time it. Then
+   delete `OWNER/flat/buck/.pcbc/circuit.net` and press once more (cold).
    **Record:** the three press-to-rows times, and the window's status line, which gives each step's milliseconds
    (`board`, `pcbc`, `drc`, `total`). Headless (no GUI), Verify physics took 0.50 s cold and 0.10 s warm on this board (§37.2).
 10. **Verify physics and Full check write none of your files.** On `OWNER/buck`, with the board saved and unmodified:
@@ -77,14 +81,14 @@ Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-
     2. Press **Verify physics**, then **Full check**.
     3. Run the same `shasum` line. **Record:** every sha equal before and after, and that
        `.pcbc/verify/live/fast.json` and `.pcbc/verify/live/full.json` now exist.
-11. **During an interactive route.** On `OWNER/buck`: press X on a pad and leave the route running (do not finish
+11. **During an interactive route.** On `OWNER/flat/buck`: press X on a pad and leave the route running (do not finish
     it). Press **Verify physics** (toolbar, or Tools > External Plugins).
     **Record:** whether the press reached the plugin while routing (if pressing ends the route, say so); whether the
     window lists pcbc's findings and says "KiCad DRC not run: finish the route". Then, still routing if you can, select
     a pcbc row and press **Jump**. **Record:** the status bar's message (expected "KiCad is busy (finish the route or
     the dialog): FocusOnItems was not done"). Finish or cancel the route, press Jump again, **Record** whether the view
     zooms to the item.
-    Then **while KiCad's own DRC runs**: close buck, open `OWNER/MaD_Edge` (the larger board), open Inspect > Design
+    Then **while KiCad's own DRC runs**: close buck, open `OWNER/MaD_Edge` (the larger board, no exclusion), open Inspect > Design
     Rules Checker, tick "Refill all zones before performing DRC", press **Run DRC** and at once press **Verify
     physics**. **Record:** whether the press reached the plugin while the DRC ran (if KiCad held it until the DRC
     ended, say so), and the window's note: the design expects "KiCad DRC not run: a DRC is already running" (KiCad
@@ -92,7 +96,7 @@ Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-
     `kicad-cli api-server` accepted a second `StartDrcTask` sent at once, 5 of 5 on buck and MaD_Edge, so no
     headless run reaches either busy path).
 12. **After Verify physics the undo and redo lists are as before and the board is not marked modified.** On a freshly
-    opened `OWNER/buck`: move one footprint (M), then Ctrl+Z, so Redo holds that move. Note the Edit menu's Undo and
+    opened `OWNER/flat/buck` (no exclusion, so the DRC task runs): move one footprint (M), then Ctrl+Z, so Redo holds that move. Note the Edit menu's Undo and
     Redo entries, and whether the title shows the board modified (`*`). Press **Verify physics** and let it finish.
     **Record:** the Edit menu's Undo and Redo entries are as noted (Ctrl+Shift+Z still redoes the move), and the
     modified mark is as before. `VENV/bin/python RUST/pcbc-kicad/tests/gui_steps.py OWNER state` prints KiCad's own
@@ -113,11 +117,20 @@ Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-
 14. **Exclusions in the GUI.** Open `OWNER/buck/buck.kicad_pro` (its `.kicad_pro` holds one seeded exclusion).
     1. Before any DRC: Inspect > Design Rules Checker, and look at the board. **Record:** whether the seeded
        exclusion shows as an excluded marker after the load, before a DRC run (and on the dialog's Exclusions count).
-    2. `VENV/bin/python RUST/pcbc-kicad/tests/gui_steps.py OWNER push-exclusion` (pushes one more exclusion through
+    2. **The plugin's checks keep your exclusions** (§37.16; the GUI pass of 2026-11-29 lost them). Close the DRC
+       dialog without running it. In Terminal:
+       `python3 -c "import json; print(json.dumps(json.load(open('OWNER/buck/buck.kicad_pro'))['board']['design_settings']['drc_exclusions'], sort_keys=True))"`
+       and keep the line. Press **Verify physics**. The window's notes should say "KiCad DRC not run: the board holds 1
+       DRC exclusion, and KiCad's DRC task would drop each one whose violation it does not report again; run DRC from
+       Inspect > Design Rules Checker". Press **Full check**, then **Sync rules** and **Apply**. Close the PCB editor
+       (Discard Changes if asked: Apply marks the board modified). KiCad writes the project's settings as it closes,
+       Sync's classes among them (CHECKLIST.results.md bug 3), so compare only the exclusions: run the same line again.
+       **Record:** the note, and whether the two lines are equal. Then open the PCB editor again.
+    3. `VENV/bin/python RUST/pcbc-kicad/tests/gui_steps.py OWNER push-exclusion` (pushes one more exclusion through
        `SetBoardDesignRules`, on the first marker of a DRC task). Then run DRC from the dialog.
        `VENV/bin/python RUST/pcbc-kicad/tests/gui_steps.py OWNER exclusions`. **Record:** whether the pushed exclusion
        survives the dialog's DRC (headless, the API's DRC task dropped it, §34.1), and whether the seeded one does.
-    3. Close the project without saving.
+    4. Close the project without saving.
 
 ## Items of §34.11.1 row P2: the physics window
 

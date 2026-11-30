@@ -161,6 +161,12 @@ class TheRows(unittest.TestCase):
         self.assertEqual(shim.drc_failed("TS_FAILED", "DRC tool is not available"), "KiCad DRC did not complete: TS_FAILED DRC tool is not available")
         self.assertEqual(shim.drc_failed("TS_RUNNING", "still running after 300 s"), "KiCad DRC did not complete: TS_RUNNING still running after 300 s")
 
+    def test_a_board_with_exclusions_gets_no_drc_task_and_is_told_why(self):
+        """The DRC task keeps only the exclusions whose violation it reports again (§34.1), so Verify physics does not
+        start it on a board that holds any, and says so in words that count them."""
+        self.assertEqual(shim.drc_exclusions_held(1), "KiCad DRC not run: the board holds 1 DRC exclusion, and KiCad's DRC task would drop each one whose violation it does not report again; run DRC from Inspect > Design Rules Checker")
+        self.assertIn("holds 2 DRC exclusions,", shim.drc_exclusions_held(2))
+
     def test_a_refusal_is_never_success(self):
         self.assertEqual(shim.refusal("FocusOnItems", "AS_BUSY", ""), "KiCad is busy (finish the route or the dialog): FocusOnItems was not done")
         self.assertEqual(

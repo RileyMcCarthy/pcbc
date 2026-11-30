@@ -59,21 +59,38 @@ def edge_physics(d):
         f.write(text)
 
 
+# The fields KiCad clears from a marker before it keys an exclusion by the rest (`canonicalizeExclusion`,
+# drc_exclusion.cpp at the pin). The key keeps the type, position, items, marker type and, for the types whose
+# identity needs it (a starved thermal among them), the layer (pcb_marker.cpp:121-146): an exclusion written without
+# the layer of such a marker never matches it (§37.16).
+UNKEYED = ("violating_rule", "description", "severity", "excluded")
+
+
+def exclusions_on_disk(d, stem):
+    with open(os.path.join(d, f"{stem}.kicad_pro"), encoding="utf-8") as f:
+        return json.load(f)["board"]["design_settings"].get("drc_exclusions", [])
+
+
+def write_exclusions(d, stem, exclusions):
+    pro = os.path.join(d, f"{stem}.kicad_pro")
+    with open(pro, encoding="utf-8") as f:
+        j = json.load(f)
+    j["board"]["design_settings"]["drc_exclusions"] = exclusions
+    with open(pro, "w", encoding="utf-8") as f:
+        json.dump(j, f, indent=2)
+
+
 def seed_exclusion(d, stem):
-    """A DRC exclusion in the project's `.kicad_pro`, written in the form the pin writes one (§34.15: the marker's type,
-    position, items and marker type, and a comment) on a marker KiCad's own DRC gives this board, so KiCad loads it
-    as an excluded marker."""
+    """A DRC exclusion in the project's `.kicad_pro` on the first marker KiCad's own DRC gives this board, written as
+    KiCad writes one (the marker less the fields it does not key on, `UNKEYED`, its layer kept; and a comment), so
+    KiCad loads it as an excluded marker and a DRC that reports the violation again keeps it (§34.1). On MaD_Edge it
+    is a starved thermal on In1.Cu; on buck, whose only markers headless are library checks, it is one that kicad-cli
+    reports otherwise (§34.1), so KiCad's GUI DRC may not report it again."""
     with Server(d, stem) as s:
         s.open_board()
         drc = actions.run_drc(s.client, f"{stem}.kicad_pcb")
     m = drc["violations"][0]
-    marker = {k: m[k] for k in ("error_type", "items", "marker_type", "position")}
-    pro = os.path.join(d, f"{stem}.kicad_pro")
-    with open(pro, encoding="utf-8") as f:
-        j = json.load(f)
-    j["board"]["design_settings"]["drc_exclusions"] = [{"comment": "seeded: an owner exclusion", "marker": marker}]
-    with open(pro, "w", encoding="utf-8") as f:
-        json.dump(j, f, indent=2)
+    write_exclusions(d, stem, [{"comment": "seeded: an owner exclusion", "marker": {k: v for k, v in m.items() if k not in UNKEYED}}])
 
 
 def unlined(v):
@@ -349,6 +366,82 @@ class Live(unittest.TestCase):
         self.assertEqual({k: found.get(k) for k in keys}, shim.SEVERITY_TYPES)
         self.assertEqual({k: v[0] for k, v in fields.items()}, shim.MINIMUM_FIELDS)
         self.assertTrue(all(len(v) == 1 for v in fields.values()))
+
+
+def seed_parity_exclusion(d, stem):
+    """A second exclusion in the project's `.kicad_pro`: a schematic-parity violation on the board's first footprint,
+    as KiCad writes one (no layer: a parity type is not keyed by it). The owner makes such an exclusion in KiCad's DRC
+    dialog, which tests parity by default; the plugin's DRC task does not test parity, so it never reports it again.
+    Returns the exclusion."""
+    board = f"{stem}.kicad_pcb"
+    with Server(d, stem) as s:
+        s.open_board()
+        fp = actions.items(s.client, actions.document("pcb", board_filename=board), ["KOT_PCB_FOOTPRINT"])[0]["item"]
+    parity = {"comment": "seeded: an owner exclusion of a parity warning", "marker": {
+        "error_type": "DRCET_SCHEMATIC_PARITY", "position": fp["position"], "items": [fp["id"]], "marker_type": "MT_DRC"}}
+    write_exclusions(d, stem, exclusions_on_disk(d, stem) + [parity])
+    return parity
+
+
+def as_set(exclusions):
+    return sorted(json.dumps(x, sort_keys=True) for x in exclusions)
+
+
+@unittest.skipIf(WHY, WHY)
+class TheOwnersExclusions(unittest.TestCase):
+    """The GUI pass of 2026-11-29 found the owner's exclusions gone from `.kicad_pro` after Verify physics, with no
+    save prompt (§37.16). KiCad's DRC task keeps only the exclusions whose violation it reports again, and the GUI
+    writes the board's exclusions at every save and close (§34.1), so Verify physics starts no DRC task on a board that
+    holds any. Headless, `SaveDocument` writes the list KiCad holds, while the GUI rebuilds it from the excluded markers
+    first; the markers are the task's alone to touch, so no `StartDrcTask` call means the GUI's rebuild finds what the
+    load made."""
+
+    def setUp(self):
+        self.work = tempfile.mkdtemp(prefix="pcbc-kicad-live-", dir=os.environ.get("PCBC_SCRATCH"))
+
+    def tearDown(self):
+        shutil.rmtree(self.work, ignore_errors=True)
+
+    def test_verify_full_check_and_sync_leave_his_exclusions_in_the_project(self):
+        """On buck and MaD_Edge with two exclusions seeded (one of a marker KiCad's DRC gives the board, one of a
+        parity warning): KiCad loads both; Verify physics says why it ran no DRC and sends no `StartDrcTask`; after
+        Verify physics, Full check and Sync rules (applied) KiCad holds both, unchanged; and the `.kicad_pro` KiCad then
+        saves holds both, value-equal to the seeded ones. Last, the reason, measured: a DRC task run on the board keeps
+        the exclusion whose violation it reports again and drops the parity one."""
+        measured = {}
+        for stem in ("buck", "MaD_Edge"):
+            d = project(stem, self.work)
+            seed_exclusion(d, stem)
+            parity = seed_parity_exclusion(d, stem)
+            seeded = exclusions_on_disk(d, stem)
+            board = f"{stem}.kicad_pcb"
+            with Server(d, stem) as s:
+
+                def held():
+                    return actions.board_rules(s.client, board).get("exclusions", [])
+
+                s.open_board()
+                held0 = held()
+                self.assertEqual(as_set(held0), as_set(seeded), f"{stem}: KiCad loads both exclusions")
+                v = flows.verify_physics(s.client, server.PCBC, d)
+                self.assertIn(shim.drc_exclusions_held(2), v.notes, stem)
+                self.assertNotIn("StartDrcTask", s.client.calls, stem)
+                self.assertEqual(held(), held0, f"{stem}: after Verify physics")
+                flows.full_check(s.client, server.PCBC, d)
+                self.assertEqual(held(), held0, f"{stem}: after Full check")
+                listed = []
+                flows.sync_rules(s.client, server.PCBC, d, lambda lines: listed.extend(lines) or True)
+                self.assertEqual(held(), held0, f"{stem}: after Sync rules")
+                calls = list(s.client.calls)
+                s.client.call(PB["common.commands.project_commands_pb2"].SaveDocument(document=actions.document("pcb", board_filename=board)))
+                self.assertEqual(as_set(exclusions_on_disk(d, stem)), as_set(seeded), f"{stem}: the .kicad_pro KiCad saved")
+                actions.run_drc(s.client, board)
+                after = held()
+            self.assertEqual(as_set(after), as_set(seeded[:1]), f"{stem}: the task keeps the reported one and drops the parity one")
+            self.assertNotIn(json.dumps(parity, sort_keys=True), as_set(after))
+            measured[stem] = {"seeded": seeded, "sync_listed": listed, "calls": calls, "after_a_drc_task": after}
+            shutil.rmtree(d)
+        note("exclusions_kept", measured)
 
 
 if __name__ == "__main__":

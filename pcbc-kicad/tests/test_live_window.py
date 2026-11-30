@@ -25,7 +25,6 @@ import actions  # noqa: E402
 import flows  # noqa: E402
 import session  # noqa: E402
 import shim  # noqa: E402
-from kiapi.client import Refused  # noqa: E402
 
 WHY = server.available()
 RESULTS = os.environ.get("PCBC_RESULTS")
@@ -69,10 +68,21 @@ def canary_sha(path):
 
 
 def said(w):
-    """The banners a wx window shows, as text."""
+    """The attention list a wx window shows, as text."""
     import wx
 
-    return [c.GetWindow().GetLabel() for line in w.banner_box.GetChildren() for c in line.GetSizer().GetChildren() if isinstance(c.GetWindow(), wx.StaticText)]
+    return [c.GetWindow().GetLabel() for line in w.attention_box.GetChildren() for c in line.GetSizer().GetChildren() if isinstance(c.GetWindow(), wx.StaticText)]
+
+
+def reqs(ses):
+    """The session's document's requirements, by key (`shim.state_doc`, docs/window-redesign.md §5)."""
+    return {r["key"]: r for r in ses.document()["requirements"]}
+
+
+def press(ses, action, **fields):
+    """A press of the window's, through the one dispatcher; before `start` it runs here (a write's Check stays queued)."""
+    ses.dispatch({"action": action, "id": ses.owner_id(), **fields})
+    return ses.last
 
 
 def widen_a_track(client, delta_nm):
@@ -94,12 +104,16 @@ def check_facts(d):
 
 
 def tree(root):
-    """Every file under `root`, with its modification time and size."""
+    """Every file under `root`, with its modification time and size, but the window's own document (`.pcbc/window/`,
+    the one place it writes, docs/window-redesign.md §8)."""
     out = {}
     for d, _, names in os.walk(root):
         for n in names:
+            rel = os.path.relpath(os.path.join(d, n), root)
+            if rel.startswith(".pcbc/window/"):
+                continue
             st = os.stat(os.path.join(d, n))
-            out[os.path.relpath(os.path.join(d, n), root)] = (st.st_mtime_ns, st.st_size)
+            out[rel] = (st.st_mtime_ns, st.st_size)
     return out
 
 
@@ -117,25 +131,27 @@ class LiveWindow(unittest.TestCase):
 
     def test_selecting_sw_copper_shows_its_net_and_paths_with_their_verdicts(self):
         """Item 3: SW's copper (its tracks and vias, as a selection gives them) scopes the window to SW, whose rows
-        are Net(SW), the Path on SW and the Under that names SW, with Verify physics' verdicts marked live; after the
-        model's own verify they are marked saved."""
+        are Net(SW), the Path on SW and the Under that names SW, with the Check's verdicts from the live record; after
+        the model's own verify they come from its saved record."""
         with Server(self.d, "buck") as s:
             s.open("sch")
             s.open("pcb")
             sw = [x for x in board_items(s.client, ["KOT_PCB_TRACE", "KOT_PCB_VIA"]) if (x["item"].get("net") or {}).get("name") == "SW"]
             ses = self.session(s)
-            ses.apply({"action": "window", "editor": "pcb", "scope": shim.board_scope(sw, {})})
+            ses.dispatch({"action": "window", "id": ses.owner_id(), "editor": "pcb", "scope": shim.board_scope(sw, {})})
             self.assertEqual(ses.scope["nets"], ["SW"])
-            ses.verify()
-            ses.refresh()
-            rows = {r["id"]: r for r in ses.rows()}
+            press(ses, "check")
+            doc = ses.document()
+            rows = {r["key"]: r for r in doc["requirements"]}
             self.assertEqual(list(rows), ["Net(SW)", "Path(SW:U1.SW>L1.1)", "Under(U1)"])
-            self.assertEqual({r["verdict_state"] for r in rows.values()}, {"live"})
-            self.assertIn("current fail", rows["Path(SW:U1.SW>L1.1)"]["verdict"])
+            self.assertEqual((doc["record"]["record"], doc["record"]["mode"], doc["record"]["fresh"]), ("live", "full", "current"))
+            current = {c["property"]: c for c in rows["Path(SW:U1.SW>L1.1)"]["checks"]}["current"]
+            self.assertEqual(current["word"], "FAIL")
+            self.assertTrue(current["evidence"], "the record's evidence for the check")
             time.sleep(0.01)
             subprocess.run([server.PCBC, "verify", self.d, "--fast", "--json"], capture_output=True, env=shim.pcbc_env(os.environ))
             ses.refresh()
-            self.assertEqual({r["verdict_state"] for r in ses.rows()}, {"saved"})
+            self.assertEqual(ses.document()["record"]["record"], "saved")
 
     def test_a_box_and_a_footprint_scope_as_designed(self):
         """Item 6: a box over 5V's tracks and C_OUT1's pads scopes to nets 5V and GND and the two pads (A.1's record:
@@ -160,7 +176,8 @@ class LiveWindow(unittest.TestCase):
     def test_three_pads_picked_in_order_add_one_path(self):
         """Items 4 and 5: J_IN pad 2, C_IN2 pad 2 and U1 pad 1 picked in that order (each poll's selection grows by
         one pad) give the stations in click order, and the Path the window adds is one statement, spelled by pcbc
-        (`U1.GND`: pad 1 is pin GND); `pcbc check` then reports only that statement's owed fact as new."""
+        (`U1.GND`: pad 1 is pin GND); `pcbc check` then reports only that statement's owed fact as new. The write
+        queues a Check (docs/window-redesign.md decision 3)."""
         with Server(self.d, "buck") as s:
             s.open("pcb")
             clicks = [["J_IN", "2"], ["C_IN2", "2"], ["U1", "1"]]
@@ -178,13 +195,14 @@ class LiveWindow(unittest.TestCase):
             with open(ses.physics(), encoding="utf-8") as f:
                 before = f.read()
             facts0 = check_facts(self.d)
-            doc, rules = ses.add(statement, positionals, [("amps", "1")], "P2 test: the return of the input current (a test value)", ses.expect())
-            self.assertTrue(doc["ok"], doc)
+            last = press(ses, "add", statement=statement, positionals=positionals, fields=[("amps", "1")], source="P2 test: the return of the input current (a test value)", expect=ses.expect())
+            self.assertTrue(last["ok"], last)
             with open(ses.physics(), encoding="utf-8") as f:
                 self.assertEqual(f.read(), before + '\nPath("GND", "J_IN.2", "C_IN2.2", "U1.GND", amps = 1, source = "P2 test: the return of the input current (a test value)")\n')
             new = [f for f in check_facts(self.d) if (f["code"], f["message"]) not in {(g["code"], g["message"]) for g in facts0}]
             self.assertEqual([(f["code"], f["req"]) for f in new], [("path.no_temp_rise", "Path(GND:J_IN.2>C_IN2.2>U1.GND)")])
-            self.assertIsNotNone(rules)
+            self.assertIn("rules written", last["said"])
+            self.assertEqual([q["action"] for q in ses.queued], ["check"])
 
     def test_a_model_edit_shows_within_a_second(self):
         """Item 7: an edit to the top file, and one to a file it loads, are seen at the window's next poll and its rows
@@ -210,27 +228,28 @@ class LiveWindow(unittest.TestCase):
                 ses.refresh()
                 measured[name] = round(time.perf_counter() - t0, 3)
                 self.assertLessEqual(measured[name], 1.0, name)
-            en = {f["name"]: f for f in {r["id"]: r for r in ses.rows()}["Net(EN)"]["fields"]}
-            self.assertEqual((en["volts"]["value"], en["volts"]["source"]), ("12", "P2 test"))
+            en = {i["name"]: i for i in reqs(ses)["Net(EN)"]["inputs"]}
+            self.assertEqual((en["volts"]["word"], en["volts"]["source"]), ("12 V", {"text": "P2 test", "from": "statement"}))
         note("item7_seconds", measured)
 
     def test_a_write_against_a_stale_closure_is_refused(self):
         """Item 8: the model writes between the window's read and its write; the write is refused with
-        `edit.conflict` and the file is left as the model wrote it."""
+        `edit.conflict`, no rules are written, and the file is left as the model wrote it."""
         with Server(self.d, "buck") as s:
             s.open("pcb")
             ses = self.session(s)
             ses.refresh()
+            ses.document()
             expect = ses.expect()
             with open(ses.physics(), "a", encoding="utf-8") as f:
                 f.write("\n# the model was here\n")
             with open(ses.physics(), encoding="utf-8") as f:
                 theirs = f.read()
-            sw = {f["name"]: f for f in {r["id"]: r for r in ses.rows()}["Net(SW)"]["fields"]}
-            doc, rules = ses.set_field("Net(SW)", sw["volts"], "13", "a test value", expect)
-            self.assertFalse(doc["ok"])
-            self.assertEqual([f["code"] for f in doc["facts"]], ["edit.conflict"])
-            self.assertIsNone(rules)
+            last = press(ses, "set", key="Net(SW).volts", value="13", cite="a test value", expect=expect)
+            self.assertFalse(last["ok"])
+            self.assertTrue(last["facts"][0].startswith("edit.conflict: "), last)
+            self.assertFalse(os.path.exists(os.path.join(self.d, "buck.kicad_dru")), "no rules write after a refusal")
+            self.assertEqual(ses.queued, [], "no Check after a refusal")
             with open(ses.physics(), encoding="utf-8") as f:
                 self.assertEqual(f.read(), theirs)
 
@@ -243,48 +262,47 @@ class LiveWindow(unittest.TestCase):
             s.open("pcb")
             ses = self.session(s)
             ses.refresh()
+            ses.document()
             dru = os.path.join(self.d, "buck.kicad_dru")
-            sw = {f["name"]: f for f in {r["id"]: r for r in ses.rows()}["Net(SW)"]["fields"]}
             s.client.calls.clear()
             t0 = time.perf_counter()
-            doc, rules = ses.set_field("Net(SW)", sw["volts"], "13", "P2 test: a test value", ses.expect())
+            last = press(ses, "set", key="Net(SW).volts", value="13", cite="P2 test: a test value", expect=ses.expect())
             took = time.perf_counter() - t0
-            self.assertTrue(doc["ok"], doc)
-            self.assertEqual(canary_sha(dru), doc["closure"]["sha"][:12])
+            self.assertTrue(last["ok"], last)
+            self.assertEqual(canary_sha(dru), ses.show["closure"]["sha"][:12])
             self.assertLessEqual(took, 2.0)
             self.assertIn("SetNetClasses", s.client.calls)
             self.assertNotIn("SetBoardDesignRules", s.client.calls)
             self.assertEqual(ses.show["kicad_rules"]["state"], "current")
-            self.assertFalse(any(text.startswith("KiCad's rules") for text, _ in ses.banners()))
+            self.assertFalse(any(key.startswith("rules.") for key, _, _ in ses.banners()))
             with open(ses.physics(), "a", encoding="utf-8") as f:
                 f.write("\n# a model's comment, written with no rules write\n")
             ses.refresh()
-            self.assertIn(("KiCad's rules are stale: Sync rules", "sync"), ses.banners())
-            note("item10", {"write_to_rules_s": round(took, 3), "calls": s.client.calls, "rules_notes": rules.notes})
+            self.assertIn(("rules.stale", "KiCad's rules are stale", "sync"), ses.banners())
+            note("item10", {"write_to_rules_s": round(took, 3), "calls": s.client.calls, "said": last["said"]})
 
     def test_a_jump_resolves_its_items_and_kicad_headless_refuses_to_focus(self):
         """Item 9's headless half: a Path's jump finds its two pads on the board (and its pins on the sheet) and asks
-        `FocusOnItems`, which `kicad-cli api-server` refuses as the GUI does not; the refusal is what the window shows."""
+        `FocusOnItems`, which `kicad-cli api-server` refuses as the GUI does not; the refusal is what the window says."""
         with Server(self.d, "buck") as s:
             s.open("sch")
             s.open("pcb")
             ses = self.session(s)
             ses.refresh()
-            path = {r["id"]: r for r in ses.rows()}["Path(SW:U1.SW>L1.1)"]
+            ses.document()
             for editor in ("pcb", "sch"):
                 ses.editor = editor
                 s.client.calls.clear()
-                with self.assertRaises(Refused) as e:
-                    ses.jump(path["names"])
-                self.assertEqual((e.exception.command, e.exception.status, e.exception.message), ("FocusOnItems", "AS_UNIMPLEMENTED", "FocusOnItems is not available in headless mode"))
+                press(ses, "jump", key="Path(SW:U1.SW>L1.1)")
+                self.assertEqual(ses.activity[-1]["result"], "Path(SW:U1.SW>L1.1): KiCad refused FocusOnItems: AS_UNIMPLEMENTED FocusOnItems is not available in headless mode")
                 self.assertEqual(s.client.calls[-1], "FocusOnItems", editor)
 
     def test_a_window_whose_project_kicad_does_not_hold_acts_on_neither(self):
         """§34.3.1, the GUI pass's bug: KiCad holds another copy of flat/buck, whose board has the same name, while the
-        window is this project's. Verify physics, Full check, Sync rules, both Jumps and Pick in order stop naming both
-        projects, having asked KiCad only its open documents, and change no file of either; the window says KiCad
-        holds another project and judges none of its edits. A Set writes the window's own physics file and rules, and
-        its rules write asks KiCad's open project nothing more."""
+        window is this project's. Check, Sync rules, both Jumps and Pick pads in order stop naming both projects,
+        having asked KiCad only its open documents, and change no file of either; the window says KiCad holds another
+        project and judges none of its edits. A Set writes the window's own physics file and rules, and its rules
+        write asks KiCad's open project nothing more."""
         other = server.copy_flat(os.path.join(self.work, "other"))
         with Server(other, "buck") as s:
             s.open("sch")
@@ -293,37 +311,37 @@ class LiveWindow(unittest.TestCase):
             self.assertTrue(shim.same_dir(held, other), held)
             ses = self.session(s)
             ses.refresh()
-            self.assertEqual(ses.check_unsaved(), {"sheet": False, "board": False})
-            self.assertEqual(ses.banners()[0], (f"KiCad has another project open ({held}), not this window's: the checks, Jump and Pick in order stop until this one is open in KiCad", None))
+            self.assertEqual(ses.judge_kicad(), {"sheet": False, "live_sha": None})
+            self.assertEqual(ses.banners()[0], ("kicad.project", f"KiCad has another project open ({held}), not this window's: the checks, Jump and Pick in order stop until this one is open in KiCad", None))
             board_stop = f"KiCad's open board is another project's ({held}/buck.kicad_pcb), not this window's ({self.d}): nothing was done in either project"
             sheet_stop = f"KiCad's open schematic is another project's ({held}), not this window's ({self.d}): nothing was done in either project"
-            path = {r["id"]: r for r in ses.rows()}["Path(SW:U1.SW>L1.1)"]
+            ses.document()
             before = tree(self.d), tree(other)
+            picked = []
 
             def jump_in(editor):
                 ses.editor = editor
-                return ses.jump(path["names"])
+                press(ses, "jump", key="Path(SW:U1.SW>L1.1)")
 
-            for what, press, said in (
-                ("Verify physics", ses.verify, board_stop),
-                ("Full check", ses.full, board_stop),
-                ("Sync rules", lambda: ses.sync(lambda lines: True), board_stop),
-                ("Jump in the PCB editor", lambda: jump_in("pcb"), board_stop),
-                ("Jump in the schematic editor", lambda: jump_in("sch"), sheet_stop),
-                ("Pick in order", lambda: ses.pick([]), board_stop),
+            for what, act, result in (
+                ("Check", lambda: press(ses, "check"), f"stopped: {board_stop}"),
+                ("Sync rules", lambda: press(ses, "sync"), f"stopped: {board_stop}"),
+                ("Jump in the PCB editor", lambda: jump_in("pcb"), f"Path(SW:U1.SW>L1.1): {board_stop}"),
+                ("Jump in the schematic editor", lambda: jump_in("sch"), f"Path(SW:U1.SW>L1.1): {sheet_stop}"),
             ):
                 with self.subTest(what):
                     s.client.calls.clear()
-                    with self.assertRaises(shim.Stop) as e:
-                        press()
-                    self.assertEqual(str(e.exception), said)
+                    act()
+                    self.assertEqual(ses.activity[-1]["result"], result)
                     self.assertEqual(s.client.calls, ["GetOpenDocuments"])
-            self.assertEqual((tree(self.d), tree(other)), before, "neither project gained or changed a file")
-            sw = {f["name"]: f for f in {r["id"]: r for r in ses.rows()}["Net(SW)"]["fields"]}
             s.client.calls.clear()
-            doc, _ = ses.set_field("Net(SW)", sw["volts"], "13", "P2 test: a test value", ses.expect())
-            self.assertTrue(doc["ok"], doc)
-            self.assertEqual(canary_sha(os.path.join(self.d, "buck.kicad_dru")), doc["closure"]["sha"][:12])
+            ses.pick([], lambda order, nets, refused: picked.append(refused))
+            self.assertEqual((picked, s.client.calls), ([board_stop], ["GetOpenDocuments"]), "Pick pads in order")
+            self.assertEqual((tree(self.d), tree(other)), before, "neither project gained or changed a file")
+            s.client.calls.clear()
+            last = press(ses, "set", key="Net(SW).volts", value="13", cite="P2 test: a test value", expect=ses.expect())
+            self.assertTrue(last["ok"], last)
+            self.assertEqual(canary_sha(os.path.join(self.d, "buck.kicad_dru")), ses.show["closure"]["sha"][:12])
             self.assertEqual(s.client.calls, ["GetOpenDocuments"], "the rules write sent KiCad's open project nothing")
             self.assertEqual(tree(other), before[1], "KiCad's open project is as it was")
 
@@ -342,8 +360,8 @@ class LiveWindow(unittest.TestCase):
                 took = time.perf_counter() - t0
                 self.assertEqual(p.returncode, 0, p.stderr)
                 self.assertIn("pcbc window: handed to the project's physics window", p.stderr)
-                (r,) = session.take_requests(self.d)
-                self.assertEqual((r["action"], r["editor"]), ("window", "pcb"))
+                ((r, why),) = session.take_requests(self.d)
+                self.assertEqual((r["action"], r["editor"], why), ("window", "pcb", None))
                 self.assertEqual(r["scope"]["notes"], ["KiCad refused GetSelection: AS_UNIMPLEMENTED GetSelection is not available in headless mode"])
             finally:
                 lock.close()
@@ -351,8 +369,8 @@ class LiveWindow(unittest.TestCase):
 
     def test_the_window_takes_a_request_and_a_model_edit_at_its_poll(self):
         """Items 7 and 11 through the wx window itself (made, never shown; its raise recorded): it draws the whole
-        file; a request handed over with SW's scope is taken at the next poll, the rows become SW's and the window is
-        raised; a model edit is drawn at the poll after it."""
+        file; a request handed over with SW's scope is taken at the next poll, the rows become SW's, the first is
+        selected on Requirements and the window is raised; a model edit is drawn at the poll after it."""
         import wx
 
         import window
@@ -364,136 +382,122 @@ class LiveWindow(unittest.TestCase):
         try:
             with Server(self.d, "buck") as s:
                 s.open("pcb")
-                w = window.PhysicsWindow(self.session(s))
-                w.reload()
-                self.assertEqual(w.physics.GetItemText(0, 0), "Board")
-                session.hand_over(self.d, {"action": "window", "editor": "pcb", "scope": {**shim.empty_scope(), "nets": ["SW"]}})
+                ses = self.session(s)
+                w = window.PhysicsWindow(ses)
+                ses.publish_to = w.render
+                ses.refresh()
+                ses.document()
+                top = wx.dataview.DataViewItemArray()
+                w.model.GetChildren(wx.dataview.NullDataViewItem, top)
+                self.assertEqual(w.model.key(top[0]), "Board")
+                session.hand_over(self.d, {"id": "kicad-1", "action": "window", "editor": "pcb", "scope": {**shim.empty_scope(), "nets": ["SW"]}})
                 w.on_poll()
                 self.assertEqual(raised, [w])
-                self.assertEqual(list(dict.fromkeys(r["id"] for r, _ in w.entries)), ["Net(SW)", "Path(SW:U1.SW>L1.1)", "Under(U1)"])
-                with open(w.s.physics(), "a", encoding="utf-8") as f:
+                top = wx.dataview.DataViewItemArray()
+                w.model.GetChildren(wx.dataview.NullDataViewItem, top)
+                self.assertEqual([w.model.key(i) for i in top], ["Net(SW)", "Path(SW:U1.SW>L1.1)", "Under(U1)"])
+                self.assertEqual((w.book.GetSelection(), w.model.key(w.tree.GetSelection())), (0, "Net(SW)"))
+                with open(ses.physics(), "a", encoding="utf-8") as f:
                     f.write("\n# a model's comment\n")
-                before = w.s.show["closure"]["sha"]
+                before = w.doc["closure"]
                 t0 = time.perf_counter()
                 w.on_poll()
                 drawn = time.perf_counter() - t0
-                self.assertNotEqual(w.s.show["closure"]["sha"], before)
+                self.assertNotEqual(w.doc["closure"], before)
                 self.assertLessEqual(session.POLL_S + drawn, 1.0, "a model edit is drawn within 1 s of the write")
                 note("item7_window_poll_s", {"poll_s": session.POLL_S, "read_and_draw_s": round(drawn, 3)})
-                self.assertIn(w.s.show["closure"]["sha"][:12], w.status.GetStatusText())
+                with open(os.path.join(self.d, shim.WINDOW_STATE), encoding="utf-8") as f:
+                    self.assertEqual(json.load(f)["closure"], w.doc["closure"], "state.json holds what the window draws")
                 w.Destroy()
         finally:
             window.bring_to_front = real
             app.Destroy()
 
-    def test_a_model_edit_made_while_a_dialog_is_open_is_not_written_over(self):
-        """Item 8 through the window: the owner opens Set… on Net(SW)'s volts; while its dialog is open the model
-        appends to the physics file and the window's poll reads the rows again (wx's timers fire under a modal loop);
-        the owner's Set is then refused with `edit.conflict`, said to him, and the file is the model's."""
+    def test_a_model_edit_made_while_the_owner_types_is_not_written_over(self):
+        """Item 8 through the window: the owner types into Net(SW)'s volts in the detail pane; meanwhile the model
+        appends to the physics file and the window's poll reads the rows again; the form keeps his text and says the
+        file changed; his Set is then refused with `edit.conflict`, said under the form with his text kept, and the
+        file is the model's."""
         import wx
 
         import window
 
         app = wx.App(False)
-        told = []
-        real = (window.SetDialog, window.ask)
         try:
             with Server(self.d, "buck") as s:
                 s.open("pcb")
-                w = window.PhysicsWindow(self.session(s))
-                w.reload()
-                at = [i for i, (r, f) in enumerate(w.entries) if r["id"] == "Net(SW)" and f and f["name"] == "volts"][0]
-                w.physics.Select(at)
-                theirs = []
-
-                class Typing:
-                    """The Set dialog while the owner types: the model writes and the window polls meanwhile."""
-
-                    def __init__(self, parent, row, field):
-                        self.answer = None
-
-                    def __enter__(self):
-                        return self
-
-                    def __exit__(self, *exc):
-                        return False
-
-                    def CentreOnParent(self):
-                        pass
-
-                    def ShowModal(self):
-                        with open(w.s.physics(), "a", encoding="utf-8") as f:
-                            f.write("\n# the model wrote this while the dialog was open\n")
-                        with open(w.s.physics(), encoding="utf-8") as f:
-                            theirs.append(f.read())
-                        w.on_poll()
-                        self.answer = ("13", "P2 test: a test value")
-                        return wx.ID_OK
-
-                window.SetDialog = Typing
-                window.ask = lambda parent, text, *a: told.append(text)
-                w.on_set()
-                self.assertEqual(len(told), 1)
-                self.assertTrue(told[0].startswith("edit.conflict: "), told)
-                with open(w.s.physics(), encoding="utf-8") as f:
-                    self.assertEqual(f.read(), theirs[0])
-                w.Destroy()
-        finally:
-            window.SetDialog, window.ask = real
-            app.Destroy()
-
-    def test_the_window_says_unsaved_board_edits_at_its_poll(self):
-        """§34.3.3's "unsaved edits" while KiCad holds them: with no file changed, a track widened in KiCad shows
-        "unsaved edits (board)" at the window's next poll, since KiCad's modified flag of the board changed."""
-        import wx
-
-        import window
-
-        server.save_sheet(self.d, "buck")
-        app = wx.App(False)
-        try:
-            with Server(self.d, "buck") as s:
-                s.open("sch")
-                s.open("pcb")
-                w = window.PhysicsWindow(self.session(s))
-                w.reload()
-                self.assertFalse(any(t.startswith("unsaved edits") for t in said(w)), said(w))
-                widen_a_track(s.client, 100000)
+                ses = self.session(s)
+                w = window.PhysicsWindow(ses)
+                ses.publish_to = w.render
+                ses.refresh()
+                ses.document()
+                w.apply_move({"tab": "requirements", "selected": "Net(SW).volts"})
+                w.in_value.SetValue("13")
+                w.in_source.SetValue("P2 test: a test value")
+                with open(ses.physics(), "a", encoding="utf-8") as f:
+                    f.write("\n# the model wrote this while the owner typed\n")
+                with open(ses.physics(), encoding="utf-8") as f:
+                    theirs = f.read()
+                ses.look_pending = True
                 w.on_poll()
-                self.assertIn("unsaved edits (board): pcbc reads the saved files", said(w))
+                self.assertTrue(w.in_conflict.GetLabel().replace("\n", " ").startswith("the physics file changed since this edit began ("), w.in_conflict.GetLabel())
+                self.assertEqual(w.in_value.GetValue(), "13")
+                w.on_set()
+                self.assertTrue(w.in_refused.GetValue().startswith("edit.conflict: "), w.in_refused.GetValue())
+                self.assertEqual((w.in_value.GetValue(), w.in_source.GetValue()), ("13", "P2 test: a test value"))
+                with open(ses.physics(), encoding="utf-8") as f:
+                    self.assertEqual(f.read(), theirs)
                 w.Destroy()
         finally:
             app.Destroy()
 
-    def test_a_physics_file_that_does_not_load_is_said_and_judges_no_board(self):
-        """A physics file that does not parse: `spec show` answers with no rows and its error unbound, which the window
-        says above them; the board's edits are not judged under it (no earlier run's lines are read), and once the file
-        loads again they are judged afresh."""
+    def test_a_board_edited_after_the_check_greys_its_verdicts(self):
+        """§2 Stale: after a Check, a track widened in KiCad and not saved makes the live board another than the one
+        the record judged; at the window's next look every check says "(board edited since)" and the record line says
+        so. A Sync's push alone, which marks the board modified, changes no verdict's word."""
         server.save_sheet(self.d, "buck")
         with Server(self.d, "buck") as s:
             s.open("sch")
             s.open("pcb")
             ses = self.session(s)
             ses.refresh()
-            self.assertEqual(ses.check_unsaved(), {"sheet": False, "board": False})
+            press(ses, "check")
+            ses.judge_kicad()
+            self.assertEqual(ses.document()["record"]["fresh"], "current")
+            press(ses, "sync")
+            if ses.question:
+                press(ses, "answer", kind="sync", yes=True)
+            self.assertEqual(actions.modified(s.client, "buck.kicad_pcb"), "DMS_MODIFIED")
+            if ses.kicad_changed():
+                ses.judge_kicad()
+            self.assertEqual(ses.document()["record"]["fresh"], "current", "a Sync's push edits no copper")
             widen_a_track(s.client, 100000)
-            self.assertEqual(ses.check_unsaved(), {"sheet": False, "board": True})
+            ses.flags = None
+            ses.judge_kicad()
+            doc = ses.document()
+            self.assertEqual(doc["record"]["fresh"], "board_edited")
+            self.assertTrue(all(c["word"].endswith("(board edited since)") for r in doc["requirements"] for c in r["checks"]))
+            self.assertTrue(shim.record_line(doc["record"]).endswith("· the board was edited since"))
+
+    def test_a_physics_file_that_does_not_load_is_said_above_no_rows(self):
+        """A physics file that does not parse: `spec show` answers with no rows and its error unbound, which the window
+        says first; once the file loads again its rows come back."""
+        with Server(self.d, "buck") as s:
+            s.open("pcb")
+            ses = self.session(s)
+            ses.refresh()
             with open(ses.physics(), encoding="utf-8") as f:
                 good = f.read()
             with open(ses.physics(), "w", encoding="utf-8") as f:
                 f.write(good + "\nthis is not starlark (\n")
             ses.refresh()
-            self.assertEqual((ses.show["ok"], ses.rows()), (True, []))
+            self.assertEqual((ses.show["ok"], reqs(ses)), (True, {}))
             line = len(good.splitlines()) + 2
-            self.assertTrue(ses.banners()[0][0].startswith(f"The physics file has an error: load.syntax (error) at buck.physics.star:{line}: "), ses.banners())
-            widen_a_track(s.client, -100000)
-            self.assertEqual(ses.check_unsaved(), {"sheet": False, "board": False})
+            self.assertTrue(ses.banners()[0][1].startswith(f"The physics file has an error: load.syntax (error) at buck.physics.star:{line}: "), ses.banners())
             with open(ses.physics(), "w", encoding="utf-8") as f:
                 f.write(good)
             ses.refresh()
-            self.assertEqual(ses.check_unsaved(), {"sheet": False, "board": False}, "the live board is the saved one again")
-            widen_a_track(s.client, 100000)
-            self.assertEqual(ses.check_unsaved(), {"sheet": False, "board": True})
+            self.assertEqual(len(reqs(ses)), 14)
 
     def test_the_running_kicad_is_the_pinned_build(self):
         """§34.3.1: the window asks `GetKiCadBinaryPath` for kicad-cli once; on the pin it is the kicad-cli pcbc reads
@@ -503,12 +507,11 @@ class LiveWindow(unittest.TestCase):
             ses = self.session(s)
             ses.refresh()
             self.assertEqual(ses.build, shim.KICAD_CLI)
-            self.assertFalse(any(t.startswith("KiCad runs from another build") for t, _ in ses.banners()))
+            self.assertFalse(any(key == "kicad.build" for key, _, _ in ses.banners()))
 
     def test_the_checklist_project_opens_with_no_edits(self):
-        """CHECKLIST.md steps 15-27's project (`prepare.flat`): its sheet, saved by the pinned KiCad, opens unmodified
-        and its board equal to the file, so the window shows no "unsaved edits" with nothing edited; the circuit is
-        the one the physics file recorded."""
+        """CHECKLIST.md's project (`prepare.flat`): its sheet, saved by the pinned KiCad, opens unmodified, so the
+        window says no unsaved schematic edit with nothing edited; the circuit is the one the physics file recorded."""
         into = tempfile.mkdtemp(prefix="pcbc-kicad-p2-owner-", dir=os.environ.get("PCBC_SCRATCH"))
         try:
             d = prepare.flat(into)
@@ -517,7 +520,8 @@ class LiveWindow(unittest.TestCase):
                 s.open("pcb")
                 ses = session.Session(s.client, d, "buck", server.PCBC)
                 ses.refresh()
-                self.assertEqual(ses.check_unsaved(), {"sheet": False, "board": False})
+                self.assertFalse(ses.judge_kicad()["sheet"])
+                self.assertFalse(any(key == "sheet.unsaved" for key, _, _ in ses.banners()))
                 self.assertEqual(ses.show["circuit"]["record"], "equal")
         finally:
             shutil.rmtree(into, ignore_errors=True)
@@ -535,12 +539,11 @@ class LiveWindow(unittest.TestCase):
                 self.assertEqual(s.client.calls, ["GetOpenDocuments", "GetSelection"])
                 self.assertEqual(req["scope"]["notes"], ["KiCad refused GetSelection: AS_UNIMPLEMENTED GetSelection is not available in headless mode"])
 
-    def test_unsaved_edits_are_told_from_what_pcbc_reads(self):
-        """§34.3.3 and item 2's last clause, headless: on a sheet the nightly saved (the corpus's sheet, of an older
-        version, opens marked modified), right after opening neither the sheet nor the board has edits pcbc would not
-        see; a Sync's push alone (which marks the board modified) adds none; a track's width changed in KiCad and not
-        saved makes the board's `board.lines` differ from the saved file's; a label added to the sheet and not saved
-        marks the sheet, and the window, scoped to it, says its net is an unsaved schematic change."""
+    def test_unsaved_schematic_edits_are_told(self):
+        """§34.3.3, headless, the sheet's half (a Check judges the live board, so the board has no unsaved edits pcbc
+        does not see, docs/window-redesign.md decision 1): on a sheet the nightly saved, right after opening it has
+        none; a label added to the sheet and not saved marks it, which the window says, and, scoped to it, that its net
+        is an unsaved schematic change."""
         ed = server.PB["common.commands.editor_commands_pb2"]
         ty = server.PB["common.types.base_types_pb2"]
         server.save_sheet(self.d, "buck")
@@ -549,13 +552,7 @@ class LiveWindow(unittest.TestCase):
             s.open("pcb")
             ses = self.session(s)
             ses.refresh()
-            self.assertEqual(ses.check_unsaved(), {"sheet": False, "board": False})
-            ses.sync(lambda lines: True)
-            self.assertEqual(actions.modified(s.client, "buck.kicad_pcb"), "DMS_MODIFIED")
-            self.assertEqual(ses.check_unsaved(), {"sheet": False, "board": False})
-            widen_a_track(s.client, 100000)
-            self.assertEqual(ses.check_unsaved(), {"sheet": False, "board": True})
-            self.assertIn(("unsaved edits (board): pcbc reads the saved files", None), ses.banners())
+            self.assertFalse(ses.judge_kicad()["sheet"])
             sheet = flows.sheet_doc(flows.sheet_open(s.client))
             label = server.PB["schematic.schematic_types_pb2"].LocalLabel()
             label.position.x_nm, label.position.y_nm = 25400000, 25400000
@@ -563,14 +560,16 @@ class LiveWindow(unittest.TestCase):
             made = s.client.call(ed.CreateItems(header=ty.ItemHeader(document=sheet), items=[_any(label)]))
             netlist = actions.schematic_netlist(s.client, sheet)
             scope = shim.schematic_scope([{"type": "LocalLabel", "item": {"id": {"value": _created_id(made)}}}], netlist)
-            self.assertEqual(ses.check_unsaved()["sheet"], True)
+            self.assertTrue(ses.kicad_changed())
+            self.assertTrue(ses.judge_kicad()["sheet"])
+            self.assertIn(("sheet.unsaved", "unsaved schematic edits: pcbc reads the saved sheet and project", None), ses.banners())
             ses.editor = "sch"
             ses.scope = scope
             ses.refresh()
             absent = ses.show["scope"]["absent"]["nets"]
             self.assertEqual(absent, scope["nets"])
             self.assertTrue(absent and absent[0].endswith("P2_UNSAVED"), absent)
-            self.assertIn((f"unsaved schematic change: {absent[0]} not in the saved sheet", None), ses.banners())
+            self.assertIn(("scope.absent", f"unsaved schematic change: {absent[0]} not in the saved sheet", None), ses.banners())
             note("item2_unsaved_label", absent)
 
     def test_a_sub_sheet_label_and_a_wire_take_kicads_net_names(self):

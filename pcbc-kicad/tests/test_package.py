@@ -96,7 +96,6 @@ class ThePackage(unittest.TestCase):
         self.assertEqual({k: (a["name"], a["entrypoint"], a["scopes"], a["show-button"]) for k, a in actions.items()}, {
             "window-pcb": ("Physics window", "window_pcb.py", ["pcb"], True),
             "verify": ("Verify physics", "verify.py", ["pcb"], True),
-            "full": ("Full check", "full.py", ["pcb"], True),
             "sync": ("Sync rules", "sync.py", ["pcb"], True),
             "window-sch": ("Physics window", "window_sch.py", ["schematic"], True),
         })

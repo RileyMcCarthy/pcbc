@@ -10433,7 +10433,24 @@ directory changes; the banner, and no edit judged; the rules write sends KiCad n
 its status line. Live, `test_live_window.py`'s `test_a_window_whose_project_kicad_does_not_hold_acts_on_neither`
 (7.3 s): `kicad-cli api-server` holds a second copy of flat/buck while the window is the first's. Every action stops,
 and neither copy changes. A Set writes the window's physics file and its canary, and KiCad is asked nothing more than
-its documents. Open: the GUI half, CHECKLIST.md step 27.2.
+its documents.
+
+In the GUI, CHECKLIST.md step 27.2 (2026-11-29, the pinned nightly, the plugin installed from the working tree, on
+`physics-build/p2-fix/owner/`). The PCB editor's Physics window opened owner/buck's window (closure 54a93ad6…).
+- With owner/buck's PCB editor closed, the window said "No KiCad editor has this window's project open: …" at its
+  next poll, with no button pressed. Verify physics then said "KiCad has no board open (this window's project is
+  …/owner/buck): nothing was done".
+- With owner/flat/buck and its board open in KiCad, the banner became "KiCad has another project open
+  (…/owner/flat/buck), not this window's: …". Verify physics, Full check, Sync rules, Jump on a selected row and Pick
+  in order each stopped with "KiCad's open board is another project's (…/owner/flat/buck/buck.kicad_pcb), not this
+  window's (…/owner/buck): nothing was done in either project". The window's log holds one line per press and no
+  traceback, and no file of either project changed (each file's time and size, before and after the presses).
+- With owner/buck open again, the banner went at the next poll, and Full check ran on owner/buck alone: its record
+  was rewritten with closure 54a93ad6…, and flat/buck's records were not touched.
+
+When KiCad closed flat/buck to switch back to owner/buck, it rewrote flat/buck's `.kicad_pro` after the presses. That
+is KiCad's own save of the project settings on close, not the plugin. Both projects were then put back byte-identical
+(sha256 of each file).
 
 ### 37.15 The GUI pass's layout bugs, and what each became
 

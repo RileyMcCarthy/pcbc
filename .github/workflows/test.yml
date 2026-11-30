@@ -86,9 +86,10 @@ jobs:
           test -f examples/blinky/layout/blinky/fab/bom.csv
           test -d examples/blinky/layout/blinky/fab/gerbers
           grep -q C21190 examples/blinky/layout/blinky/fab/bom.csv
-      - name: c3_usb check + place + review + route (N0 native router leaves VBUS open at J1)
+      - name: c3_usb check + schematic + place + review + route (N0 native router leaves VBUS open at J1)
         run: |
           pcbc check examples/c3_usb/c3_usb.py --constraints
+          pcbc sch examples/c3_usb/c3_usb.py
           pcbc pcb examples/c3_usb/c3_usb.py
           test -f examples/c3_usb/layout/c3_usb/placed/layout.kicad_pcb
           test -f examples/c3_usb/layout/c3_usb/schematic.kicad_sch

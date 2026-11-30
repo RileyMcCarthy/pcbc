@@ -694,6 +694,17 @@ def test_the_gate_reports_soft_and_rule_counts_on_the_routed_ds2_board(ds2_route
     assert gate["rules"]["pcbc_geometry_segments"] == gate["geometry"]["segments"] and gate["rules"]["pcbc_geometry_angles"] == gate["geometry"]["angles"]
 
 
+def _kicad_version() -> tuple[int, ...]:
+    """kicad-cli's version as numbers: (10, 0, 8), (10, 99, 0)."""
+    import re
+    import subprocess
+
+    from pcbc.fab import kicad_cli
+
+    out = subprocess.run([str(kicad_cli()), "version"], capture_output=True, text=True).stdout
+    return tuple(int(x) for x in re.findall(r"\d+", out)[:3])
+
+
 @pytest.mark.kicad
 def test_kicad_resolves_creepage_per_net_pair_so_the_own_pads_exemption_is_dead(tmp_path: Path):
     """Why E.14 leaves the `across=` part's nets out of the condition instead of exempting its pads.
@@ -701,8 +712,13 @@ def test_kicad_resolves_creepage_per_net_pair_so_the_own_pads_exemption_is_dead(
     Measured on KiCad 10.0.6: with `!(A.Type == 'Pad' && B.Type == 'Pad' && A.Reference ==
     B.Reference)` on a creepage rule, the optocoupler's own two pads are still reported (0.85 mm
     against the 2.5 mm barrier), so every non-slot `Isolation` failed its own gate on the part
-    whose internal barrier IS the rating. `creepage` resolves per net pair; no item-level
-    exemption reaches it. The rule pcbc writes today names only the two sides' own nets.
+    whose internal barrier IS the rating. `creepage` resolved per net pair; no item-level
+    exemption reached it. The rule pcbc writes today names only the two sides' own nets.
+
+    Measured on KiCad 10.0.8 (the runner, 2026-11-30): the exemption now does reach it, and the old
+    condition with it passes. pcbc's form passes on both, which is why it stays. That the file is
+    live is shown on every version by the old condition with no exemption, which reports U7's own
+    pads at 0.85 mm. 10.0.7 was not measured, so it is held to neither answer.
     """
     from pcbc.build import build_job
     from pcbc.netcheck import kicad_drc
@@ -734,8 +750,14 @@ def test_kicad_resolves_creepage_per_net_pair_so_the_own_pads_exemption_is_dead(
         "!(A.Type == 'Pad' && B.Type == 'Pad' && A.Reference == B.Reference)",
         1,
     )
+    exemption = " && !(A.Type == 'Pad' && B.Type == 'Pad' && A.Reference == B.Reference)"
+    bare = creepage_hits(old.replace(exemption, "", 1))
+    assert any("of U7" in h for h in bare) and any("0.8500" in h for h in bare), bare  # U7's own two pads, at its 0603 pitch
     hits = creepage_hits(old)
-    assert hits, "with the across part's nets in the condition the exemption does not save it: KiCad reports U7's own pads"
-    assert any("of U7" in h for h in hits) and any("0.8500" in h for h in hits), hits  # U7's own two pads, at its 0603 pitch
+    version = _kicad_version()
+    if version <= (10, 0, 6):
+        assert hits == bare, "with the across part's nets in the condition the exemption does not save it: KiCad reports U7's own pads"
+    elif version >= (10, 0, 8):
+        assert hits == [], "KiCad 10.0.8 on: the item-level exemption reaches creepage"
     assert creepage_hits(dru) == [], "as written (the across part's nets left out), the isolation creepage rule passes"
     dru_path.write_text(dru)

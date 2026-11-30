@@ -2,7 +2,7 @@
   "$schema": "https://go.kicad.org/api/schemas/v1",
   "identifier": "org.pcbc.physics",
   "name": "pcbc physics",
-  "description": "pcbc's physics in KiCad: the Physics window shows and edits the project's physics file for what is selected, with what pcbc has confirmed and its run's progress; Verify physics runs the window's Check (pcbc verify on the live board, with KiCad's ERC, DRC and parity on pcbc's copy); Sync rules writes KiCad's rules from the physics file and pushes pcbc's net classes live.",
+  "description": "pcbc's physics in KiCad: the Physics window shows and edits the project's physics file for what is selected, with what pcbc has confirmed and its run's progress; Check runs pcbc verify on the live board in the window (KiCad's ERC, DRC and parity on pcbc's copy); Sync rules writes KiCad's rules from the physics file and pushes pcbc's net classes live.",
   "runtime": {
     "type": "python",
     "min_version": "3.13"
@@ -28,20 +28,20 @@
     },
     {
       "identifier": "verify",
-      "name": "Verify physics",
-      "description": "Run the physics window's Check: pcbc verify on the live board (the circuit from KiCad's netlist, KiCad's ERC, DRC and parity on pcbc's copy under the compiled rules); its verdicts and findings in the window, each finding with a jump.",
+      "name": "Check",
+      "description": "Check the physics in the physics window: pcbc verify on the live board (the circuit from KiCad's netlist, KiCad's ERC, DRC and parity on pcbc's copy under the compiled rules), step by step; its verdicts and findings in the window, each finding with a jump.",
       "show-button": true,
       "scopes": [
         "pcb"
       ],
       "entrypoint": "verify.py",
       "icons-light": [
-        "icons/verify-light-24.png",
-        "icons/verify-light-48.png"
+        "icons/check-light-24.png",
+        "icons/check-light-48.png"
       ],
       "icons-dark": [
-        "icons/verify-dark-24.png",
-        "icons/verify-dark-48.png"
+        "icons/check-dark-24.png",
+        "icons/check-dark-48.png"
       ]
     },
     {

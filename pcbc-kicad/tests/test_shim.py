@@ -91,6 +91,28 @@ class TheCommands(unittest.TestCase):
         )
         self.assertEqual(shim.check_command("/b/pcbc", "/p/buck", "buck", progress=True)[-1], "--progress")
 
+    def test_a_requirement_in_words(self):
+        """A row's subject and its limit as the owner reads them (2026-11-29: "more like physical requirement and
+        measured"): the key in words, with no place; the limit with the side it keeps."""
+        for key, words in (("Path(SW:U1.SW>L1.1)", "Path on SW: U1.SW → L1.1"), ("Rail(VIN)", "Rail VIN"), ("Under(U1)", "Under U1"),
+                           ("Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)", "Loop C_IN1.1 → U1.VIN → U1.GND → C_IN1.2"), ("Board", "Board"),
+                           ("Net buck.physics.star:30", "Net buck.physics.star:30")):
+            self.assertEqual(shim.subject_words(key), words)
+        mm = {"value": 0.781437, "unit": "mm"}
+        self.assertEqual(shim.required_text({"limit": mm, "keep": "at_least"}), "≥ 0.781437 mm")
+        self.assertEqual(shim.required_text({"limit": {"value": 6.0, "unit": "mm"}, "keep": "at_most"}), "≤ 6 mm")
+        self.assertEqual(shim.required_text({"limit": {"value": 90.0, "unit": "ohm"}, "keep": {"within": {"lo": 76.5, "hi": 103.5}}}), "76.5–103.5 ohm")
+        self.assertEqual(shim.required_text({"limit": mm}), "0.781437 mm")
+        self.assertEqual((shim.required_text({}), shim.measured_text({"measured": None})), ("", ""))
+        self.assertEqual(shim.measured_text({"measured": {"value": 0.5, "unit": "mm"}}), "0.5 mm")
+        self.assertEqual(shim.stated_at({"key": "Net(SW)", "at": "buck.physics.star:16"}), "Net(SW), stated at buck.physics.star:16")
+        self.assertEqual([shim.stated_at({"key": "Board", "at": at}) for at in ("", None)], ["Board", "Board"])
+
+    def test_a_finished_checks_times_in_the_order_its_steps_ran(self):
+        t = {"total": 5600, "kicad.erc": 1100, "load": 60, "board": 30, "kicad.drc": 1500, "circuit": 1000, "full": 90, "fast": 120, "copy": 8}
+        self.assertEqual(shim.timing_text(t), "circuit 1.0 s · load 0.1 s · judge 0.1 s · KiCad ERC 1.1 s · KiCad DRC 1.5 s · judge on the refill 0.1 s")
+        self.assertEqual(shim.timing_text({}), "")
+
     def test_a_phase_pcbc_names_as_it_runs(self):
         """`pcbc verify --progress`'s stderr lines (pcbc_verify `phase`): each read as (i, n, name), and every name a
         full or fast run gives has its words; any other line is no phase."""
@@ -614,7 +636,7 @@ class TheDocument(unittest.TestCase):
         after["requirements"][8]["checks"][1]["status"] = "pass"
         after["requirements"][13]["checks"].append({"key": "Under(U1)#new", "status": "pass"})
         self.assertEqual(shim.changes(self.doc, after), [{"key": "Path(SW:U1.SW>L1.1)#current", "was": "fail", "now": "pass"}, {"key": "Under(U1)#new", "was": None, "now": "pass"}])
-        self.assertEqual(shim.change_text(shim.changes(self.doc, after)[0]), "Path(SW:U1.SW>L1.1)#current FAIL → pass")
+        self.assertEqual(shim.change_text(shim.changes(self.doc, after)[0]), "Path on SW: U1.SW → L1.1 · current FAIL → pass")
         self.assertEqual(shim.changes(self.doc, self.doc), [])
 
     def test_a_key_finds_its_row(self):
@@ -636,20 +658,32 @@ class TheTree(unittest.TestCase):
     def test_a_statement_opens_into_checks_facts_stated_inputs_and_one_node_of_the_rest(self):
         sw = [n for n in self.nodes if n["key"] == "Net(SW)" or n["parent"] == "Net(SW)" or n["parent"] == "Net(SW).~"]
         self.assertEqual([(n["kind"], n["cols"][0]) for n in sw], [
-            ("statement", "Net(SW) :16"), ("check", "clearance"), ("check", "span"), ("fact", "switch.no_input"),
+            ("statement", "Net SW"), ("check", "clearance"), ("check", "span"), ("fact", "switch.no_input"),
             ("input", "kind"), ("input", "volts"), ("input", "span_mm"), ("absent_group", "3 inputs not stated"),
             ("input", "rise_ps"), ("input", "pf_max"), ("input", "noise_mv")])
         self.assertEqual([n["parent"] for n in sw[-3:]], ["Net(SW).~"] * 3)
         rail = [n["cols"][0] for n in self.nodes if n["parent"] == "Rail(VIN)"]
         self.assertEqual(rail[:4], ["clearance", "tolerance", "ripple_mv", "transient_mv"], "owed first, then set")
         statement = next(n for n in self.nodes if n["key"] == "Path(SW:U1.SW>L1.1)")
-        self.assertEqual(statement["cols"], ["Path(SW:U1.SW>L1.1) :28", "1 FAIL · 1 pass", "", ""])
+        self.assertEqual(statement["cols"], ["Path on SW: U1.SW → L1.1", "", "", "1 FAIL · 1 pass", ""])
+        self.assertEqual(statement["tooltip"], "stated at buck.physics.star:28", "the place is no row's: the tooltip's and the detail pane's")
+        # Each check reads as a physical requirement: what it requires, what was measured, its status, who judged it.
+        current = next(n for n in self.nodes if n["key"] == "Path(SW:U1.SW>L1.1)#current")
+        self.assertEqual(current["cols"], ["current", "≥ 0.781437 mm", "0.5 mm", "FAIL", "—"])
+        self.assertEqual(current["tooltip"], "U1.2->L1.1 fail: 0.5 mm narrowest against 0.781437 mm")
+        span = next(n for n in self.nodes if n["key"] == "Net(SW)#span")
+        self.assertEqual(span["cols"][:4], ["span", "≤ 6 mm", "5.64665 mm", "pass"])
+        volts = next(n for n in self.nodes if n["key"] == "Net(SW).volts")
+        self.assertEqual(volts["cols"], ["volts", "12 V", "", "", "own"])
+        owed = next(n for n in self.nodes if n["key"] == "Rail(VIN).ripple_mv")
+        self.assertEqual(owed["cols"], ["ripple_mv", "", "", "owed", "—"])
+        self.assertTrue(owed["tooltip"].startswith("allowed ripple, peak to peak"), owed["tooltip"])
         self.assertEqual(len(self.nodes), 139)
 
     def test_needs_attention_keeps_fail_not_checked_stale_owed_gap_and_no_source(self):
         kept = shim.tree_nodes(self.doc, "attention")
         self.assertEqual({n["kind"] for n in kept}, {"statement", "check", "input"})
-        self.assertTrue(all(n["cols"][1] in ("FAIL", "not checked", "owed") for n in kept if n["kind"] != "statement"), [n["cols"] for n in kept])
+        self.assertTrue(all(n["cols"][3] in ("FAIL", "not checked", "owed") for n in kept if n["kind"] != "statement"), [n["cols"] for n in kept])
         self.assertNotIn("Board", [n["key"] for n in kept], "a statement with nothing to attend to goes")
         self.assertEqual(len(kept), 26)
 

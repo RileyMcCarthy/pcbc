@@ -41,10 +41,11 @@ Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-
    remove `OWNER`, then in `RUST/pcbc-kicad`:
    `~/pcbc-wt/bin/heavy.py env PCBC_LIVE=1 VENV/bin/python tests/prepare.py OWNER`.
 5. **The buttons.** Open `OWNER/buck/buck.kicad_pro` in KiCad, then its PCB editor.
-   **Record:** whether three buttons (P, V and S tiles) show at the right end of the PCB editor's top toolbar, and
+   **Record:** whether three buttons (P, C and S tiles) show at the right end of the PCB editor's top toolbar, and
    one (P) at the right end of the schematic editor's, and whether Tools > External Plugins lists Physics window,
-   Verify physics and Sync rules in the PCB editor and Physics window in the schematic editor (Full check went with
-   the one Check, §37.17). Press **Verify physics** once: the physics window opens at once and runs its Check; if the
+   Check and Sync rules in the PCB editor and Physics window in the schematic editor (Full check went with the one
+   Check, and Verify physics became Check, §37.17). Press **Check** (the C tile) once: the physics window opens at
+   once and runs its Check; if the
    plugin cannot find pcbc, its attention list says "no pcbc binary at …" with **Locate pcbc**: press it and pick the
    binary of step 0.1. **Record:** whether macOS asked if KiCad may control System Events, and whether the physics
    window came to the front with its run strip showing the Check's steps.
@@ -71,8 +72,8 @@ Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-
    track. **Record:** the width the router draws (pcbc:SW states 1.09 mm at priority -1; buck's own `Switch` class
    states 0.8 mm), and whether it took a reload to get it. Do the same from a pad of net VIN (pcbc:VIN states 0.541 mm,
    under `Power`'s 1 mm: the list of step 7.5 said so). Undo the tracks (Ctrl+Z) afterwards.
-9. **The Check's time, and its steps on screen.** On `OWNER/flat/buck`: press **Verify physics** (it runs the window's
-   **Check**, docs/window-redesign.md decision 1) and watch the run strip at the window's foot: "Check · step i of 3:
+9. **The Check's time, and its steps on screen.** On `OWNER/flat/buck`: press **Check** (the C tile; it runs the
+   window's Check, docs/window-redesign.md decision 1) and watch the run strip at the window's foot: "Check · step i of 10:
    …", a gauge that moves a whole step at a time, a spinner and the elapsed seconds, with "(last run t)" from the second
    press on. Time from the press to "done". Press **Check** in the window again (cache warm). Then delete
    `OWNER/flat/buck/.pcbc/circuit.net` and press once more (cold).
@@ -86,7 +87,7 @@ Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-
        now exists, and that the board shows no new DRC marker (the Check runs KiCad's DRC on pcbc's copy, never in your
        session).
 11. **During an interactive route.** On `OWNER/flat/buck`: press X on a pad and leave the route running (do not finish
-    it). Press **Verify physics** (toolbar, or Tools > External Plugins).
+    it). Press **Check** (the C tile, or Tools > External Plugins).
     **Record:** whether the press reached the plugin while routing (if pressing ends the route, say so), and whether
     the Check ran to "done" (no KiCad DRC task is asked of KiCad any more, so nothing is refused). Then, still routing
     if you can, select a row and press **Jump** in the detail pane. **Record:** the Activity tab's last row (expected
@@ -117,7 +118,7 @@ Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-
     2. **The plugin's checks keep your exclusions** (§37.16; the GUI pass of 2026-11-29 lost them). Close the DRC
        dialog without running it. In Terminal:
        `python3 -c "import json; print(json.dumps(json.load(open('OWNER/buck/buck.kicad_pro'))['board']['design_settings']['drc_exclusions'], sort_keys=True))"`
-       and keep the line. Press **Verify physics** (the window's Check: KiCad's DRC runs on pcbc's copy, never as a
+       and keep the line. Press **Check** (the C tile: KiCad's DRC runs on pcbc's copy, never as a
        task in your session). Then **Sync rules** and **Apply**. Close the PCB editor
        (Discard Changes if asked: Apply marks the board modified). KiCad writes the project's settings as it closes,
        Sync's classes among them (CHECKLIST.results.md bug 3), so compare only the exclusions: run the same line again.
@@ -159,10 +160,11 @@ the log of every press is `$TMPDIR/pcbc-kicad/<action>-<editor>.log`.
        project"). Close MaD_Edge without saving.
 17. **Selecting SW's copper, and what is confirmed.** (Item 3.) Back on `OWNER/flat/buck` in the PCB editor, press
     **Check**. Select one SW track and the SW via (shift-click), press **Physics window**.
-    **Record:** the rows (expected Net(SW), Path(SW:U1.SW>L1.1), Under(U1)), each statement's counts (e.g. "1 FAIL ·
-    1 pass"), and the run strip's first line (expected "Verdicts: Check · live board, saved sheet and project · <time>
-    · current"). Select Path(SW:U1.SW>L1.1)'s `current` row: the detail pane gives pcbc's reason word for word, its
-    checker and evidence. Whether the words and colours match (FAIL red and bold, pass green, not checked grey; no row
+    **Record:** the rows (expected Net SW, Path on SW: U1.SW → L1.1, Under U1, with no file or line on any row), each
+    statement's counts (e.g. "1 FAIL · 1 pass"), and the run strip's first line (expected "Verdicts: Check · live
+    board, saved sheet and project · <time> · current"). The Path's `current` row reads Required "≥ 0.781437 mm",
+    Measured "0.5 mm", Status FAIL. Select it: the detail pane gives "required ≥ 0.781437 mm · measured 0.5 mm", pcbc's
+    reason word for word, its checker and evidence, and last "Path(SW:U1.SW>L1.1), stated at buck.physics.star:28". Whether the words and colours match (FAIL red and bold, pass green, not checked grey; no row
     says "verified" until pcbc gives each verdict its `by`, §37.17).
 18. **Pick pads in order.** (Item 4.) Press **Add requirement…**, pick Path, then **Pick pads in order** in the detail
     pane. In the PCB editor click, one at a time, pad 2 of J_IN, pad 2 of C_IN2, pad 1 of U1 (each click selecting
@@ -175,8 +177,8 @@ the log of every press is `$TMPDIR/pcbc-kicad/<action>-<editor>.log`.
     (decision 3).
 20. **A box and a footprint.** (Item 6.) Drag a box over a 5V track and C_OUT1's two pads, press **Physics
     window**: expected scope "nets 5V, GND; pads C_OUT1:1, C_OUT1:2" (a box over a footprint's pads and its body
-    selects the footprint, §34.3.2; if so, record that instead) and rows Ground(GND), Rail(5V), the two 5V Paths and
-    Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2). Select L1's footprint alone: expected "nets 5V, SW; parts L1". **Record** both
+    selects the footprint, §34.3.2; if so, record that instead) and rows Ground GND, Rail 5V, the two Paths on 5V and
+    Loop C_IN1.1 → U1.VIN → U1.GND → C_IN1.2. Select L1's footprint alone: expected "nets 5V, SW; parts L1". **Record** both
     scopes and the first one's rows.
 21. **A model edit shows within a second.** (Item 7.) With the window open on the whole file, in Terminal append a
     comment to `OWNER/flat/buck/buck.physics.star`, then to `OWNER/flat/buck/h2h_2026_11.star`.

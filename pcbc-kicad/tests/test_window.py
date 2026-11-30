@@ -522,7 +522,7 @@ class TheWxWindow(unittest.TestCase):
 
     def node(self, w, key):
         item = w.model.item(key)
-        return [w.model.GetValue(item, col) for col in range(4)]
+        return [w.model.GetValue(item, col) for col in range(w.model.GetColumnCount())]
 
     def test_it_draws_a_row_per_statement_check_fact_and_input(self):
         w = self.window()
@@ -531,12 +531,11 @@ class TheWxWindow(unittest.TestCase):
         self.assertEqual([w.model.key(i) for i in top][:3], ["Board", "Ground(GND)", "Rail(VIN)"])
         self.assertEqual(len(top), 14)
         self.assertEqual(len(w.model.nodes), len(shim.tree_nodes(w.doc)))
-        self.assertEqual(self.node(w, "Net(SW)")[:2], ["Net(SW) :16", "1 pass · 1 not checked"])
-        self.assertEqual(self.node(w, "Net(SW)!0")[:2], ["switch.no_input", "warning"])
-        volts = self.node(w, "Net(SW).volts")
-        self.assertEqual(volts[:3], ["volts", "12 V", "own"])
-        self.assertTrue(volts[3].startswith("a synchronous buck's switch node"))
-        self.assertEqual(self.node(w, "Path(SW:U1.SW>L1.1)#current")[:3], ["current", "FAIL", "—"])
+        self.assertEqual(self.node(w, "Net(SW)"), ["Net SW", "", "", "1 pass · 1 not checked", ""])
+        self.assertEqual(self.node(w, "Net(SW)!0")[::3], ["switch.no_input", "warning"])
+        self.assertEqual(self.node(w, "Net(SW).volts"), ["volts", "12 V", "", "", "own"])
+        self.assertEqual(self.node(w, "Path(SW:U1.SW>L1.1)#current"), ["current", "≥ 0.781437 mm", "0.5 mm", "FAIL", "—"])
+        self.assertEqual([w.tree.GetColumn(i).GetTitle() for i in range(5)], ["Requirement", "Required", "Measured", "Status", "By"])
         self.assertTrue(w.tree.IsExpanded(w.model.item("Net(SW)")))
         self.assertFalse(w.tree.IsExpanded(w.model.item("Net(SW).~")), "the inputs not stated stay closed")
         self.assertEqual(w.scope_text.GetLabel(), "Scope: nets SW")
@@ -603,11 +602,12 @@ class TheWxWindow(unittest.TestCase):
         w.render(w.s.doc(), {"tab": "requirements", "selected": "Net(SW)"})
         self.assertEqual(w.book.GetSelection(), 0)
         self.assertEqual(w.model.key(w.tree.GetSelection()), "Net(SW)")
-        self.assertEqual((w.page, w.st_head.GetLabel().replace("\n", " ")), ("statement", "Net(SW) · buck.physics.star:16"))
+        self.assertEqual((w.page, w.st_head.GetLabel()), ("statement", "Net SW"))
+        self.assertEqual(w.st_lock.GetLabel().replace("\n", " "), "Net(SW), stated at buck.physics.star:16")
         w.book.SetSelection(2)
         w.render(w.s.doc(last={"action": "check", "ok": True, "ended": "18:13:57", "timing_ms": {"board": 30, "verify": 4100, "total": 4210}, "changes": []}))
         self.assertEqual(w.book.GetSelection(), 2, "a Check switches no tab")
-        self.assertIn("done 18:13:57 in 4.2 s (verify 4.1 s)", w.run_counts.GetValue())
+        self.assertIn("done 18:13:57 in 4.2 s (pcbc verify 4.1 s)", w.run_counts.GetValue(), "a pcbc that names no phase: its run is one step")
         w.Destroy()
 
     def test_the_run_strip_stays_in_the_window_and_leaves_the_rows_their_height(self):
@@ -782,6 +782,15 @@ class TheWxWindow(unittest.TestCase):
         self.assertEqual(self.node(w, "Net(SW).volts")[1], "13 V")
         self.assertEqual(w.model.key(w.tree.GetSelection()), "Net(SW).volts")
         self.assertFalse(w.tree.IsExpanded(w.model.item("Rail(VIN)")))
+        # Needs attention takes most rows out from under each statement; those the owner left open stay open, those he
+        # closed stay closed (the screenshot of 2026-11-29 found them all closed).
+        w.filter.SetSelection(1)
+        w.on_filter()
+        self.assertTrue(w.tree.IsExpanded(w.model.item("Path(SW:U1.SW>L1.1)")))
+        self.assertFalse(w.tree.IsExpanded(w.model.item("Rail(VIN)")))
+        w.filter.SetSelection(0)
+        w.on_filter()
+        self.assertTrue(w.tree.IsExpanded(w.model.item("Net(SW)")))
         self.assertEqual(w.in_value.GetValue(), "13", "a clean form binds the new value")
         w.Destroy()
 

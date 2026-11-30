@@ -21,8 +21,14 @@ from kiapi.client import Refused, Unanswered
 STOPS = (shim.Stop, Refused, Unanswered)
 SIZE = (1500, 860)
 TABS = ("requirements", "findings", "activity")
-TREE_COLUMNS = [("Requirement / item", 330), ("Status", 230), ("By", 130), ("Reason / source", 600)]
-FINDING_COLUMNS = [("Severity", 70), ("From", 90), ("Code", 180), ("Requirement", 230), ("Measured vs limit", 190), ("Text", 560), ("Place", 280)]
+# Column widths, in points. The tree reads as physical requirements (the owner, 2026-11-29): what each requires, what
+# was measured, the status and who judged it; pcbc's reason and the place in the physics file are the detail pane's.
+# The outline's last column takes only the room left, and the findings' text starts well inside its pane, with the
+# sash at SASH of the width on a 1413 pt display (the narrowest measured). The owner can widen any column or drag
+# the sash.
+SASH = 0.6
+TREE_COLUMNS = [("Requirement", 280), ("Required", 130), ("Measured", 110), ("Status", 210), ("By", 160)]
+FINDING_COLUMNS = [("Severity", 55), ("From", 75), ("Code", 120), ("Requirement", 140), ("Measured vs limit", 120), ("Text", 560), ("Place", 240)]
 ACTIVITY_COLUMNS = [("Time", 75), ("By", 120), ("Action", 260), ("Result", 760), ("Took", 70)]
 FROM_CHOICES = ["All", "pcbc", "KiCad DRC", "KiCad ERC"]
 FILTER_CHOICES = [("all", "All"), ("attention", "Needs attention")]
@@ -243,6 +249,7 @@ class PhysicsWindow(wx.Frame):
         self.add_expect = None
         self.order = []
         self.seen = set()
+        self.opened = set()
         self.question_seen = None
         panel = wx.Panel(self)
         self.panel = panel
@@ -259,7 +266,7 @@ class PhysicsWindow(wx.Frame):
         self.detail = wx.ScrolledWindow(self.split, style=wx.VSCROLL)
         self.detail.SetScrollRate(0, 12)
         self._detail(self.detail)
-        self.split.SplitVertically(self.book, self.detail)
+        self.split.SplitVertically(self.book, self.detail, int(size[0] * SASH))
         sizer.Add(self.split, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 6)
         sizer.Add(self._run_strip(panel), 0, wx.EXPAND | wx.ALL, 6)
         panel.SetSizer(sizer)
@@ -316,6 +323,8 @@ class PhysicsWindow(wx.Frame):
             self.tree.AppendTextColumn(name, i, width=width, mode=dv.DATAVIEW_CELL_INERT)
         self.tree.Bind(dv.EVT_DATAVIEW_SELECTION_CHANGED, lambda _e: self.guarded(self.on_tree_select))
         self.tree.Bind(dv.EVT_DATAVIEW_ITEM_ACTIVATED, lambda _e: self.guarded(self.on_tree_activate))
+        self.tree.Bind(dv.EVT_DATAVIEW_ITEM_EXPANDED, lambda e: self.opened.add(self.model.key(e.GetItem())))
+        self.tree.Bind(dv.EVT_DATAVIEW_ITEM_COLLAPSED, lambda e: self.opened.discard(self.model.key(e.GetItem())))
         self.tree.Bind(wx.EVT_CHAR_HOOK, self.on_tree_key)
         ax(self.tree, "pcbc.requirements", "Requirements")
         book.AddPage(self.tree, "Requirements")
@@ -393,6 +402,7 @@ class PhysicsWindow(wx.Frame):
     def _page_check(self, p, s):
         self.check_head = self._wrapped(p, s, bold=True)
         self.check_word = self._wrapped(p, s, bold=True)
+        self.check_limits = self._wrapped(p, s)
         s.Add(wx.StaticText(p, label="pcbc's reason"), 0)
         self.check_reason = readonly(p, 4)
         s.Add(self.check_reason, 0, wx.EXPAND | wx.BOTTOM, 6)
@@ -675,13 +685,19 @@ class PhysicsWindow(wx.Frame):
         return FILTER_CHOICES[self.filter.GetSelection()][0]
 
     def draw_tree(self):
+        """The tree made the document's in place (§3: selection, expansion and scroll kept): a statement seen for the
+        first time opens; every row the owner left open is open again after rows under it come and go, which the native
+        outline can close."""
         nodes = shim.tree_nodes(self.doc, self.tree_filter(), set(self.doc.get("changed") or []))
         added = self.model.update(nodes)
         for k in added:
             node = self.model.nodes[k]
             if node["kind"] == "statement" and k not in self.seen:
-                self.tree.Expand(self.model.item(k))
+                self.opened.add(k)
             self.seen.add(k)
+        for k in list(self.opened):
+            if k in self.model.nodes and self.model.kids.get(k) and not self.tree.IsExpanded(self.model.item(k)):
+                self.tree.Expand(self.model.item(k))
         if self.selected and self.selected in self.model.nodes and self.tree.GetSelection() != self.model.item(self.selected):
             if self.book.GetSelection() == 0 and self.page not in ("add", "sync", "errors"):
                 self.tree.Select(self.model.item(self.selected))
@@ -702,9 +718,7 @@ class PhysicsWindow(wx.Frame):
         self.findings.DeleteAllItems()
         self.finding_rows = rows
         for f in rows:
-            where = f.get("req") or ""
-            if f.get("physics"):
-                where += f" ({f['physics']})" if where else f["physics"]
+            where = shim.subject_words(f["req"]) if f.get("req") else (f.get("physics") or "")
             self.findings.AppendItem([f["severity"], f["from"], f["code"] or "", where, f.get("measure") or "", f["text"], f.get("place") or ""])
         if keep:
             self.findings.SelectRow([f["key"] for f in rows].index(keep))
@@ -747,8 +761,8 @@ class PhysicsWindow(wx.Frame):
             text = shim.counts_line(doc["counts"], doc.get("record") is not None)
             if last.get("action") == "check" and last.get("ok") is not None and last.get("timing_ms"):
                 t = last["timing_ms"]
-                parts = " · ".join(f"{k} {v / 1e3:.1f} s" for k, v in t.items() if k not in ("total",) and isinstance(v, (int, float)) and v >= 50)
-                text += f"\ndone {last['ended']} in {t.get('total', 0) / 1e3:.1f} s ({parts})"
+                parts = shim.timing_text(t)
+                text += f"\ndone {last['ended']} in {t.get('total', 0) / 1e3:.1f} s" + (f" ({parts})" if parts else "")
                 if last.get("changes"):
                     text += " · since the previous Check: " + "; ".join(shim.change_text(c) for c in last["changes"])
             elif last.get("said") and last.get("action") in ("check", "sync"):
@@ -841,13 +855,14 @@ class PhysicsWindow(wx.Frame):
             self.check_add_result()
 
     def fill_fact(self, f, r):
-        self.text_head.SetLabel(f"{r['key']} · {f['code']} ({f['severity']})")
+        self.text_head.SetLabel(f"{r['subject']} · {f['code']} ({f['severity']})")
         self.text_body.ChangeValue(f"{f['message']}\n\nat {f['at'] or r['at']}")
         self.show_page("text")
 
     def fill_check(self, c, r):
-        self.check_head.SetLabel(f"{r['key']} · {c['property']}")
+        self.check_head.SetLabel(f"{r['subject']} · {c['property']}")
         self.check_word.SetLabel(f"{c['word']} · by {c['by_text']}" + ("  (changed by the last Check)" if c["key"] in (self.doc.get("changed") or []) else ""))
+        self.check_limits.SetLabel(f"required {c['required'] or '(no limit stated)'} · measured {c['measured_text'] or 'nothing'}")
         self.check_word.SetForegroundColour(colour(c["look"]["colour"]) or wx.NullColour)
         self.check_reason.ChangeValue(c["reason"])
         lines = []
@@ -861,13 +876,14 @@ class PhysicsWindow(wx.Frame):
             f = shim.find(self.doc, k)[1]
             if f:
                 lines.append(f"finding {k}: {f['text']}")
+        lines.append(shim.stated_at(r))
         self.check_more.ChangeValue("\n".join(lines))
         self.show_page("check")
 
     def fill_statement(self, r, _r=None):
-        self.st_head.SetLabel(f"{r['key']} · {r['at']}")
+        self.st_head.SetLabel(r["subject"])
         self.st_rollup.SetLabel(r["rollup"])
-        self.st_lock.SetLabel(f"read-only: {r['read_only']}" if r["read_only"] else "")
+        self.st_lock.SetLabel(shim.stated_at(r) + (f"; read-only: {r['read_only']}" if r["read_only"] else ""))
         body = []
         if r.get("source"):
             body.append(f"source: {r['source']}")
@@ -911,7 +927,7 @@ class PhysicsWindow(wx.Frame):
             self.show_page("input")
             return
         self.bound = {"key": i["key"], "closure": closure, "entry": i, "dirty": False, "statement": r["key"]}
-        self.in_head.SetLabel(f"{r['key']} · {i['name']}   {i['word']}")
+        self.in_head.SetLabel(f"{r['subject']} · {i['name']}   {i['word']}")
         chip = {"set": f"set · cited by {i['by']}", "owed": f"owes {(i['owes'] or {}).get('fact')} ({(i['owes'] or {}).get('severity')})", "gap": "GAP: spec.gap (error)", "absent": "not stated: Set adds it"}[i["state"]]
         self.in_chip.SetLabel(chip)
         self.in_doc.SetLabel(i["doc"])

@@ -8749,8 +8749,8 @@ constraint compile cannot write as text.
 
 ### 34.6 What stays pcbc's, and how the owner sees it
 
-**Check** (the window's button; the PCB editor's Verify physics action runs it in the window; docs/window-redesign.md
-decision 1):
+**Check** (the window's button, and the PCB editor's Check action, P1's Verify physics, which runs it in the window;
+docs/window-redesign.md decision 1):
 1. `GetOpenDocuments` gives the project path (compared with any trailing `/` removed, §34.1).
 2. `SaveDocumentToString` returns the live board, touching no file and needing no idle editor. The window writes it
    atomically to `<project>/.pcbc/live/<stem>.kicad_pcb`. **No file of the owner's project is written.**
@@ -8813,15 +8813,14 @@ physics closure (ra §32.8).
 | Editor | Action | Entrypoint | What it does |
 |---|---|---|---|
 | PCB | **Physics window** (`window-pcb`) | `window_pcb.py` | opens or raises the window, scoped to the board selection (§34.3.2) |
-| PCB | **Verify physics** | `verify.py` | §34.6, steps 1-5, in the window |
-| PCB | **Full check** | `full.py` | §34.6's Full check, in the window |
+| PCB | **Check** (`verify`, P1's Verify physics) | `verify.py` | §34.6's Check, steps 1-5, in the window |
 | PCB | **Sync rules** | `sync.py` | §34.5 |
 | Schematic | **Physics window** (`window-sch`) | `window_sch.py` | the same, scoped to the schematic selection |
 
 Every action has `show-button: true` and light and dark PNG icons, so it shows on the toolbar (§34.1). Each also shows in
 Tools > External Plugins of its editor. Every entrypoint hands its request to the project's window (§34.3.1) and
-exits, or becomes the window; a check's findings show in the window's Findings tab, its physics rows in the Physics
-tab. Any call answered `AS_BUSY` is shown in the window, never dropped; so is every other stop (no reply
+exits, or becomes the window; a Check's progress shows in the window's run strip, its verdicts on the Requirements tab
+and its findings on the Findings tab (§37.17; Full check went with the one Check). Any call answered `AS_BUSY` is shown in the window, never dropped; so is every other stop (no reply
 from KiCad's API, a pcbc that cannot be run, a live board that cannot be written, the plugin's own failure), each
 also the last line of the action's stderr, which KiCad's status bar shows.
 
@@ -10716,7 +10715,8 @@ pure, `flows` and `session` without wx, `window` wx only.
   pushes only if the list is still the one the owner approved; otherwise it asks again with the new list.
 - **The window** (`window.py`), regions A-E:
   - Requirements: `wx.dataview.DataViewCtrl` over a `PyDataViewModel` keyed by stable keys, told by `tree_diff`
-    (ItemDeleted, ItemAdded, ItemChanged; never cleared), so selection, expansion and scroll stay.
+    (ItemDeleted, ItemAdded, ItemChanged; never cleared), so selection, expansion and scroll stay. Its columns are
+    Requirement | Required | Measured | Status | By (item 10).
   - Findings (with its From filter) and Activity: `DataViewListCtrl`.
   - The detail pane: a Simplebook in a ScrolledWindow, pages Check, Input (the Set form), Statement (inline Remove
     confirm), Finding, Add, Sync review, All file errors.
@@ -10740,8 +10740,10 @@ pure, `flows` and `session` without wx, `window` wx only.
   - The plugin asks `pcbc verify --help` once whether its pcbc has `--progress`: with it, a Check is ten steps (the
     board read, the eight phases, the rows read again), each with the same phase's time in the record before; with an
     older pcbc it is the three steps of before. The window's checks now say *verified* where pcbc's `by` names KiCad.
-- **The package.** Full check's action, entry point and icons are removed (it left with decision 1). Verify physics
-  stays a PCB-editor action and runs the window's Check (`entry.main("check")`).
+- **The package.** Full check's action, entry point and icons are removed (it left with decision 1). P1's Verify
+  physics is the PCB editor's **Check** action, with a C tile, and runs the window's Check (`entry.main("check")`). Its
+  identifier (`verify`) and entry point (`verify.py`) keep their names, so a toolbar or hotkey the owner set for it
+  holds.
 - **Removed**, as §7 lists:
   - The window's DRC task and its words: `drc_not_run`, `drc_failed`, `drc_exclusions_held`.
   - `verify_live`, `full_check`, `pcbc_rows`, `kicad_rows`, `summary`, `physics_rows`, `field_line`.
@@ -10796,22 +10798,40 @@ pure, `flows` and `session` without wx, `window` wx only.
    - Pick pads in order puts the first pad's net first in an empty Path, as `add_offers` does.
    - The dark-mode colours are chosen; the doc gives only the light ones.
 6. *Accessibility, measured in-process* (`NSAccessibility` on the window's own views):
-   - Requirements is an AXScrollArea holding an AXOutline of AXRow, each of four cells: an AXGroup with the
-     disclosure triangle and an AXStaticText, then three AXStaticText, each with its full text in AXValue.
+   - Requirements is an AXScrollArea holding an AXOutline of AXRow, each of five cells: an AXGroup with the
+     disclosure triangle and an AXStaticText, then four AXStaticText, each with its full text in AXValue (measured
+     again with item 10's columns: a check's row reads "clearance", "≥ 0.127 mm", "", "not checked").
    - Findings' rows are AXRow with AXStaticText cells.
    - A table's identifier lands on its scroll area. AppKit exposes a button or a text field through its cell
      (`NSButtonCell` AXButton, `NSTextFieldCell` AXStaticText) and ignores the view, so `ax()` names both. The first
      build named the view alone, which no AX client would have seen.
 7. *state.json holds more than the doc's example*: `looks`, `changed`, `queued`, `file_errors`, `offers`. `ui` changes
    reach it with the next document rather than a write of their own.
-8. *The toolbar keeps "Verify physics"* as the action's name. Whether it becomes "Check" in KiCad's toolbar is left to
-   the owner.
+8. *The toolbar action is renamed Check* at the owner's word (2026-11-29), its tile a C. The doc named only the
+   window's button.
 9. *The bug-fix sessions' tests*:
    - §37.15's tests are kept by their intent on the new widgets. The dialogs became inline pages, and the status bar
      became E.
    - §37.16's `drc_exclusions_held` test went with the DRC task. Its live test keeps its claim: no `StartDrcTask`,
      and both exclusions held after a Check and an applied Sync, then saved.
    - §37.13's tests are unchanged.
+10. *The tree reads as physical requirements*, at the owner's word on seeing the first screenshots (2026-11-29): the
+    requirements and their pass criteria were not clear, and the rows should not show the file and line. The doc's
+    §1 C had Requirement/item | Status | By | Reason/source, the statement row carrying `:line` and the reason in its
+    own column. As built:
+    - The columns are Requirement | Required | Measured | Status | By (`window.TREE_COLUMNS`, `shim.tree_nodes`).
+    - A statement's row is its subject in words (`shim.subject_words`): `Path(SW:U1.SW>L1.1)` is "Path on SW: U1.SW →
+      L1.1", `Rail(VIN)` "Rail VIN". Its key and "stated at buck.physics.star:28" are the detail pane's (Statement,
+      and the last line of Check's text). Findings' Requirement column and the done line's changes use the same
+      words (`shim.change_text`).
+    - A check's row gives its limit with the side it keeps (`shim.required_text`: "≥ 0.781437 mm", "≤ 6 mm", a band
+      "76.5–103.5 ohm") and what was measured (`shim.measured_text`), from the first measure in pcbc's evidence that
+      has both (`_first_measure`). Check's page in D says "required … · measured …" above pcbc's reason.
+    - A stated input's value sits under Required, and its state (owed, GAP) under Status. A fact is its code and
+      severity.
+    - pcbc's reason appears once, in D, as the doc already had it. Each node also keeps the reason or the field's
+      words, and the place, as its `tooltip`; the window draws no per-row tooltip, so D is where they are read.
+    - The split opens at `SASH` (60 %) of the window's width, so the five columns fit at 1413 pt.
    - §37.14's tests keep their claims: the same words naming both projects, KiCad asked only for its open documents,
      and pcbc never run. The presses now go through the dispatcher and Full check is gone. "Neither project gained a
      file" excepts the window's own document under `.pcbc/window/`, the one place it writes.
@@ -10834,7 +10854,7 @@ pure, `flows` and `session` without wx, `window` wx only.
   `verify_says_its_phases_and_spec_show_says_who_judged_each_verdict` (the phase lines on stderr, `spec show`'s `by`,
   checker, evidence, `at` and `timing_ms`).
 - `test_live_window.py`: P2's acceptance items through the new engine and window.
-Fifteen mutations of the new decisions, each in a scratch copy, are all caught. The first run missed "no Check after
+Sixteen mutations of the new decisions, each in a scratch copy, are all caught. The first run missed "no Check after
 a write", which merged silently into a queued one; the request-write test now asserts a Check runs after a write
 alone.
 
@@ -10856,14 +10876,25 @@ Under `heavy.py`, one run at a time, on the committed tree:
   board read 0.35 s; pcbc 16.5 s, of which the circuit 2.8 s, KiCad ERC 1.9 s and KiCad DRC 3.3 s). The doc measured
   8.7 s.
 
-**Seen**, without KiCad: the window shown standalone on a fake session (as the tests' `FakeSession`), each state
-drawn by AppKit into a PNG in-process (Requirements with a check selected, the Set form, a Check running with one
-queued, the Add page, Findings, Needs attention). The tree's words and colours, the busy strip's step and "last run",
-and E's done line drew as designed.
+**Seen**:
+- First without KiCad: the window shown standalone on a fake session (as the tests' `FakeSession`), each state drawn
+  by AppKit into a PNG in-process.
+- Then running for real on a headless KiCad: the session and window on `kicad-cli api-server` holding a scratch copy
+  of flat buck, with this branch's pcbc. A Physics window press, a Check captured at its seventh step ("Check · step 7
+  of 10: KiCad ERC on pcbc's copy · 2.8 s (no earlier run)", gauge, spinner, Cancel), then the verified clearances
+  ("verified · by KiCad DRC + pcbc", "10 pass (4 verified by KiCad)"), a FAIL with its reason, checker and evidence,
+  the Set form, Findings, Activity and Needs attention. Each was captured by `screencapture -l` of the window.
+- That run found three faults, each fixed and tested:
+  - The tree's Reason column and Findings' Text column started off the pane: the outline gives its last column only
+    the room left. The columns before them are narrower.
+  - The done line named the phases in `timing_ms`'s alphabetical order, by key. It now goes in the order they ran, in
+    words (`shim.timing_text`).
+  - Switching Show to Needs attention closed every statement, as the native outline closes a row whose children go.
+    The window now keeps the set the owner left open and opens them again after each update
+    (`test_the_tree_updates_in_place`; the sixteenth mutation).
 
 **Open**
 - pcbc's fast mode, the owner's decision 1: begun in another session, not part of this build (item 1).
 - The GUI pass in KiCad, CHECKLIST.md steps 4-5, 9-32. The GUI KiCad was in use by another session, and screen
   control of the test window was declined, so nothing was seen of the window run by KiCad.
 - §34.3's text is not rewritten beyond §34.3.5 and §34.6; direction §8's wording is not touched.
-- Whether the toolbar action is renamed (item 8).

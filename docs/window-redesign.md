@@ -3,7 +3,9 @@
 Status: designed 2026-11-29. Build after the four bug-fix sessions working on `pcbc-kicad/` have landed (the window's
 lifetime, DRC exclusions, a window acting on another project, layout). Build it on top of their commits.
 Built 2026-11-29 (stages 1, 2, 3 and 5, and the headless halves of 4 and 6): docs/rust-architecture.md §37.17 records
-what was built and what differs. Open: pcbc's fast mode (decision 1) and the GUI pass in KiCad.
+what was built and what differs. Open: pcbc's fast mode (decision 1) and the GUI pass in KiCad. At the owner's word,
+the tree's columns in §1 C became Requirement | Required | Measured | Status | By, with no `:line` on a row (§37.17
+item 10).
 
 The owner's goal: "make the interface more user and AI friendly. Set physical parameters, view what has actually been
 confirmed, and some context on its running progress. A good user interface that feels straightforward to use."

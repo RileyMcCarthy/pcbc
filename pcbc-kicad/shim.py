@@ -149,6 +149,23 @@ PHASE_WORDS = {
 }
 
 
+# The steps a finished Check's time is told by, in the order they ran, as E's done line names them.
+TIMING_WORDS = {"board": "board", "circuit": "circuit", "load": "load", "read": "read", "fast": "judge", "copy": "copy",
+                "kicad.erc": "KiCad ERC", "kicad.drc": "KiCad DRC", "full": "judge on the refill", "verdicts": "verdicts",
+                "verify": "pcbc verify"}
+
+
+def timing_text(timing_ms, at_least_ms=50):
+    """A finished Check's times in the order its steps ran, each named in words, those under `at_least_ms` left out
+    (E's done line, §1 E): "circuit 1.0 s · KiCad ERC 1.1 s · KiCad DRC 1.5 s"."""
+    out = []
+    for key, words in TIMING_WORDS.items():
+        v = (timing_ms or {}).get(key)
+        if isinstance(v, (int, float)) and v >= at_least_ms:
+            out.append(f"{words} {v / 1e3:.1f} s")
+    return " · ".join(out)
+
+
 def progress_phase(line):
     """One of `pcbc verify --progress`'s stderr lines ("pcbc verify: phase <i> of <n>: <name>") as (i, n, name);
     None for any other line."""
@@ -822,10 +839,57 @@ def statement_key(r):
 
 
 def _first_measure(evidence):
-    for m in evidence or []:
-        if m.get("measured") or m.get("limit"):
-            return m
+    """The measure a check's row shows (pcbc's order): the first that has both a measured value and a limit, else the
+    first with a limit, else the first measured."""
+    evidence = evidence or []
+    for test in (lambda m: m.get("measured") and m.get("limit"), lambda m: m.get("limit"), lambda m: m.get("measured")):
+        for m in evidence:
+            if test(m):
+                return m
     return {}
+
+
+# How a limit holds, as the Required column says it (pcbc_model::Keep).
+KEEP_SIGN = {"at_least": "≥", "at_most": "≤", "near": "≈"}
+
+
+def required_text(m):
+    """A measure's limit with the side it keeps, as the Required column says it: "≥ 0.781437 mm", "≤ 6 mm", a band
+    "76.5–103.5 ohm"; empty with no limit."""
+    limit = (m or {}).get("limit")
+    shown = _quantity(limit)
+    if not shown:
+        return ""
+    keep = m.get("keep")
+    if isinstance(keep, dict) and isinstance(keep.get("within"), dict):
+        band = keep["within"]
+        return f"{band.get('lo'):g}–{band.get('hi'):g} {limit.get('unit', '')}".strip()
+    sign = KEEP_SIGN.get(keep)
+    return f"{sign} {shown}" if sign else shown
+
+
+def measured_text(m):
+    """A measure's measured value, as the Measured column says it; empty when nothing was measured."""
+    return _quantity((m or {}).get("measured")) or ""
+
+
+def subject_words(key):
+    """A statement's key as words for its row, its place left to the detail pane: `Path(SW:U1.SW>L1.1)` is "Path on
+    SW: U1.SW → L1.1", `Rail(VIN)` "Rail VIN", `Loop(a>b>c)` "Loop a → b → c". A key with no subject is itself."""
+    kind, paren, rest = key.partition("(")
+    if not paren or not rest.endswith(")"):
+        return key
+    subject = rest[:-1]
+    net, colon, chain = subject.partition(":")
+    if colon:
+        return f"{kind} on {net}: {chain.replace('>', ' → ')}"
+    return f"{kind} {subject.replace('>', ' → ')}"
+
+
+def stated_at(r):
+    """Where a requirement is stated, as the detail pane says it (no row does): "Path(SW:U1.SW>L1.1), stated at
+    buck.physics.star:28", or its key alone when spec show gives no place."""
+    return f"{r['key']}, stated at {r['at']}" if r.get("at") else r["key"]
 
 
 def _check(v, detail, fresh):
@@ -850,6 +914,8 @@ def _check(v, detail, fresh):
         "checker": merged.get("checker"),
         "measured": m.get("measured"),
         "limit": m.get("limit"),
+        "required": required_text(m),
+        "measured_text": measured_text(m),
         "evidence": merged.get("evidence") or [],
         "fresh": fresh,
         "findings": [],
@@ -936,6 +1002,7 @@ def requirements(show, gaps, record, fresh):
                           "at": f"{where['file']}:{where['line']}" if where else None})
         out.append({
             "key": key,
+            "subject": subject_words(key),
             "statement": r["statement"],
             "ids": r.get("ids") or [],
             "at": at,
@@ -1090,10 +1157,14 @@ def changes(old, new):
 
 
 def change_text(c):
-    return f"{c['key']} {STATUS_WORD.get(c['was'], 'none') if c['was'] else 'none'} → {STATUS_WORD.get(c['now'], 'none') if c['now'] else 'none'}"
+    """A changed check as the done line says it, its statement in words: "Path on SW: U1.SW → L1.1 · current pass →
+    FAIL"."""
+    req, hash_, prop = c["key"].rpartition("#")
+    what = f"{subject_words(req)} · {prop}" if hash_ else subject_words(c["key"])
+    return f"{what} {STATUS_WORD.get(c['was'], 'none') if c['was'] else 'none'} → {STATUS_WORD.get(c['now'], 'none') if c['now'] else 'none'}"
 
 
-# The tree (§1 C Requirements): nodes keyed by the stable keys, each with its four columns and how each is drawn.
+# The tree (§1 C Requirements): nodes keyed by the stable keys, each with its five columns and how each is drawn.
 ABSENT_GROUP = ".~"
 
 
@@ -1106,40 +1177,47 @@ def _keep_input(i):
 
 
 def tree_nodes(doc, show="all", changed=()):
-    """The Requirements tree as nodes in display order (§1 C): each statement, then under it its checks, its facts
-    (errors first), its stated inputs (owed and GAP first, then set) and one closed node holding the inputs not stated.
-    With `show` "attention", only FAIL, not checked, stale, owed, GAP and no-source items, under their statements. A
-    check in `changed` carries the changed marker (§4). Each node: key, parent, kind, cols [Requirement/item, Status,
-    By, Reason/source], looks, tooltip."""
+    """The Requirements tree as nodes in display order (§1 C, as the owner asked on 2026-11-29: each row a physical
+    requirement, what it requires and what was measured): each statement, by its subject in words, then under it its
+    checks, its facts (errors first), its stated inputs (owed and GAP first, then set) and one closed node holding the
+    inputs not stated. With `show` "attention", only FAIL, not checked, stale, owed, GAP and no-source items, under
+    their statements. A check in `changed` carries the changed marker (§4). Each node: key, parent, kind, cols
+    [Requirement, Required, Measured, Status, By], looks, tooltip (pcbc's reason or the field's words, and the place
+    in the physics file, which no row shows)."""
     out = []
     for r in doc.get("requirements", []):
         kids = []
         for c in r["checks"]:
             if show == "all" or _keep_check(c):
                 label = c["property"] + ("  (changed)" if c["key"] in changed else "")
-                kids.append({"key": c["key"], "kind": "check", "cols": [label, c["word"], c["by_text"], c["reason"]], "looks": [PLAIN, c["look"], PLAIN, PLAIN], "tooltip": c["reason"]})
+                kids.append({"key": c["key"], "kind": "check", "cols": [label, c["required"], c["measured_text"], c["word"], c["by_text"]],
+                             "looks": [PLAIN, PLAIN, PLAIN, c["look"], PLAIN], "tooltip": c["reason"]})
         if show == "all":
             for f in sorted(r["facts"], key=lambda f: f["severity"] != "error"):
                 colour = look("red" if f["severity"] == "error" else "amber")
-                kids.append({"key": f["key"], "kind": "fact", "cols": [f["code"], f["severity"], "", f["message"]], "looks": [colour, colour, PLAIN, PLAIN], "tooltip": f["message"]})
+                kids.append({"key": f["key"], "kind": "fact", "cols": [f["code"], "", "", f["severity"], ""], "looks": [colour, PLAIN, PLAIN, colour, PLAIN], "tooltip": f["message"]})
         stated = [i for i in r["inputs"] if i["state"] != "absent"]
         for i in sorted(stated, key=lambda i: i["state"] not in ("owed", "gap")):
             if show == "all" or _keep_input(i):
-                kids.append({"key": i["key"], "kind": "input", "cols": [i["name"], i["word"], i["by"], i["reason"]], "looks": [PLAIN, *i["looks"], PLAIN],
-                             "tooltip": i["read_only"] and f"read-only: {i['read_only']}"})
+                value, state_word = (i["word"], "") if i["state"] == "set" else ("", i["word"])
+                words = "; ".join(x for x in (i["doc"], i["reason"], i["read_only"] and f"read-only: {i['read_only']}") if x)
+                kids.append({"key": i["key"], "kind": "input", "cols": [i["name"], value, "", state_word, i["by"]],
+                             "looks": [PLAIN, i["looks"][0], PLAIN, i["looks"][0], i["looks"][1]], "tooltip": words})
         absent = [i for i in r["inputs"] if i["state"] == "absent"]
         if absent and show == "all":
             group = r["key"] + ABSENT_GROUP
-            kids.append({"key": group, "kind": "absent_group", "cols": [f"{len(absent)} input{'s' if len(absent) != 1 else ''} not stated", "", "", ""], "looks": [look("grey")] + [PLAIN] * 3, "tooltip": None})
+            kids.append({"key": group, "kind": "absent_group", "cols": [f"{len(absent)} input{'s' if len(absent) != 1 else ''} not stated", "", "", "", ""],
+                         "looks": [look("grey")] + [PLAIN] * 4, "tooltip": None})
             for i in absent:
-                kids.append({"key": i["key"], "parent": group, "kind": "input", "cols": [i["name"], i["word"], "", ""], "looks": [look("grey"), look("grey"), PLAIN, PLAIN], "tooltip": i["doc"]})
+                kids.append({"key": i["key"], "parent": group, "kind": "input", "cols": [i["name"], "", "", "not stated", ""],
+                             "looks": [look("grey"), PLAIN, PLAIN, look("grey"), PLAIN], "tooltip": i["doc"]})
         if show != "all" and not kids:
             continue
-        label = f"{r['key']} :{r['line']}" if r["line"] else r["key"]
-        if not r["editable"]:
-            label += "  read-only"
-        out.append({"key": r["key"], "parent": None, "kind": "statement", "cols": [label, r["rollup"], "", ""], "looks": [PLAIN, r["look"], PLAIN, PLAIN],
-                    "tooltip": r["read_only"] and f"read-only: {r['read_only']}"})
+        label = r["subject"] + ("  (read-only)" if not r["editable"] else "")
+        where = f"stated at {r['at']}" if r["at"] else ""
+        tip = "; ".join(x for x in (where, r["read_only"] and f"read-only: {r['read_only']}") if x)
+        out.append({"key": r["key"], "parent": None, "kind": "statement", "cols": [label, "", "", r["rollup"], ""],
+                    "looks": [PLAIN, PLAIN, PLAIN, r["look"], PLAIN], "tooltip": tip})
         for k in kids:
             k.setdefault("parent", r["key"])
             out.append(k)

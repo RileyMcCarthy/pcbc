@@ -375,20 +375,24 @@ def test_every_chain_refusal_is_soft_declared_or_not_and_nothing_in_the_repo_is_
     assert not any(r.hard for name in ALL for r in _mid(name)[0].refusals()), (
         "test_examples_fab.py asserts this on the four it builds; after S6's review it holds on ds2 too"
     )
-    # And the `hard` mechanism itself is alive, so retiring its last producer did not quietly retire
-    # the escape hatch: `--strict-patterns` still turns every one of these into a stop.
-    import os
 
+
+def test_strict_patterns_still_turns_every_chain_refusal_into_a_stop(monkeypatch):
+    """The `hard` mechanism itself is alive, so retiring its last producer (the test above) did not
+    quietly retire the escape hatch: `--strict-patterns` still turns every one of these into a stop.
+
+    Asked of every board that refuses a link (`CHAIN_REFUSED`: buck and node in the repo, ds2 where it
+    is checked out), so the check runs on a checkout without the owner's board too."""
     from pcbc.patterns import hard_refusals
 
-    plan, _d, _j, _t = _mid("ds2")
-    assert hard_refusals(plan) == (), "nothing is hard without the flag"
-    was = os.environ.get("PCBC_STRICT_PATTERNS")
-    os.environ["PCBC_STRICT_PATTERNS"] = "1"
-    try:
-        assert len(hard_refusals(plan)) == len(plan.refusals()) > 0, "the flag makes every refusal fatal"
-    finally:
-        os.environ.pop("PCBC_STRICT_PATTERNS", None) if was is None else os.environ.update({"PCBC_STRICT_PATTERNS": was})
+    refusing = [name for name in ALL if CHAIN_REFUSED[name]]
+    assert {"buck", "node"} <= set(refusing), refusing
+    for name in refusing:
+        plan, _d, _j, _t = _mid(name)
+        monkeypatch.delenv("PCBC_STRICT_PATTERNS", raising=False)
+        assert hard_refusals(plan) == (), (name, "nothing is hard without the flag")
+        monkeypatch.setenv("PCBC_STRICT_PATTERNS", "1")
+        assert len(hard_refusals(plan)) == len(plan.refusals()) > 0, (name, "the flag makes every refusal fatal")
 
 
 @pytest.mark.skipif("ds2" not in ALL, reason="the DS2 Addon is not checked out here")
@@ -608,6 +612,7 @@ def test_a_chain_is_never_re_ordered_to_close_it():
             assert joined == [t.owner for t in s.stations[: len(joined)]], (name, s.net, res.joins, "links in order, from the first")
 
 
+@pytest.mark.skipif("ds2" not in ALL, reason="the DS2 Addon is not checked out here")
 def test_a_chain_that_cannot_fit_a_link_keeps_the_ones_before_it_and_stops_there():
     """B.2: "A chain that cannot fit link *i* emits links `0..i-1` and refuses with the failing link
     named."
@@ -629,6 +634,10 @@ def test_a_chain_that_cannot_fit_a_link_keeps_the_ones_before_it_and_stops_there
     assert "nothing after link 3 was tried" in res.refusal.move, res.refusal.move
     reached = {o for j in res.joins for o in j}
     assert "U1.11" not in reached, "the stop after the failing link is not fed by some other link"
+
+
+def test_every_boards_chain_links_are_the_recorded_ones():
+    """The links each board's chains lay, as `CHAIN_LINKS` records them (ds2's when it is checked out)."""
     for name in ALL:
         plan, _d, _j, _t = _mid(name)
         got = {n: tuple(v) for n, v in (plan.links.get(REASON) or {}).items()}
@@ -750,6 +759,7 @@ def test_the_chain_is_written_and_deliberately_not_registered():
 # --- the elbows -----------------------------------------------------------------------------------
 
 
+@pytest.mark.skipif("ds2" not in ALL, reason="the DS2 Addon is not checked out here")
 def test_the_elbows_are_offered_after_every_shape_the_shared_builder_has():
     """The one deviation from B.0's candidate list, and the shape of it.
 
@@ -813,6 +823,7 @@ def test_an_elbow_finishes_a_chain_the_shared_shapes_cannot():
 # --- the spec record ------------------------------------------------------------------------------
 
 
+@pytest.mark.skipif("ds2" not in ALL, reason="the DS2 Addon is not checked out here")
 def test_a_chain_spec_is_frozen_and_carries_where_its_order_came_from():
     """`ChainSpec.declared` separates the author's order from pcbc's reading of a placement, so it is
     carried on the spec and not re-derived in the refusal, where it would be a second opinion about

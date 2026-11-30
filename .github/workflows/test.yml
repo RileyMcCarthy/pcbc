@@ -102,12 +102,16 @@ jobs:
           if pcbc build examples/c3_usb/c3_usb.py --force; then echo "c3_usb now routes: restore the fab checks"; exit 1; fi
           test -f examples/c3_usb/layout/c3_usb/routed/layout.kicad_pcb
           test ! -e examples/c3_usb/layout/c3_usb/fab/bom.csv
-      - name: buck schematic + copper (2 layers, switch node on one layer)
+      - name: buck schematic + copper (2 layers, switch node on one layer; the build stops short of fab)
         run: |
           pcbc check examples/buck/buck.py --constraints
           pcbc sch examples/buck/buck.py
-          pcbc build examples/buck/buck.py --force
-          test -f examples/buck/layout/buck/fab/bom.csv
+          # The shipped buck's 5V feedback Path routes at about 32.6 mm against its length_mm=15, so the build refuses
+          # before fab (test_tool pins it: "the build of layout.core.py as it is has: a path is longer than its
+          # length_mm"). When it finishes, this step fails and must be updated.
+          if pcbc build examples/buck/buck.py --force; then echo "buck now reaches fab: restore the fab check"; exit 1; fi
+          test -f examples/buck/layout/buck/routed/layout.kicad_pcb
+          test ! -e examples/buck/layout/buck/fab/bom.csv
       - name: node schematic + copper (31 parts, 4 layers, planes; N0 stops the build short of fab)
         run: |
           pcbc check examples/node/node.py --constraints

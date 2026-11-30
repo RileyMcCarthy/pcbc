@@ -6,11 +6,49 @@ from pathlib import Path
 import pytest
 
 
+def pytest_addoption(parser):
+    parser.addoption(
+        "--shard", default=None, metavar="K/N",
+        help="run only the K-th of N groups of test files (CI spreads the kicad tests over N runners)",
+    )
+
+
+@pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(config, items):
     skip_kicad = pytest.mark.skip(reason="kicad-cli (set PCBC_REQUIRE_KICAD=1)")
     for item in items:
         if item.get_closest_marker("kicad") and not os.environ.get("PCBC_REQUIRE_KICAD"):
             item.add_marker(skip_kicad)
+    shard = config.getoption("--shard")
+    if shard:
+        _keep_shard(config, items, shard)
+
+
+# A `kicad` test's weight against an unmarked one's when `--shard` deals out files. On GitHub's ubuntu runner,
+# 2026-11-30 (main at 666e91d): the 2006 unmarked tests took 111 min, 3.3 s each; the whole suite with KiCad was still
+# running after 5 h 20 min, so the 360-odd kicad tests took over 3.5 h, 35 s or more each.
+SHARD_KICAD_WEIGHT = 10
+
+
+def _keep_shard(config, items, shard: str) -> None:
+    """`--shard K/N`: keep the K-th of N groups of whole test files. The files are dealt out heaviest first to the group
+    with the least weight so far; a test weighs 1, or SHARD_KICAD_WEIGHT when it is marked `kicad`, and only the tests
+    still selected count (after `-m`: this hook runs last). A file stays on one runner, so its module fixtures are built
+    once."""
+    k, n = (int(x) for x in shard.split("/"))
+    if not 1 <= k <= n:
+        raise pytest.UsageError(f"--shard {shard}: K must be 1..N")
+    weight: dict[str, int] = {}
+    for item in items:
+        f = item.nodeid.split("::", 1)[0]
+        weight[f] = weight.get(f, 0) + (SHARD_KICAD_WEIGHT if item.get_closest_marker("kicad") else 1)
+    load, group = [0] * n, {}
+    for f, w in sorted(weight.items(), key=lambda fw: (-fw[1], fw[0])):
+        g = min(range(n), key=lambda i: (load[i], i))
+        group[f], load[g] = g, load[g] + w
+    keep = [it for it in items if group[it.nodeid.split("::", 1)[0]] == k - 1]
+    config.hook.pytest_deselected(items=[it for it in items if group[it.nodeid.split("::", 1)[0]] != k - 1])
+    items[:] = keep
 
 
 # ---------------------------------------------------------------------------------------------

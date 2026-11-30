@@ -209,7 +209,11 @@ def _harness(page: _Path, host: str, *extra: str) -> dict:
         _pytest.skip("needs Google Chrome and node >= 22 (tools/review_host_harness.mjs)")
     out = _subprocess.run(["node", str(_HARNESS), str(page), "--host", host, "--timeout", "120", "--chrome", _CHROME, *extra],
                           capture_output=True, text=True, timeout=300)
-    return _json.loads(out.stdout)
+    result = _json.loads(out.stdout)
+    # The harness's own failure (Chrome, DevTools) is no verdict on the page: say it first, not at the end of a dict the
+    # assertion message cuts short.
+    assert "harnessError" not in result, result["harnessError"]
+    return result
 
 
 def _page(tmp_path: _Path, name: str, glb: bytes | None = None) -> _Path:

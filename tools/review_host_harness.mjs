@@ -288,13 +288,16 @@ async function main() {
     ok: false };
   const requests = []; // every Network.requestWillBeSent: { frameId, url, type }
   try {
+    // A cold Chrome on a loaded CI runner took more than 10 s to open its port (the first launch in a shard, after an
+    // hour of KiCad builds): wait up to a minute, within --timeout.
     let port = null;
-    for (let i = 0; i < 200 && !port; i++) {
+    const portBy = Date.now() + Math.min(60, a.timeout) * 1000;
+    while (!port && Date.now() < portBy) {
       const f = join(prof, "DevToolsActivePort");
       if (existsSync(f)) port = readFileSync(f, "utf8").split("\n")[0].trim() || null;
       if (!port) await sleep(50);
     }
-    if (!port) throw new Error("Chrome did not open a DevTools port");
+    if (!port) throw new Error("Chrome did not open a DevTools port in " + Math.min(60, a.timeout) + " s");
     const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
     const cdp = new Cdp(targets.find((t) => t.type === "page").webSocketDebuggerUrl);
     await cdp.open();

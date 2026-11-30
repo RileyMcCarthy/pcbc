@@ -8180,8 +8180,10 @@ statement the file calls, as the load records each call (`Physics::statements`: 
 fields it wrote, its evaluated `source=`), matched to what it states by that place; a statement that did not bind is
 still a row, its error at its line: each row carries `facts`, the errors and warnings about its requirement, the board
 (for `Board`) or its line that none of its fields shows (a GAP's `spec.gap`, an owed field's own fact and
-`spec.no_source` show on the field). An error about no statement (a file that does not parse, `load.syntax`) is
-`unbound`, and the window says it above its rows: such a file has none. A scope keeps the rows whose subject or stated
+`spec.no_source` show on the field). An error about no statement (a file that does not parse, `load.syntax`; a part
+that binds none, `part.unbound`) is `unbound`, and the window says the first three above its rows, then how many more
+with **Show all errors**, which lists every one (owner/MaD_Edge's file has 168, §37.15); a file that does not parse
+has no rows. A scope keeps the rows whose subject or stated
 nets name a selected net or whose loop pads stand on one, whose stations, loop pads or thermal pad resolve to a selected
 pad (`REF:NUMBER`), or whose subject names a selected part.
 The fields come from the physics statement table, which carries what a form needs: `Field{name, ty, need, doc}`, where `ty` holds the unit and `need` is
@@ -10432,3 +10434,108 @@ its status line. Live, `test_live_window.py`'s `test_a_window_whose_project_kica
 (7.3 s): `kicad-cli api-server` holds a second copy of flat/buck while the window is the first's. Every action stops,
 and neither copy changes. A Set writes the window's physics file and its canary, and KiCad is asked nothing more than
 its documents. Open: the GUI half, CHECKLIST.md step 27.2.
+
+### 37.15 The GUI pass's layout bugs, and what each became
+
+CHECKLIST.results.md bugs 4-6, from the GUI pass of 2026-11-29. The window drew everything it was given, at any size.
+
+- **A long error banner hid the window (bug 4).** owner/MaD_Edge's physics file has 168 `part.unbound` errors. The
+  window gave each a banner line, and the panel's sizer squeezed every button and both tabs to nothing (the committed
+  plugin on the same data, hidden: the notebook 0 px high, each button 0 px). Became (§34.3.3): `shim.banners` says
+  the first `ERRORS_SHOWN` (3) and "and N more error(s) in the physics file: Show all errors", whose button lists
+  every error in a dialog. The banners are then at most ten lines, whatever the file holds. On the same data the table
+  keeps 446 px of the window's 704 and each button its 20 px.
+- **A Physics window press left the Findings tab showing (bug 5).** `handle` read the scope again and left the
+  notebook where it was. A check selects Findings, so after a Sync the P button showed a blank table. Became: a window
+  request selects the Physics tab, as a check selects Findings (`PHYSICS_TAB`, `FINDINGS_TAB`).
+- **The notes ran under the status bar (bug 6).** The notes were a label, laid out before a check's summary came: the
+  label grew down under the status bar, and a long line was not wrapped. Became: a read-only text `NOTES_LINES` (4)
+  lines tall and as wide as the window, which wraps, scrolls past its height and can be copied. The table no longer
+  changes height when a note changes.
+- **Where the window and its dialogs open (bug 6).** wx placed the 1500-pt frame at x = -21 on a narrower display. The
+  frame now fits the work area of the display under the pointer, where the owner just pressed the button, centred
+  there (`fit`, `pointer_area`). The Remove question was a native alert, which macOS put on the other display.
+  Questions and warnings are now wx's own message dialog (`ask`), and every dialog of the window opens through
+  `modal`, centred over the window, or kept on its display when the window hangs over an edge. The Add dialog set its
+  description after it took its size, so a long one (Under's is 478 characters) was cut at its width. It now wraps to
+  that width, and the dialog grows in height.
+
+Tests, in `test_window.py`'s `TheWxWindow` (never shown): `test_many_errors_say_the_first_few_and_a_button_lists_them_all`,
+`test_a_window_request_shows_the_physics_tab_and_a_check_the_findings`,
+`test_a_long_note_stays_above_the_status_bar_and_leaves_the_rows_their_height`,
+`test_the_window_opens_inside_a_display_and_asks_over_itself` and `test_the_add_dialogs_description_wraps_to_its_width`.
+All five fail on the committed plugin (`git archive HEAD`), and each fix taken out alone fails its test (six mutations:
+no cap, no tab switch, no centring, no wrap, no clamp to the display, the native alert back). `test_live_window`'s
+dialog test now stands in for `ask` rather than `wx.MessageBox`. Measured with the window shown, a fake session and no
+KiCad: the numbers above; the Remove question centred on the window, offset (0, 0). Not measured: the notes' wrap,
+which is NSTextView's (`HitTestPos` is not implemented on macOS), and these screens inside KiCad, for the next GUI
+pass. The plugin's suite on 484313d with only these changes (`git archive`, `PCBC_LIVE=1` under `heavy.py`): 115
+tests, 112 pass, one skipped (`test_package`'s protoc check), and the two that fail on 484313d too (they assume no
+pcbc at the searched paths, and `~/.cargo/bin/pcbc` is installed). ruff is clean on the changed files.
+
+### 37.16 The owner's DRC exclusions lost after Verify physics, and what it became
+
+CHECKLIST.results.md bug 1, from the GUI pass of 2026-11-29. owner/MaD_Edge's `.kicad_pro` held one seeded exclusion
+(`DRCET_STARVED_THERMAL` at 115.58, 176.52 mm). Opening the PCB editor and closing it kept the exclusion; KiCad added
+a `layer` key. Opening it, pressing only **Verify physics** and closing gave no save prompt, and KiCad rewrote
+`.kicad_pro` with `"drc_exclusions": []`. The same happened on owner/buck after Verify physics, Full check and Sync
+rules Apply.
+
+**What drops them** (by source at the pin, §34.1). The DRC task Verify physics starts, and nothing after it:
+1. The task rebuilds the exclusion list from the board's excluded markers. It deletes every marker. After the run it
+   keeps only the exclusions a new marker matches (`api_handler_pcb_tasks.cpp:257-258, :366-367`;
+   `board.cpp:569-648`). Every other exclusion is gone from the board's design settings.
+2. The GUI writes that list at the next save or close, unmodified board included (`SaveProjectLocalSettings`:
+   `RecordDRCExclusions`, then `SaveProject`; `pcb_edit_frame.cpp:1843-1846` on close, `files.cpp:1172` on save).
+Full check runs only pcbc, on its own run copy, and Sync sends the exclusion list back whole and value-equal (§34.5).
+Neither touches a marker, and the headless test below holds both to it.
+
+**Why these two were not reported again.** KiCad keys an exclusion by the whole canonical marker, and a starved
+thermal's key includes its layer (`pcb_marker.cpp:121-146`; `drc_exclusion.cpp:152-166`). `tests/test_live.py`'s
+`seed_exclusion` wrote the marker without its layer, so on load KiCad made an excluded marker on no layer. On close it
+wrote that marker's key with `layer` F.Cu: the key the control run added. The violation is on In1.Cu, so no DRC
+matched it. Measured headless (`ex/probe.json`): the seeded exclusion was loaded, the task reported the violation as
+an error, not excluded, and dropped the exclusion, and `SaveDocument` wrote `[]`. The same marker with its layer was
+honoured (`excluded_count` 1) and kept through the task and the save. buck's seed is on a library check that
+`kicad-cli api-server` reports. Its libraries resolve otherwise (§34.1), so the GUI's DRC does not report it again.
+An owner's own exclusion, written by KiCad, is dropped the same way whenever the plugin's task does not report its
+violation:
+- a parity warning: the dialog tests parity by default, the task as the plugin starts it does not;
+- a check since set to ignore;
+- a violation gone for now.
+Measured with a parity exclusion on a MaD_Edge copy: 1 before the task, 0 after, 0 on disk after `SaveDocument`
+(`ex/repro-output.txt`).
+
+**Not taken.** Pushing the old list back with `SetBoardDesignRules` after the task, as the report suggested. It puts
+the list back but marks the board modified (measured: `DMS_UNMODIFIED` to `DMS_MODIFIED`). The pushed exclusions have
+no marker, so the next `RecordDRCExclusions` drops them again: the next task (measured, 1 to 0), and in the GUI the
+next save or close, by source. No API call makes an excluded marker, and `GetItems` serves no marker. KiCad's DRC
+through kicad-cli on a copy of the live board: 5.27 s on MaD_Edge against the task's 0.04-0.07 s. It reported 135
+`lib_footprint_mismatch` the owner's DRC does not, because the copy's `${KIPRJMOD}` is not the project's, so the
+project's `Library/` is not found (`ex/repro-output.txt`).
+
+**Became** (§34.6 step 4): Verify physics reads `GetBoardDesignRules` and starts the DRC task only when the board
+holds no exclusion. Otherwise the window lists pcbc's findings and says "KiCad DRC not run: the board holds N DRC
+exclusion(s), …; run DRC from Inspect > Design Rules Checker" (`shim.drc_exclusions_held`). Nothing else changed:
+Full check and Sync rules never started the task. On a board with no exclusion, Verify physics is as before, the busy
+and DRC-running paths included. The owner's three projects hold no exclusion (read only, 2026-11-29), so Verify
+physics shows KiCad's rows on each. The KiCad half, an API run that leaves exclusions alone, is written up for
+upstream with a reproduction in API calls only: docs/kicad-drc-task-exclusions.md and
+`pcbc-kicad/tests/upstream_drc_exclusions.py`. Not filed: it posts to KiCad's public tracker, the owner's call. The
+rule goes at the re-pin that carries such a fix. The seed is fixed: `seed_exclusion` writes the marker less the fields
+KiCad does not key on (`UNKEYED`), its layer kept. `prepare.py` seeds owner/buck only, so the checklist's DRC-task
+steps run on boards with no exclusion (CHECKLIST.md 9, 11, 12, and the new 14.2).
+
+Tests: `test_shim.py`'s `test_a_board_with_exclusions_gets_no_drc_task_and_is_told_why`. Live, `test_live.py`'s
+`TheOwnersExclusions` (31 s). On buck and MaD_Edge copies it seeds two exclusions: one of the first marker KiCad's DRC
+gives the board, in KiCad's form, and one of a parity warning. KiCad loads both. Verify physics says why it ran no DRC
+and sends no `StartDrcTask`. After Verify physics, Full check and Sync rules (applied), KiCad holds both unchanged, and
+the `.kicad_pro` KiCad then saves holds both, value-equal to the seeded ones. Last, a DRC task run on the board keeps
+the reported one and drops the parity one; the day KiCad stops dropping it, this assertion says the rule can go.
+Headless, `SaveDocument` writes the list as KiCad holds it, while the GUI rebuilds it from the markers. Only the task
+touches the plugin's markers, so no `StartDrcTask` call stands for the GUI's rebuild. With the rule taken out
+(in a copy of the plugin, the shared tree untouched), the test fails on the note; with the note's two assertions also taken out,
+it fails on the parity exclusion gone after Verify physics. The plugin's suite on the shared tree, with `PCBC_LIVE=1`
+under `heavy.py` (`ex/py-all.log`): 124 tests, 121 pass, one skipped (`test_package`'s protoc check), and the two that
+fail on `HEAD` too (§37.13). ruff is clean on the changed files. Open: the GUI half, CHECKLIST.md step 14.2. It was
+not run here, since another session held KiCad's GUI.

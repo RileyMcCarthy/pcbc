@@ -364,12 +364,40 @@ class FakeSession:
         self.findings = None
         self.missing = False
         self.unsaved = {"sheet": False, "board": True}
+        self.removed = []
 
     def rows(self):
         return shim.physics_rows(self.show, shim.gap_fields(self.lang))
 
     def banners(self):
         return shim.banners(self.show, self.editor, self.unsaved)
+
+    # What the window calls for a request, a check or a write; nothing reaches pcbc or KiCad.
+
+    def apply(self, request):
+        if request["action"] == "window":
+            self.editor, self.scope = request["editor"], request["scope"]
+
+    def refresh(self):
+        pass
+
+    def check_unsaved(self):
+        pass
+
+    def verify(self):
+        import flows
+
+        self.findings = flows.Result("Verify physics", self.project, "buck.kicad_pcb")
+        self.findings.summary = "Verify physics: 2 findings (0 errors, 2 warnings)"
+        self.findings.notes = ["project.open_in_kicad: " + "the sheet and the board are open in KiCad, so pcbc judged the saved sheet and the live board; " * 4]
+
+    def expect(self):
+        return self.show["closure"]["sha"]
+
+    def remove(self, row_id, expect):
+        self.removed.append(row_id)
+        return {"ok": True, "at": "buck.physics.star"}, None
+
 
 
 def banner_texts(w, wx):
@@ -437,10 +465,125 @@ class TheWxWindow(unittest.TestCase):
 
         w.guarded(refuse)
         self.assertEqual(w.status.GetStatusText(), "Net(SW) volts: the window writes a number only with its source (§34.3.4): fill in Source")
-        self.assertEqual(w.notes.GetLabel(), w.status.GetStatusText())
+        self.assertEqual(w.notes.GetValue(), w.status.GetStatusText())
         w.guarded(lambda: {}["missing"])
         self.assertEqual(w.status.GetStatusText(), "the plugin failed: KeyError: 'missing'")
         w.Destroy()
+
+    def test_many_errors_say_the_first_few_and_a_button_lists_them_all(self):
+        """CHECKLIST.results.md bug 4: MaD_Edge's physics file has 168 `part.unbound` errors, and a banner each
+        squeezed every button and both tabs to nothing. The banners say the first three and how many more, whose
+        button lists every one; the buttons and the rows keep their size."""
+        from unittest import mock
+
+        import window
+
+        errors = [{"code": "part.unbound", "severity": "error", "message": f"U{i} binds no part", "at": {"file": "MaD_Edge.physics.star", "line": i, "col": 1}} for i in range(1, 169)]
+        w = self.window({**fixture("show"), "unbound": errors})
+        w.SendSizeEvent()
+        texts = banner_texts(w, self.wx)
+        self.assertEqual(texts[:4], [f"The physics file has an error: part.unbound (error) at MaD_Edge.physics.star:{i}: U{i} binds no part" for i in (1, 2, 3)] + ["and 165 more error(s) in the physics file: Show all errors"])
+        self.assertEqual(len(texts), 6, texts)
+        for b in w.buttons.values():
+            self.assertEqual(b.GetSize().height, b.GetBestSize().height, b.GetLabel())
+        self.assertGreater(w.book.GetSize().height, w.GetClientSize().height // 2)
+        button, = [c.GetWindow() for line in w.banner_box.GetChildren() for c in line.GetSizer().GetChildren() if c.GetWindow() and c.GetWindow().GetLabel() == "Show all errors"]
+        listed = []
+
+        def shown(d):
+            listed.extend(c.GetValue() for c in d.GetChildren() if isinstance(c, self.wx.TextCtrl))
+            return self.wx.ID_CANCEL
+
+        with mock.patch.object(window, "modal", shown):
+            button.GetEventHandler().ProcessEvent(self.wx.CommandEvent(self.wx.wxEVT_BUTTON, button.GetId()))
+        self.assertEqual(listed, ["\n".join(shim.fact_line(e) for e in errors)])
+        w.Destroy()
+
+    def test_a_window_request_shows_the_physics_tab_and_a_check_the_findings(self):
+        """Bug 5: after a check the window is on the Findings tab, and a Physics window press (a request "window")
+        left it there; it shows the Physics tab, with its scope's rows, and a check the Findings tab."""
+        from unittest import mock
+
+        import window
+
+        w = self.window()
+        w.book.SetSelection(window.FINDINGS_TAB)
+        with mock.patch.object(window, "bring_to_front"):
+            w.handle({"action": "window", "editor": "pcb", "scope": {**shim.empty_scope(), "nets": ["SW"]}})
+            self.assertEqual(w.book.GetSelection(), window.PHYSICS_TAB)
+            w.handle({"action": "verify", "editor": "pcb", "scope": shim.empty_scope()})
+            self.assertEqual(w.book.GetSelection(), window.FINDINGS_TAB)
+        w.Destroy()
+
+    def test_a_long_note_stays_above_the_status_bar_and_leaves_the_rows_their_height(self):
+        """Bug 6: the notes were a label laid out before a check's summary came, so its second line ran under the
+        status bar, unwrapped. They are a text `NOTES_LINES` tall, as wide as the window (it wraps a long line, which
+        the GUI shows, and scrolls past its height), and the rows keep their height."""
+        w = self.window()
+        w.SendSizeEvent()
+        book = w.book.GetRect()
+        w.on_verify()
+        self.assertEqual(w.notes.GetValue().splitlines(), [w.s.findings.summary] + w.s.findings.notes + ["Verdicts: live board, saved sheet and project. Verify physics re-runs KiCad's DRC."])
+        notes, panel = w.notes.GetRect(), w.panel.GetClientRect()
+        self.assertTrue(panel.Contains(notes), (panel, notes))
+        self.assertGreater(notes.GetTop(), book.GetBottom())
+        self.assertEqual(w.book.GetRect(), book)
+        w.Destroy()
+
+    def test_the_window_opens_inside_a_display_and_asks_over_itself(self):
+        """Bug 6: the window opened at x = -21, partly off its display, and Remove's question on the other display.
+        The window fits the work area of the display the pointer is on (where the owner pressed the button), centred
+        in it; its dialogs open centred over it, its questions among them (wx's own message dialog, which can be
+        placed, not the native alert). wx gives a dialog no parent while the window is hidden, as here, so the
+        centring is checked on a dialog of the window's and the question's way to it apart."""
+        from unittest import mock
+
+        import window
+
+        self.assertEqual(window.fit((1500, 760), (0, 33, 1413, 923)), ((0, 114), (1413, 760)))
+        self.assertEqual(window.fit((1500, 760), (-222, -1050, 1920, 1050)), ((-12, -905), (1500, 760)))
+        w = self.window()
+        area = self.wx.Rect(*window.pointer_area())
+        self.assertTrue(area.Contains(w.GetRect()), (area, w.GetRect()))
+        with self.wx.Dialog(w, size=(400, 200)) as d, mock.patch.object(self.wx.Dialog, "ShowModal", lambda _d: self.wx.ID_OK):
+            self.assertEqual(window.modal(d), self.wx.ID_OK)
+            rect, mine = d.GetRect(), w.GetRect()
+        off = (rect.GetPosition() + rect.GetSize() / 2) - (mine.GetPosition() + mine.GetSize() / 2)
+        self.assertLessEqual(max(abs(off.x), abs(off.y)), 1, (rect, mine))
+        asked = []
+
+        def no(d):
+            asked.append(type(d))
+            return self.wx.ID_NO
+
+        w.physics.Select(0)
+        with mock.patch.object(window, "modal", no):
+            w.on_remove()
+        self.assertEqual(asked, [self.wx.GenericMessageDialog])
+        self.assertEqual(w.s.removed, [], "No removes nothing")
+        w.Destroy()
+
+    def test_the_add_dialogs_description_wraps_to_its_width(self):
+        """Bug 6: the picked kind's description was set after the dialog took its size, and cut off at its width. It
+        wraps to the dialog's width, which the description does not change, and the dialog grows in height to hold
+        it."""
+        import window
+
+        kinds = {
+            "Ground": {"doc": "The ground net.", "positional": [{"name": "net"}], "named": []},
+            "Under": {"doc": "A part whose copper under it must hold a net or keep clear of one. " * 7, "positional": [{"name": "part"}], "named": [{"name": "nets"}, {"name": "source"}]},
+        }
+        d = window.AddDialog(None, [], kinds)
+        width = d.GetSize().width
+        for at in (1, 0):
+            d.choice.SetSelection(at)
+            d.pick(at)
+            doc, inside, text = d.doc.GetRect(), d.GetClientRect(), d.doc.GetBestSize()
+            self.assertTrue(inside.Contains(doc), (at, inside, doc))
+            self.assertTrue(text.width <= doc.width and text.height <= doc.height, (at, "the text is cut off", text, doc))
+            self.assertGreater(d.positionals.GetPosition().y, doc.GetBottom(), at)
+            self.assertEqual(d.GetSize().width, width, at)
+        d.Destroy()
 
     def test_the_set_dialog_offers_gap_only_where_it_may_stand(self):
         import window

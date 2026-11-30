@@ -20,6 +20,38 @@ PHYSICS_COLUMNS = [("statement", 280), ("field", 230), ("source", 480), ("where"
 GREY = wx.Colour(130, 130, 130)
 RED = wx.Colour(190, 30, 30)
 AMBER = wx.Colour(160, 100, 0)
+PHYSICS_TAB, FINDINGS_TAB = 0, 1
+SIZE = (1500, 760)
+NOTES_LINES = 4
+BANNER_BUTTONS = {"sync": "Sync rules", "accept": "Accept", "init": "Create physics file", "verify": "Verify physics", "locate": "Locate pcbc", "errors": "Show all errors"}
+
+
+def fit(size, area):
+    """Where a frame of `size` goes in a display's work area `area` (x, y, width, height): no larger than the area,
+    centred in it. Returns (position, size)."""
+    x, y, width, height = area
+    w, h = min(size[0], width), min(size[1], height)
+    return (x + (width - w) // 2, y + (height - h) // 2), (w, h)
+
+
+def pointer_area():
+    """The work area of the display the pointer is on, where the owner just pressed the button in KiCad (the first
+    display when the pointer is on none)."""
+    return wx.Display(max(wx.Display.GetFromPoint(wx.GetMousePosition()), 0)).GetClientArea().Get()
+
+
+def modal(dialog):
+    """A dialog shown modal over the window that opened it: macOS puts a dialog with no position, and a native alert,
+    where it chooses, which can be another display."""
+    dialog.CentreOnParent()
+    return dialog.ShowModal()
+
+
+def ask(parent, text, title, style):
+    """A question or a warning over the window, in wx's own message dialog (the native alert cannot be placed): the
+    button pressed, wx.ID_YES, wx.ID_NO or wx.ID_OK."""
+    with wx.GenericMessageDialog(parent, text, title, style) as d:
+        return modal(d)
 
 
 def bring_to_front(frame):
@@ -40,19 +72,26 @@ def bring_to_front(frame):
         activate(app, objc.sel_registerName(b"activateIgnoringOtherApps:"), True)
 
 
-def approve(parent, lines):
-    """Sync's list of live changes, shown before anything is pushed; Apply or Cancel (§34.5 step 2)."""
-    with wx.Dialog(parent, title="pcbc: Sync rules", style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER) as d:
+def listing(parent, title, intro, lines, accept=None):
+    """Lines too many for a message, read-only under `intro`, over the window: with `accept`, that button and Cancel
+    (True when accepted); without, Close."""
+    with wx.Dialog(parent, title=title, style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER) as d:
         sizer = wx.BoxSizer(wx.VERTICAL)
-        sizer.Add(wx.StaticText(d, label="Sync rules will make these changes in KiCad's open project:"), 0, wx.ALL, 8)
+        sizer.Add(wx.StaticText(d, label=intro), 0, wx.ALL, 8)
         sizer.Add(wx.TextCtrl(d, value="\n".join(lines), style=wx.TE_MULTILINE | wx.TE_READONLY, size=(720, 360)), 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
         buttons = wx.StdDialogButtonSizer()
-        buttons.AddButton(wx.Button(d, wx.ID_OK, "Apply"))
-        buttons.AddButton(wx.Button(d, wx.ID_CANCEL))
+        if accept:
+            buttons.AddButton(wx.Button(d, wx.ID_OK, accept))
+        buttons.AddButton(wx.Button(d, wx.ID_CANCEL, "Cancel" if accept else "Close"))
         buttons.Realize()
         sizer.Add(buttons, 0, wx.ALL | wx.ALIGN_RIGHT, 8)
         d.SetSizerAndFit(sizer)
-        return d.ShowModal() == wx.ID_OK
+        return modal(d) == wx.ID_OK
+
+
+def approve(parent, lines):
+    """Sync's list of live changes, shown before anything is pushed; Apply or Cancel (§34.5 step 2)."""
+    return listing(parent, "pcbc: Sync rules", "Sync rules will make these changes in KiCad's open project:", lines, accept="Apply")
 
 
 class SetDialog(wx.Dialog):
@@ -138,16 +177,19 @@ class AddDialog(wx.Dialog):
         buttons.Realize()
         sizer.Add(buttons, 0, wx.ALL | wx.ALIGN_RIGHT, 8)
         self.SetSizerAndFit(sizer)
+        self.doc_width = self.GetClientSize().width - 16
         self.choice.SetSelection(0)
         self.pick(0)
 
     def pick(self, at):
+        """A kind picked: its description wrapped to the dialog's width, the dialog as tall as it then needs."""
         kind, positionals = self.offers[at]
         d = self.kinds[kind]
         names = [p["name"] for p in d["positional"]] + ([f"{d['variadic']['name']}…"] if d.get("variadic") else [])
         self.doc.SetLabel(f"{d['doc']}\nIn order: {', '.join(names) or 'none'}. Fields: {', '.join(f['name'] for f in d['named'] if f['name'] != 'source')}.")
+        self.doc.Wrap(self.doc_width)
         self.positionals.Set(positionals)
-        self.Layout()
+        self.Fit()
 
     def move(self, step):
         at = self.positionals.GetSelection()
@@ -178,7 +220,8 @@ class PhysicsWindow(wx.Frame):
     """The project's physics window: its scope, banners, the physics rows and the findings of the last check."""
 
     def __init__(self, s, lock=None):
-        super().__init__(None, title=f"pcbc physics — {s.project}", size=(1500, 760))
+        pos, size = fit(SIZE, pointer_area())
+        super().__init__(None, title=f"pcbc physics — {s.project}", pos=pos, size=size)
         self.s = s
         self.lock = lock
         self.entries = []
@@ -213,8 +256,12 @@ class PhysicsWindow(wx.Frame):
         self.book.AddPage(self.physics, "Physics")
         self.book.AddPage(self.findings, "Findings")
         sizer.Add(self.book, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 6)
-        self.notes = wx.StaticText(panel, label="")
-        sizer.Add(self.notes, 0, wx.ALL, 6)
+        # The notes: wrapped to the window's width, NOTES_LINES tall and scrolled past that, so a long note neither runs
+        # under the status bar nor takes the rows' height.
+        self.notes = wx.TextCtrl(panel, style=wx.TE_MULTILINE | wx.TE_READONLY | wx.BORDER_NONE)
+        self.notes.SetMinSize((-1, self.notes.GetCharHeight() * NOTES_LINES + 4))
+        self.notes.SetBackgroundColour(panel.GetBackgroundColour())
+        sizer.Add(self.notes, 0, wx.EXPAND | wx.ALL, 6)
         panel.SetSizer(sizer)
         self.status = self.CreateStatusBar()
         self.timer = wx.Timer(self)
@@ -234,11 +281,11 @@ class PhysicsWindow(wx.Frame):
             handler()
         except STOPS as e:
             self.say(str(e))
-            self.notes.SetLabel(str(e))
+            self.notes.ChangeValue(str(e))
         except Exception as e:  # noqa: BLE001 - the plugin's own failure, reported, never swallowed
             traceback.print_exc()
             self.say(f"the plugin failed: {type(e).__name__}: {e}")
-            self.notes.SetLabel(f"the plugin failed: {type(e).__name__}: {e} (traceback in the log)")
+            self.notes.ChangeValue(f"the plugin failed: {type(e).__name__}: {e} (traceback in the log)")
 
     # Drawing.
 
@@ -250,8 +297,7 @@ class PhysicsWindow(wx.Frame):
             line = wx.BoxSizer(wx.HORIZONTAL)
             line.Add(wx.StaticText(self.panel, label=text), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
             if button:
-                label = {"sync": "Sync rules", "accept": "Accept", "init": "Create physics file", "verify": "Verify physics", "locate": "Locate pcbc"}[button]
-                b = wx.Button(self.panel, label=label)
+                b = wx.Button(self.panel, label=BANNER_BUTTONS[button])
                 b.Bind(wx.EVT_BUTTON, lambda _e, k=button: self.guarded(getattr(self, f"on_{k}")))
                 line.Add(b, 0)
             self.banner_box.Add(line, 0, wx.BOTTOM, 2)
@@ -300,7 +346,7 @@ class PhysicsWindow(wx.Frame):
         head = [result.summary] + result.notes
         if result.action == "Verify physics":
             head.append("Verdicts: live board, saved sheet and project. Verify physics re-runs KiCad's DRC.")
-        self.notes.SetLabel("\n".join(h for h in head if h))
+        self.notes.ChangeValue("\n".join(h for h in head if h))
         self.status.SetStatusText(" ".join(f"{k} {v} ms" for k, v in result.timing_ms.items()))
 
     def reload(self):
@@ -310,10 +356,12 @@ class PhysicsWindow(wx.Frame):
         self.draw()
 
     def handle(self, request):
-        """A request: the Physics window's new scope, or a check run in the window; the window comes to the front."""
+        """A request: the Physics window's new scope, shown on the Physics tab, or a check run in the window (shown on
+        the Findings tab); the window comes to the front."""
         self.s.apply(request)
         if request["action"] == "window":
             self.reload()
+            self.book.SetSelection(PHYSICS_TAB)
         else:
             self.guarded({"verify": self.on_verify, "full": self.on_full, "sync": self.on_sync}[request["action"]])
         bring_to_front(self)
@@ -350,11 +398,11 @@ class PhysicsWindow(wx.Frame):
             if rules is not None:
                 said += "; " + (rules.summary or "") + ("; " + "; ".join(rules.notes) if rules.notes else "")
             self.say(said)
-            self.notes.SetLabel(said)
+            self.notes.ChangeValue(said)
         else:
             lines = shim.facts_said(doc)
             self.say(lines[0] if lines else "pcbc refused the write")
-            wx.MessageBox("\n".join(lines) or "pcbc refused the write", "pcbc: not written", wx.OK | wx.ICON_WARNING, self)
+            ask(self, "\n".join(lines) or "pcbc refused the write", "pcbc: not written", wx.OK | wx.ICON_WARNING)
         self.s.check_unsaved()
         self.draw()
 
@@ -366,7 +414,7 @@ class PhysicsWindow(wx.Frame):
             raise shim.Stop(f"{row['id']} {field['name']} is read-only: {field['read_only']}")
         expect = self.s.expect()
         with SetDialog(self, row, field) as d:
-            if d.ShowModal() != wx.ID_OK:
+            if modal(d) != wx.ID_OK:
                 return
             value, cite = d.answer
         self.written(*self.s.set_field(row["id"], field, value, cite, expect))
@@ -374,7 +422,7 @@ class PhysicsWindow(wx.Frame):
     def on_add(self):
         expect = self.s.expect()
         with AddDialog(self, self.s.offers(), shim.statements(self.s.lang)) as d:
-            if d.ShowModal() != wx.ID_OK:
+            if modal(d) != wx.ID_OK:
                 return
             statement, positionals, fields, source = d.answer
         self.written(*self.s.add(statement, positionals, fields, source, expect))
@@ -382,8 +430,8 @@ class PhysicsWindow(wx.Frame):
     def on_remove(self):
         row, _ = self.selected()
         expect = self.s.expect()
-        ask = f"Remove {row['id']} ({row['at']}) from the physics file? Under the commit gate a requirement removed is baseline.requirement_removed (W)."
-        if wx.MessageBox(ask, "pcbc: remove", wx.YES_NO | wx.ICON_QUESTION, self) == wx.YES:
+        question = f"Remove {row['id']} ({row['at']}) from the physics file? Under the commit gate a requirement removed is baseline.requirement_removed (W)."
+        if ask(self, question, "pcbc: remove", wx.YES_NO | wx.ICON_QUESTION) == wx.ID_YES:
             self.written(*self.s.remove(row["id"], expect))
 
     def on_init(self):
@@ -391,6 +439,11 @@ class PhysicsWindow(wx.Frame):
 
     def on_accept(self):
         self.written(*self.s.accept())
+
+    def on_errors(self):
+        """Every error of the physics file no row shows; the banners say the first few."""
+        lines = [shim.fact_line(f) for f in (self.s.show or {}).get("unbound", [])]
+        listing(self, "pcbc: the physics file's errors", f"The physics file has {len(lines)} error(s) no row shows:", lines)
 
     # The checks, in the window.
 
@@ -400,7 +453,7 @@ class PhysicsWindow(wx.Frame):
             check()
         self.reload()
         self.draw_findings()
-        self.book.SetSelection(1)
+        self.book.SetSelection(FINDINGS_TAB)
 
     def on_verify(self):
         self.ran(self.s.verify)
@@ -419,7 +472,7 @@ class PhysicsWindow(wx.Frame):
 
     def on_jump(self):
         try:
-            if self.book.GetSelection() == 1:
+            if self.book.GetSelection() == FINDINGS_TAB:
                 at = self.findings.GetFirstSelected()
                 if at < 0:
                     raise shim.Stop("select a finding first")

@@ -820,12 +820,19 @@ def field_line(f):
     return f"{f['name']} = {f['value']}{state}", src, lock
 
 
+ERRORS_SHOWN = 3
+
+
 def banners(show, editor, unsaved):
     """What the window says above its rows (§34.3.3), each (text, the button it offers or None): the physics file's
-    errors no row can show (a file that does not parse); KiCad's rules absent, stale or open; the circuit changed or
+    errors no row can show (a file that does not parse), the first `ERRORS_SHOWN` and how many more, which Show all
+    errors lists, so the banners never crowd out the rows; KiCad's rules absent, stale or open; the circuit changed or
     unrecorded; scope names the saved sheet does not hold; unsaved edits pcbc does not see; verdicts of another
     closure."""
-    out = [(f"The physics file has an error: {fact_line(f)}", None) for f in show.get("unbound", [])]
+    unbound = show.get("unbound", [])
+    out = [(f"The physics file has an error: {fact_line(f)}", None) for f in unbound[:ERRORS_SHOWN]]
+    if len(unbound) > ERRORS_SHOWN:
+        out.append((f"and {len(unbound) - ERRORS_SHOWN} more error(s) in the physics file: Show all errors", "errors"))
     rules = (show.get("kicad_rules") or {}).get("state")
     if rules == "absent":
         out.append(("KiCad has no pcbc rules yet", "sync"))

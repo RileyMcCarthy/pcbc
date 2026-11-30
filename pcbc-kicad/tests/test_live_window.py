@@ -396,7 +396,7 @@ class LiveWindow(unittest.TestCase):
 
         app = wx.App(False)
         told = []
-        real = (window.SetDialog, wx.MessageBox)
+        real = (window.SetDialog, window.ask)
         try:
             with Server(self.d, "buck") as s:
                 s.open("pcb")
@@ -418,6 +418,9 @@ class LiveWindow(unittest.TestCase):
                     def __exit__(self, *exc):
                         return False
 
+                    def CentreOnParent(self):
+                        pass
+
                     def ShowModal(self):
                         with open(w.s.physics(), "a", encoding="utf-8") as f:
                             f.write("\n# the model wrote this while the dialog was open\n")
@@ -428,7 +431,7 @@ class LiveWindow(unittest.TestCase):
                         return wx.ID_OK
 
                 window.SetDialog = Typing
-                window.wx.MessageBox = lambda text, *a, **k: told.append(text)
+                window.ask = lambda parent, text, *a: told.append(text)
                 w.on_set()
                 self.assertEqual(len(told), 1)
                 self.assertTrue(told[0].startswith("edit.conflict: "), told)
@@ -436,7 +439,7 @@ class LiveWindow(unittest.TestCase):
                     self.assertEqual(f.read(), theirs[0])
                 w.Destroy()
         finally:
-            window.SetDialog, window.wx.MessageBox = real
+            window.SetDialog, window.ask = real
             app.Destroy()
 
     def test_the_window_says_unsaved_board_edits_at_its_poll(self):

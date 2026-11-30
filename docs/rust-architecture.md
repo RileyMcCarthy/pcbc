@@ -10592,11 +10592,16 @@ inside the dialog for Angles (242 characters) and Under (478, seven lines), the 
 wrap, which no test measures (NSTextView's; `HitTestPos` is not implemented on macOS), was seen in §37.14's GUI check:
 a two-line stop wrapped above the status bar. Not checked: the Remove question with the window on the other display
 (both were on the built-in one), and the Physics tab after an actual Sync (the Findings tab was selected by hand).
-Seen, not fixed: Add's entry hint "net, REF:NUMBER or part, Enter" is cut at "REF:NUMBE" in its narrow box. KiCad quit
-with the board's changes discarded, and MaD_Edge was restored byte-identical (sha256 of its 93 files). The plugin's
+KiCad quit with the board's changes discarded, and MaD_Edge was restored byte-identical (sha256 of its 93 files). The plugin's
 suite on 484313d with only these changes (`git archive`, `PCBC_LIVE=1` under `heavy.py`): 115
 tests, 112 pass, one skipped (`test_package`'s protoc check), and the two that fail on 484313d too (they assume no
 pcbc at the searched paths, and `~/.cargo/bin/pcbc` is installed). ruff is clean on the changed files.
+
+Seen in that check and fixed after it: Add's entry beside Up and Down had wx's default width (105 px), which cut its
+hint "net, REF:NUMBER or part, Enter" at "REF:NUMBE". The entry is now as wide as wx says a field must be to show the
+whole hint (`GetSizeFromTextSize` of the hint's extent, 202 px), and on screen the whole hint shows inside it.
+`test_the_add_dialogs_entry_shows_its_whole_hint` fails on f3bdc90 (105 px for 202). The plugin's suite with the fix
+(`PCBC_LIVE=1` under `heavy.py`): 125 tests, all pass but one skipped (`test_package`'s protoc check).
 
 ### 37.16 The owner's DRC exclusions lost after Verify physics, and what it became
 

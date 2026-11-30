@@ -19,6 +19,7 @@ these tests hold:
 from __future__ import annotations
 
 import base64
+import re
 import shutil
 from collections import Counter
 from pathlib import Path
@@ -514,9 +515,26 @@ def test_python_to_kicad_to_python_is_the_same_bytes_on_the_probes(probe: Path, 
     run = subprocess.run(["kicad-cli", "pcb", "upgrade", "--force", str(pcb)], capture_output=True, text=True)
     assert run.returncode == 0, run.stdout + run.stderr
     assert gen_of(pcb.read_text()) == first
-    # `render_cache` is not a field: emitted without it, KiCad's save writes it back identical.
-    caches = lambda text: [repr(n) for top in parse_tree(text)[1:] if isinstance(top, list) for n in top if isinstance(n, list) and n and n[0] == "render_cache"]  # noqa: E731
-    assert "render_cache" not in emitted and caches(pcb.read_text()) == caches(probe.read_text())
+    # `render_cache` is not a field: emitted without it, KiCad's save writes it back, identical where the text's font is
+    # installed. A cache is the outline KiCad drew the text in, so where the face is missing (primitives3's "FACE" is set
+    # in Arial; an ubuntu runner has none, and fontconfig gives Liberation Sans) KiCad writes the same text at the same
+    # angle in another font's outline: there the text and the angle are what is compared.
+    whole = all(_font_installed(face) for face in re.findall(r'\(face "([^"]+)"\)', probe.read_text()))
+    caches = lambda text: [repr(n if whole else n[:3]) for top in parse_tree(text)[1:] if isinstance(top, list) for n in top if isinstance(n, list) and n and n[0] == "render_cache"]  # noqa: E731
+    assert "render_cache" not in emitted
+    assert caches(pcb.read_text()) == caches(probe.read_text()), ("whole caches" if whole else "text and angle only: a face is not installed")
+
+
+def _font_installed(face: str) -> bool:
+    """Whether fontconfig resolves `face` to itself, as KiCad does when it draws a TrueType face. With no `fc-match`
+    (macOS without fontconfig on PATH) the face is taken as installed, as it was where the probes were saved."""
+    import subprocess
+
+    fc = shutil.which("fc-match")
+    if fc is None:
+        return True
+    family = subprocess.run([fc, "-f", "%{family}", face], capture_output=True, text=True).stdout
+    return face.lower() in [f.strip().lower() for f in family.split(",")]
 
 
 @pytest.mark.kicad

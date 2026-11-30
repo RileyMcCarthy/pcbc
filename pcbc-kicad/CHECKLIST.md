@@ -222,7 +222,11 @@ schematic editor. The window's status line gives the closure's first 12 digits; 
        project's (…/owner/flat/buck/buck.kicad_pcb), not this window's (…/owner/buck): nothing was done in either
        project". **Record:** the banners, the stops, and that neither project's `.pcbc/verify/live/` changed and no DRC
        ran on flat/buck (its markers are as before).
-    3. Quit KiCad with the window open. **Record:** whether the window stays, and what any button says.
+    3. Quit KiCad with the window open. Expected: the window closes within a second, and the log of the action that
+       opened it (`$TMPDIR/pcbc-kicad/window-pcb.log` for the PCB editor's Physics window) has the line "the physics
+       window ends: the KiCad that opened it (pid …) has quit".
+       Start KiCad, open the project and press **Physics window**. **Record:** whether the old window closed, that
+       log line, and whether the press opened a new window (not "handed to the project's physics window").
 
 When you are done, remove `~/Documents/KiCad/10.99/plugins/pcbc-kicad` if you do not want the buttons, and untick
 Enable KiCad API if you want it off again; pcbc changes neither.

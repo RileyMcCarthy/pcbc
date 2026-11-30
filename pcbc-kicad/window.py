@@ -224,6 +224,8 @@ class PhysicsWindow(wx.Frame):
         super().__init__(None, title=f"pcbc physics — {s.project}", pos=pos, size=size)
         self.s = s
         self.lock = lock
+        self.ended = False
+        self.failing = {}
         self.entries = []
         self.order = []
         panel = wx.Panel(self)
@@ -265,9 +267,9 @@ class PhysicsWindow(wx.Frame):
         panel.SetSizer(sizer)
         self.status = self.CreateStatusBar()
         self.timer = wx.Timer(self)
-        self.Bind(wx.EVT_TIMER, lambda _e: self.guarded(self.on_poll), self.timer)
+        self.Bind(wx.EVT_TIMER, lambda _e: self.guarded(self.on_poll, "poll"), self.timer)
         self.pick_timer = wx.Timer(self)
-        self.Bind(wx.EVT_TIMER, lambda _e: self.guarded(self.on_pick_poll), self.pick_timer)
+        self.Bind(wx.EVT_TIMER, lambda _e: self.guarded(self.on_pick_poll, "pick"), self.pick_timer)
         self.Bind(wx.EVT_CLOSE, self.on_close)
 
     # Every handler runs guarded: a stop is said in the window and on its status line.
@@ -276,16 +278,28 @@ class PhysicsWindow(wx.Frame):
         self.status.SetStatusText(text)
         print(text, flush=True)
 
-    def guarded(self, handler):
+    def guarded(self, handler, tick=None):
+        """A handler run: a stop is said, the plugin's own failure is said with its traceback in the log. A timer's
+        handler names its timer (`tick`): its failure is said when it begins or changes, not again at each tick while
+        it holds, and its end is said once."""
         try:
             handler()
         except STOPS as e:
-            self.say(str(e))
-            self.notes.ChangeValue(str(e))
+            said, trace = str(e), None
         except Exception as e:  # noqa: BLE001 - the plugin's own failure, reported, never swallowed
-            traceback.print_exc()
-            self.say(f"the plugin failed: {type(e).__name__}: {e}")
-            self.notes.ChangeValue(f"the plugin failed: {type(e).__name__}: {e} (traceback in the log)")
+            said, trace = f"the plugin failed: {type(e).__name__}: {e}", traceback.format_exc()
+        else:
+            if tick in self.failing:
+                self.say(f"no longer: {self.failing.pop(tick)}")
+            return
+        if tick is not None:
+            if self.failing.get(tick) == said:
+                return
+            self.failing[tick] = said
+        if trace:
+            print(trace, end="", file=sys.stderr, flush=True)
+        self.say(said)
+        self.notes.ChangeValue(said + (" (traceback in the log)" if trace else ""))
 
     # Drawing.
 
@@ -366,11 +380,23 @@ class PhysicsWindow(wx.Frame):
             self.guarded({"verify": self.on_verify, "full": self.on_full, "sync": self.on_sync}[request["action"]])
         bring_to_front(self)
 
-    # Polling: requests, and the files the rows read (§34.3.1, §34.3.3).
+    # Polling: its KiCad, requests, and the files the rows read (§34.3.1, §34.3.3).
 
     def on_poll(self):
-        """Requests first; then a file the rows read changed (the rows read again, the edits judged again), or else a
-        modified flag of KiCad's changed (the edits judged again): §34.3.3's "unsaved edits" while KiCad holds them."""
+        """A poll, and the window's end once the KiCad that opened it is gone: found by the poll, or by the session's
+        watch while a call was in flight (the call's failure is then that, and not said)."""
+        try:
+            self.poll()
+        except STOPS + (sessions.Gone,):
+            if self.s.gone is None:
+                raise
+            self.end(self.s.gone)
+
+    def poll(self):
+        """Its KiCad first; while KiCad does not answer, nothing more is asked. Then requests; then a file the rows
+        read changed (the rows read again, the edits judged again), or else a modified flag of KiCad's changed (the
+        edits judged again): §34.3.3's "unsaved edits" while KiCad holds them."""
+        self.s.reach()
         for request in sessions.take_requests(self.s.project):
             self.handle(request)
         if not self.s.pcbc:
@@ -510,12 +536,31 @@ class PhysicsWindow(wx.Frame):
         self.s.pcbc, self.s.why = chosen, None
         self.reload()
 
-    def on_close(self, event):
-        self.timer.Stop()
-        self.pick_timer.Stop()
+    def end(self, why):
+        """The window's KiCad is gone (§34.3.1): said once, the lock freed at once, so the next press of an action
+        becomes a new window, and the window closed, which ends its process. A dialog of the window's that is open is
+        cancelled first, and the window closes at the next poll."""
+        if not self.ended:
+            self.ended = True
+            self.failing.clear()
+            self.say(f"the physics window ends: {why}")
+            self.pick_timer.Stop()
+            self.free_lock()
+        dialogs = [c for c in self.GetChildren() if isinstance(c, wx.Dialog) and c.IsModal()]
+        for d in dialogs:
+            d.EndModal(wx.ID_CANCEL)
+        if not dialogs:
+            self.Close()
+
+    def free_lock(self):
         if self.lock is not None:
             self.lock.close()
             self.lock = None
+
+    def on_close(self, event):
+        self.timer.Stop()
+        self.pick_timer.Stop()
+        self.free_lock()
         event.Skip()
 
 
@@ -526,9 +571,11 @@ def message(text):
 
 
 def run(s, lock, request):
-    """The window: made, given its first request, shown at the front, polled until the owner closes it."""
+    """The window: made, given its first request, shown at the front, polled and its KiCad watched until the owner
+    closes it or that KiCad is gone (§34.3.1, `s.gone` then says why)."""
     app = wx.App(False)
     w = PhysicsWindow(s, lock)
     w.timer.Start(int(sessions.POLL_S * 1000))
     w.handle(request)
+    s.watch_kicad()
     app.MainLoop()

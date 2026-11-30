@@ -4,20 +4,51 @@ log file: KiCad reads an action's output only when it ends, so a long-lived wind
 Then the action's request (the action, the editor it was pressed in and, for the Physics window, the scope of that
 editor's selection) goes to the project's physics window: handed to the running one, which takes it at its next poll,
 or this process becomes the window. KiCad's status bar shows the exit code and the last line of stderr."""
+import io
 import os
 import sys
 import tempfile
 import traceback
 
 LOG_DIR = os.path.join(tempfile.gettempdir(), "pcbc-kicad")
+# The characters after which a log, at the end of a line, becomes `<name>.log.1` (replacing the one before) and a new
+# one begins, so a window that runs for days keeps about twice this on disk: room for thousands of tracebacks. It is
+# no measure of anything.
+LOG_CAP = 4 << 20
+
+
+class Log(io.TextIOBase):
+    """An action's log: line-buffered UTF-8 at `name`, moved to `name + ".1"` at the first line end past LOG_CAP
+    characters."""
+
+    def __init__(self, name):
+        super().__init__()
+        self.name = name
+        self._begin()
+
+    def _begin(self):
+        self.file = open(self.name, "w", encoding="utf-8", buffering=1)
+        self.size = 0
+
+    def write(self, text):
+        n = self.file.write(text)
+        self.size += n
+        if self.size >= LOG_CAP and text.endswith("\n"):
+            self.file.close()
+            os.replace(self.name, self.name + ".1")
+            self._begin()
+        return n
+
+    def flush(self):
+        self.file.flush()
 
 
 def log_to(name):
-    """stdout and stderr to `$TMPDIR/pcbc-kicad/<name>.log`, line-buffered; the open log."""
+    """stdout and stderr to `$TMPDIR/pcbc-kicad/<name>.log` (`Log`); the open log."""
     os.makedirs(LOG_DIR, exist_ok=True)
-    f = open(os.path.join(LOG_DIR, f"{name}.log"), "w", encoding="utf-8", buffering=1)
-    sys.stdout = sys.stderr = f
-    return f
+    log = Log(os.path.join(LOG_DIR, f"{name}.log"))
+    sys.stdout = sys.stderr = log
+    return log
 
 
 def run(action, editor, connect, open_window, message):
@@ -41,8 +72,9 @@ def run(action, editor, connect, open_window, message):
             pcbc, why = session.find_pcbc(client)
             if why:
                 print(why)
-            open_window(session.Session(client, path, stem, pcbc, why=why), lock, request)
-            return 0, "the physics window closed"
+            s = session.Session(client, path, stem, pcbc, why=why)
+            open_window(s, lock, request)
+            return 0, f"the physics window ended: {s.gone}" if s.gone else "the physics window closed"
         finally:
             client.close()
     except (shim.Stop, Refused, Unanswered) as e:
@@ -62,5 +94,8 @@ def main(action, editor="pcb"):
 
     code, said = run(action, editor, Client, window.run, window.message)
     log.flush()
-    sys.__stderr__.write(f"pcbc {action}: {said} (log {log.name})\n")
+    try:
+        sys.__stderr__.write(f"pcbc {action}: {said} (log {log.name})\n")
+    except BrokenPipeError:
+        print(f"KiCad, which reads this line, is gone: {said}")
     sys.exit(code)

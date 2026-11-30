@@ -2,8 +2,11 @@
 """The physics window with no KiCad (§34.3.1, §34.11.1 row P2 items 11 and 12): an action becomes the project's
 window or hands its request to the running one through the window's lock; requests are taken in order; a lock whose
 holder died is free; 1 MB written to stdout by a window process does not block it (KiCad drains an action's pipe only
-when it ends); and the wx window draws `spec show`'s rows (buck kicad-r1 with appendix A.2, recorded) without being
-shown. Runs in the plugin's environment (wxPython, protobuf, pynng)."""
+when it ends) and a log at its cap begins again; the wx window draws `spec show`'s rows (buck kicad-r1 with appendix
+A.2, recorded) without being shown; and a window whose KiCad is gone ends and frees the lock, saying a failure that
+holds once. Runs in the plugin's environment (wxPython, protobuf, pynng)."""
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -11,7 +14,12 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
+
+import pynng
+from google.protobuf import descriptor_pool, empty_pb2, message_factory
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.dirname(HERE)
@@ -19,7 +27,7 @@ sys.path.insert(0, PLUGIN)
 import entry  # noqa: E402
 import session  # noqa: E402
 import shim  # noqa: E402
-from kiapi.client import PB, Refused  # noqa: E402
+from kiapi.client import PB, Client, Refused, Unanswered, envelope_pb2  # noqa: E402
 
 _types = PB["common.types.base_types_pb2"]
 _editor = PB["common.commands.editor_commands_pb2"]
@@ -198,6 +206,25 @@ class TheLog(unittest.TestCase):
             p.wait()
             p.stdout.close()
             p.stderr.close()
+
+    def test_a_log_at_its_cap_begins_again(self):
+        """A window that runs for days keeps two logs at most: at the first line end past the cap the log becomes
+        `.log.1`, the one before dropped, and a new one begins. With a cap of 2000 and lines of 10 characters, 1010
+        lines leave lines 800-999 in `.log.1` and 1000-1009 in the log."""
+        name = f"cap-{os.getpid()}"
+        code = f"import sys; sys.path.insert(0, {PLUGIN!r}); import entry; entry.LOG_CAP = 2000; entry.log_to({name!r})\nfor i in range(1010):\n    print(f'line {{i:04d}}')\n"
+        p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=20)
+        self.assertEqual((p.returncode, p.stdout, p.stderr), (0, "", ""))
+        log = os.path.join(entry.LOG_DIR, f"{name}.log")
+        try:
+            with open(log + ".1", encoding="utf-8") as f:
+                self.assertEqual(f.read(), "".join(f"line {i:04d}\n" for i in range(800, 1000)))
+            with open(log, encoding="utf-8") as f:
+                self.assertEqual(f.read(), "".join(f"line {i:04d}\n" for i in range(1000, 1010)))
+        finally:
+            for path in (log, log + ".1"):
+                if os.path.exists(path):
+                    os.remove(path)
 
 
 class AnotherProjectOpen:
@@ -399,7 +426,6 @@ class FakeSession:
         return {"ok": True, "at": "buck.physics.star"}, None
 
 
-
 def banner_texts(w, wx):
     return [c.GetWindow().GetLabel() for line in w.banner_box.GetChildren() for c in line.GetSizer().GetChildren() if isinstance(c.GetWindow(), wx.StaticText)]
 
@@ -596,6 +622,295 @@ class TheWxWindow(unittest.TestCase):
             self.assertEqual("GAP" in labels, gap, name)
             self.assertEqual(labels[0], "Set")
             d.Destroy()
+
+    def test_a_timers_failure_is_said_once_while_it_holds(self):
+        """The poll's failure is said when it begins, not at each tick while it holds; its end is said once, and the
+        same failure said again when it comes back. A handler the owner pressed says each failure."""
+        w = self.window()
+
+        def refused():
+            raise Unanswered("Ping", "ipc:///tmp/kicad/api.sock", "Connection refused")
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            for _ in range(5):
+                w.guarded(refused, "poll")
+            w.guarded(lambda: None, "poll")
+            w.guarded(refused, "poll")
+            w.guarded(refused)
+        said = "KiCad's API at ipc:///tmp/kicad/api.sock did not answer Ping: Connection refused"
+        self.assertEqual(out.getvalue().splitlines(), [said, f"no longer: {said}", said, said])
+        w.Destroy()
+
+
+class Answers:
+    """A KiCad API client whose calls get, in turn, what `answers` holds: an exception to raise, or None for AS_OK."""
+
+    def __init__(self, *answers):
+        self.answers = list(answers)
+        self.calls = []
+
+    def close(self):
+        pass
+
+    def call(self, command):
+        self.calls.append(command.DESCRIPTOR.name)
+        answer = self.answers.pop(0)
+        if answer is not None:
+            raise answer
+
+
+class KiCadOnASocket:
+    """One KiCad instance's API on a socket, as a window's client meets it (§34.1): every request's token checked, a
+    non-empty one not the instance's answered `AS_TOKEN_MISMATCH` with KiCad's words; `Ping` answered, the rest as
+    `Headless` answers it. Another KiCad on the same socket is another `token`; a KiCad that quit, `close`; a KiCad
+    busy quitting, `hold`: it takes the next request and never answers it (`held` then names it)."""
+
+    def __init__(self, project, socket, token):
+        self.headless = Headless(project)
+        self.token = token
+        self.calls = []
+        self.faults = []
+        self.hold = False
+        self.held = []
+        self.sock = pynng.Rep0(listen="ipc://" + socket, recv_timeout=50)
+        self.serving = True
+        self.thread = threading.Thread(target=self.serve, daemon=True)
+        self.thread.start()
+
+    def serve(self):
+        while self.serving:
+            try:
+                data = self.sock.recv()
+            except pynng.Timeout:
+                continue
+            req = envelope_pb2.ApiRequest()
+            req.ParseFromString(data)
+            name = req.message.type_url.split("/")[-1]
+            self.calls.append(name.rsplit(".", 1)[-1])
+            if self.hold:
+                self.hold = False
+                self.held.append(self.calls[-1])
+                continue
+            rep = envelope_pb2.ApiResponse()
+            rep.status.status = envelope_pb2.AS_OK
+            if req.header.kicad_token and req.header.kicad_token != self.token:
+                rep.status.status = envelope_pb2.AS_TOKEN_MISMATCH
+                rep.status.error_message = "the provided kicad_token did not match this KiCad instance's token"
+            else:
+                command = message_factory.GetMessageClass(descriptor_pool.Default().FindMessageTypeByName(name))()
+                req.message.Unpack(command)
+                try:
+                    rep.message.Pack(empty_pb2.Empty() if self.calls[-1] == "Ping" else self.headless.call(command))
+                except Refused as e:
+                    rep.status.status = envelope_pb2.ApiStatusCode.Value(e.status)
+                    rep.status.error_message = e.message
+                except AssertionError as e:
+                    self.faults.append(str(e))
+                    rep.status.status = envelope_pb2.AS_UNHANDLED
+            self.sock.send(rep.SerializeToString())
+
+    def close(self):
+        if self.serving:
+            self.serving = False
+            self.thread.join()
+            self.sock.close()
+
+
+# A window as KiCad runs one (`entry.run`, the real wx window and its timer), in a process of its own: never shown,
+# with no pcbc located, so its poll asks its KiCad only the `Ping`; it prints what it says and the line KiCad's status
+# bar would show.
+WINDOW = """
+import sys
+sys.path.insert(0, {plugin!r})
+import entry, session, window
+from kiapi.client import Client
+window.bring_to_front = lambda frame: None
+session.GONE_S = {gone_s!r}
+
+def open_window(s, lock, request):
+    s.pcbc, s.why = None, "no pcbc located"
+    window.run(s, lock, request)
+
+print(entry.run("window", "pcb", lambda: Client({socket!r}, token="first", timeout_ms={timeout_ms!r}), open_window, print), flush=True)
+"""
+
+
+def held(project):
+    """Whether a process holds the project's window lock (an `flock` this process cannot take)."""
+    import fcntl
+
+    with open(os.path.join(project, shim.WINDOW_LOCK), "a+", encoding="utf-8") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return True
+        fcntl.flock(f, fcntl.LOCK_UN)
+        return False
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+class AWindowWhoseKiCadIsGone(unittest.TestCase):
+    """§34.3.1: a window ends once the KiCad that opened it is gone (its parent another process, another KiCad on the
+    socket, or the socket silent for GONE_S) and frees the lock, so the next press, in a new KiCad, takes it and opens
+    a fresh window; a failure that holds is said once. Each window is a real one in a process of its own (`WINDOW`)."""
+
+    def setUp(self):
+        self.project = tempfile.mkdtemp(prefix="pcbc-kicad-gone-", dir=os.environ.get("PCBC_SCRATCH"))
+        self.sock_dir = tempfile.mkdtemp(prefix="pcbc-kicad-api-")
+        self.socket = os.path.join(self.sock_dir, "api.sock")
+        self.log = os.path.join(self.project, "window.log")
+        self.kicad = KiCadOnASocket(self.project, self.socket, "first")
+        self.procs = []
+
+    def tearDown(self):
+        for p in self.procs:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(p.pid, signal.SIGKILL)
+            p.wait()
+        self.kicad.close()
+        self.assertEqual(self.kicad.faults, [])
+        shutil.rmtree(self.project, ignore_errors=True)
+        shutil.rmtree(self.sock_dir, ignore_errors=True)
+
+    def code(self, gone_s=session.GONE_S, timeout_ms=500):
+        return WINDOW.format(plugin=PLUGIN, gone_s=gone_s, socket=self.socket, timeout_ms=timeout_ms)
+
+    def polling(self, alive_check):
+        """Until the window has polled its KiCad once; then the pid the lock file names, the window's."""
+        deadline = time.monotonic() + 30
+        while "Ping" not in self.kicad.calls:
+            self.assertTrue(alive_check(), self.said())
+            self.assertLess(time.monotonic(), deadline, "the window never polled")
+            time.sleep(0.05)
+        self.assertTrue(held(self.project))
+        with open(os.path.join(self.project, shim.WINDOW_LOCK), encoding="utf-8") as f:
+            return int(f.read())
+
+    def said(self):
+        if not os.path.exists(self.log):
+            return ""
+        with open(self.log, encoding="utf-8") as f:
+            return f.read()
+
+    def spawn(self, code, **kw):
+        """A process in a group of its own, killed with what it started when the test ends."""
+        p = subprocess.Popen([sys.executable, "-c", code], start_new_session=True, **kw)
+        self.procs.append(p)
+        return p
+
+    def start(self, gone_s=session.GONE_S):
+        with open(self.log, "w", encoding="utf-8") as out:
+            p = self.spawn(self.code(gone_s), stdout=out, stderr=subprocess.STDOUT)
+        self.assertEqual(self.polling(lambda: p.poll() is None), p.pid)
+        return p
+
+    def a_new_press_opens_a_fresh_window(self, token):
+        """The lock is free, and the next press of the Physics window, in the KiCad now on the socket, becomes the
+        window."""
+        self.assertFalse(held(self.project))
+        owner = Owner()
+        code, said = entry.run("window", "pcb", lambda: Client(self.socket, token=token, timeout_ms=5000), owner.open_window, owner.message)
+        self.assertEqual((code, said, owner.messages), (0, "the physics window closed", []))
+        (s, request), = owner.opened
+        self.assertEqual((s.project, request["action"]), (self.project, "window"))
+
+    def test_another_kicad_on_the_socket_ends_the_window(self):
+        p = self.start()
+        self.kicad.token = "second"
+        self.assertEqual(p.wait(timeout=20), 0, self.said())
+        gone = "the KiCad on its API socket is not the one that opened it (Ping: AS_TOKEN_MISMATCH the provided kicad_token did not match this KiCad instance's token)"
+        lines = self.said().splitlines()
+        self.assertEqual(lines[-2:], [f"the physics window ends: {gone}", repr((0, f"the physics window ended: {gone}"))])
+        self.a_new_press_opens_a_fresh_window("second")
+
+    def test_a_socket_that_answers_nothing_ends_the_window_after_the_grace(self):
+        """The socket's KiCad quits: the window's first Ping times out, every later one is refused; each failure is
+        said once, and the window ends GONE_S (1 s here, four polls) after the first."""
+        p = self.start(gone_s=1.0)
+        self.kicad.close()
+        t0 = time.monotonic()
+        self.assertEqual(p.wait(timeout=20), 0, self.said())
+        self.assertGreaterEqual(time.monotonic() - t0, 1.0)
+        lines = self.said().splitlines()
+        unanswered = [line for line in lines if line.startswith(f"KiCad's API at ipc://{self.socket} did not answer Ping: ")]
+        self.assertTrue(unanswered, lines)
+        self.assertEqual(len(unanswered), len(set(unanswered)), lines)
+        gone = [line for line in lines if line.startswith(f"the physics window ends: KiCad's API has answered nothing for 1 s (KiCad's API at ipc://{self.socket} did not answer Ping: ")]
+        self.assertEqual(len(gone), 1, lines)
+        self.assertTrue(lines[-1].startswith("(0, \"the physics window ended: KiCad's API has answered nothing for 1 s"), lines)
+        self.kicad = KiCadOnASocket(self.project, self.socket, "second")
+        self.a_new_press_opens_a_fresh_window("second")
+
+    def test_a_window_whose_kicad_quit_ends_at_once_though_a_call_is_unanswered(self):
+        """The KiCad that ran the action quits with the window's call in flight, the socket open and never answering
+        it (as a KiCad busy quitting holds it), and the client's timeout the real 30 s: the window, now the system's
+        child, ends within a few seconds, and the call cut short is not said."""
+        kicad = f"import subprocess, sys, time\nsubprocess.Popen([sys.executable, '-c', {self.code(timeout_ms=30000)!r}], stdout=open({self.log!r}, 'w'), stderr=subprocess.STDOUT)\ntime.sleep(600)\n"
+        k = self.spawn(kicad)
+        pid = self.polling(lambda: k.poll() is None)
+        self.kicad.hold = True
+        deadline = time.monotonic() + 10
+        while not self.kicad.held:
+            self.assertLess(time.monotonic(), deadline, "no call was held")
+            time.sleep(0.05)
+        k.send_signal(signal.SIGKILL)
+        k.wait()
+        t0 = time.monotonic()
+        while alive(pid):
+            self.assertLess(time.monotonic() - t0, 20, self.said())
+            time.sleep(0.05)
+        self.assertLess(time.monotonic() - t0, 5, "the window waited out its call")
+        gone = f"the KiCad that opened it (pid {k.pid}) has quit"
+        lines = self.said().splitlines()
+        self.assertEqual(lines[-2:], [f"the physics window ends: {gone}", repr((0, f"the physics window ended: {gone}"))])
+        self.assertEqual([line for line in lines if "did not answer" in line], [])
+        self.a_new_press_opens_a_fresh_window("first")
+
+    def test_the_rules_of_reach(self):
+        """No reply is raised for GONE_S from the first, and an answer, a refusal included, starts the count again;
+        then the KiCad is gone for good, and the window asks it nothing more."""
+        def unanswered():
+            return Unanswered("Ping", "ipc://x", "Connection refused")
+
+        client = Answers(unanswered(), Refused("Ping", "AS_NOT_READY", "KiCad is not ready to reply"), unanswered(), unanswered())
+        s = session.Session(client, self.project, "buck", None)
+        before = session.GONE_S
+        session.GONE_S = 0.3
+        try:
+            with self.assertRaises(Unanswered):
+                s.reach()
+            time.sleep(0.2)
+            s.reach()
+            time.sleep(0.2)
+            with self.assertRaises(Unanswered):
+                s.reach()
+            time.sleep(0.35)
+            with self.assertRaises(session.Gone) as e:
+                s.reach()
+            self.assertEqual(str(e.exception), "KiCad's API has answered nothing for 0.3 s (KiCad's API at ipc://x did not answer Ping: Connection refused)")
+            with self.assertRaises(session.Gone):
+                s.reach()
+        finally:
+            session.GONE_S = before
+        self.assertEqual(client.calls, ["Ping"] * 4)
+        self.assertEqual(s.gone, str(e.exception))
+
+    def test_requests_left_for_an_ended_window_are_dropped_by_the_next(self):
+        """A request handed over while a window was ending is not served, hours later, by the next window."""
+        session.hand_over(self.project, {"action": "sync", "editor": "pcb", "scope": shim.empty_scope()})
+        lock = session.take_lock(self.project)
+        try:
+            self.assertEqual(session.take_requests(self.project), [])
+        finally:
+            lock.close()
 
 
 if __name__ == "__main__":

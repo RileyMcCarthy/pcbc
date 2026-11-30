@@ -75,6 +75,11 @@ def open_documents(client, kind="pcb"):
     return [as_dict(d) for d in client.call(_editor.GetOpenDocuments(type=t)).documents]
 
 
+def ping(client):
+    """`Ping`: whether KiCad's API answers, and whether it is the instance the client's token names (§34.3.1)."""
+    client.call(_base.Ping())
+
+
 def plugin_settings_path(client, identifier):
     return client.call(_base.GetPluginSettingsPath(identifier=identifier)).response
 

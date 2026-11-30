@@ -81,9 +81,10 @@ class Client:
         self.close()
 
     def close(self):
-        if self.sock is not None:
-            self.sock.close()
-            self.sock = None
+        """Close the socket; a call in flight on another thread returns at once, `Unanswered`."""
+        sock, self.sock = self.sock, None
+        if sock is not None:
+            sock.close()
 
     def _socket(self):
         if self.sock is None:

@@ -8062,16 +8062,39 @@ the scope of that editor's selection (§34.3.2), then:
   the window takes the requests in order at its next poll, handles each and raises itself (wx raises a frame only
   within its own application, so on macOS the window also asks AppKit to activate it,
   `NSApp activateIgnoringOtherApps:`);
-- otherwise it takes the lock and becomes the window.
+- otherwise it takes the lock and becomes the window, dropping any request left in the directory (one handed to a
+  window that ended without taking it).
 A directory of requests, not one file: two presses between polls would otherwise lose the first. The window polls its
-requests, the files its rows read and KiCad's modified flags every 0.25 s: a quarter of row P2's 1 s (items 7 and 11),
-so a poll and a read of the rows fit in it. It is no physics number and no owner's choice; a slower poll would only
-need the 1 s held.
+KiCad, its requests, the files its rows read and KiCad's modified flags every 0.25 s: a quarter of row P2's 1 s (items
+7 and 11), so a poll and a read of the rows fit in it. It is no physics number and no owner's choice; a slower poll
+would only need the 1 s held.
+
+**It lives as long as the KiCad that opened it.** A window serves the KiCad whose action started it and no other: its
+client carries that KiCad's token (`KICAD_API_TOKEN`, one per instance, §34.1), which a later KiCad on the same socket
+refuses. The window takes its KiCad as gone, says why, frees the lock and closes when:
+- its parent is another process. The action process is KiCad's child (a running action's parent was the `kicad`
+  process, `ps` on the nightly), so the window records its parent's pid when it starts; when that KiCad quits or
+  crashes, the system adopts the window (pid 1). A thread of the window's watches for that, every 0.25 s, and then
+  closes the API client: the poll's calls run on the window's own thread, and one in flight when KiCad quits is never
+  answered (in the GUI, quitting KiCad left a `GetOpenDocuments` waiting until KiCad's process was torn down, 4.5 min
+  later, then the client's 30 s, §37.13). Closed, the call returns at once and the window ends at its next poll;
+- KiCad answers `AS_TOKEN_MISMATCH` to the `Ping` each poll asks first: another instance, or a restarted API server,
+  owns the socket;
+- KiCad has answered no call for 5 s, counted from the first call with no reply (`session.GONE_S`). One call that times
+  out (KiCad busy past the client's 30 s) does not end the window; a socket that refuses every call ends it in 5 s.
+  The 5 s is no physics number and no owner's choice.
+Any other answer, a refusal such as `AS_NOT_READY` or `AS_BUSY` included, means KiCad is there. While KiCad does not
+answer, the poll asks it nothing more. A dialog of the window's that is open when its KiCad goes is cancelled first,
+and the window closes at the next poll. The next press, in a new KiCad, finds the lock free and becomes a new window.
+The line KiCad's status bar would show, "the physics window ended: …", has no reader then; it goes to the log.
 
 **Its first line redirects stdout and stderr to a log file.** KiCad starts a python action with its output captured and
 no thread draining it until the process ends (`Execute(..., &env, true)`, `0ef_common_api_api_plugin_manager.cpp:549-561`;
 the monitor thread starts only `if( !aSaveOutput )` in `0ef_common_api_python_manager.cpp`). A long-lived window that
-wrote more than the pipe's buffer (about 64 KB on macOS) could block. The block is inferred from source, not run.
+wrote more than the pipe's buffer (about 64 KB on macOS) could block. The block is inferred from source, not run. A
+timer's failure is said once when it begins or changes and once when it ends, not at every tick while it holds. At the
+first line end past 4 Mi characters a log becomes `<name>.log.1`, replacing the one before, and a new log begins, so an
+action keeps about 8 MB of log at most.
 
 **It acts on its own project, or on nothing.** The window outlives its project in KiCad: the owner may close the
 project or open another, and KiCad's calls act on whatever it has open (the GUI pass of 2026-11-29 left owner/buck's
@@ -10414,6 +10437,65 @@ it is listed open (§37.11).
 After the fixes: `cargo test --workspace` 949 passed, 0 failed, 49 ignored; `cargo clippy --workspace --all-targets --
 -D warnings` clean; `every_emitted_code_is_explained` holds both ways (no code added). The plugin: 101 tests, all
 passing on the pin with `PCBC_LIVE=1` (`physics-build/p2-fix/py-all.log`); ruff's F and E9 rules clean.
+
+### 37.13 A window that outlived its KiCad, and what it became
+
+On 2026-11-29 a `window_sch.py` window started on 2026-11-20 22:17 was still running, with pid 1 as its parent: its
+KiCad had quit, and the window held the project's lock for nine days. Every press in the KiCad opened later found the
+lock held and handed its request to a window that could not serve it. The window's poll asked KiCad for the open
+documents every 0.25 s and said every failure: "Connection refused" 976,877 times while no KiCad ran;
+`AS_TOKEN_MISMATCH` 316 times (the new KiCad, whose token is not the one the window's client holds); `AS_NOT_READY`
+14 times; "Timed out" once. `window-sch.log` reached 90 MB. Nothing in the window asked whether its KiCad was still
+there, and the poll said its failure again at every tick.
+
+Reproduced: the new tests below fail 7 of 7 on the plugin before the fix (`git archive HEAD`, with `session.GONE_S`
+added so the tests import). The three windows never ask their KiCad anything, so they never end; the old `guarded`
+takes no timer; the log has no cap; and a request left for an ended window is taken by the next.
+
+Became (§34.3.1): each poll first asks `Ping` (`Session.reach`). The window ends once its parent is not the KiCad that
+started it, once KiCad answers `AS_TOKEN_MISMATCH`, or once no call has had a reply for 5 s. It says why once, frees
+the lock and closes; a dialog that is open is cancelled first. While KiCad does not answer, the poll asks nothing more.
+A timer's failure is said when it begins or changes and once when it ends. A log at its cap becomes `.log.1`. A
+process that takes the lock drops the requests left in `.pcbc/window.request/`. `entry.main` tolerates the closed pipe
+of a KiCad that is gone.
+
+Tests, in `test_window.py`. `AWindowWhoseKiCadIsGone` runs a real window in a process of its own (`entry.run`, wx's
+timer, never shown, no pcbc located), against a socket that answers as one KiCad instance and checks each request's
+token:
+- another token on the socket ends the window at its next poll;
+- a socket that goes silent ends it 1 s (the test's GONE_S) after the first unanswered Ping, each failure said once;
+- killing the process that started the window, with the window's call held unanswered on the open socket and the
+  client's timeout the real 30 s, ends it within 5 s, and the call cut short is not said;
+- after each, the next press takes the lock and opens a fresh window.
+
+Also new: `test_the_rules_of_reach`, `test_requests_left_for_an_ended_window_are_dropped_by_the_next`,
+`TheLog.test_a_log_at_its_cap_begins_again` and `TheWxWindow.test_a_timers_failure_is_said_once_while_it_holds`. A
+dialog open when KiCad quits runs in no test.
+
+The GUI half, CHECKLIST.md step 27.3, run on the nightly on 2026-11-29 (owner/buck, the PCB editor's Physics window,
+then KiCad > Quit KiCad), and what it changed:
+- First run, with the parent checked at the start of each poll: the window ended itself (its log: "the physics window
+  ends: the KiCad that opened it (pid 20570) has quit"), but 5 min after the quit. `sample` of a second run showed
+  why: the window's thread was in the poll's `GetOpenDocuments`, waiting in `nng_recv` for a KiCad that had quit, so
+  the poll that would see the new parent could not run. In the second run that call timed out at the client's 30 s,
+  and the window ended at +32 s. In the first, launchd reported KiCad's process gone only at 18:44:41, 4.5 min after
+  the quit, and the window ended 29.4 s after that. The headless tests had not shown it: none left a call unanswered
+  on an open socket, and their clients' timeout was 0.5 s.
+- Fixed: a thread of the window's watches its parent and, when it changes, says the KiCad is gone and closes the
+  client. The call in flight returns at once, and the window ends at its next poll without saying the call.
+  `Client.close` takes the socket out before closing it, so two threads may close it.
+- Third and fourth runs, with the fix installed: the window ended 4 s and 3 s after the quit, at the same one-second
+  sample as KiCad's process, and the lock was free. Each log was just "the physics window ends: …" and "KiCad,
+  which reads this line, is gone: the physics window ended: …". Between them, KiCad was started again on owner/buck
+  and its Physics window pressed: that press became a new window (pid 57260, parent the new KiCad) holding the lock,
+  with no request handed over.
+
+The plugin's suite on the shared tree after the fix, with `PCBC_LIVE=1` under `heavy.py`: 124 tests, 121 pass, one
+skipped (`test_package`'s protoc check: this machine has libprotoc 25.3, the pin's classes are 29.3's), and two fail
+that fail on `HEAD` too. `test_a_located_pcbc_is_used_first_from_then_on` and
+`test_with_no_pcbc_the_window_offers_locate_and_runs_nothing` assume no pcbc at the searched paths, and
+`~/.cargo/bin/pcbc` is now installed (CHECKLIST step 0.1). Log: `physics-build/window-gone/py-all-2.log`. ruff's F and
+E9 rules are clean on the changed files.
 
 ### 37.14 A window that acted on another project, and what it became
 

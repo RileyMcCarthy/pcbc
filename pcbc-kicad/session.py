@@ -1,29 +1,41 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The physics window's state, with no window (docs/rust-architecture.md §34.3): one per project, held by an `flock`
 on `.pcbc/window.lock`; a pressed action that finds the lock held hands its request to `.pcbc/window.request/` and
-exits. The window's rows are `pcbc spec show`'s, every edit is a `pcbc spec` verb against the closure it showed,
-each successful write is followed by the rules write, and the files the rows read (`spec show`'s `reads`) and KiCad's
-modified flags are polled for changes. `window.py` draws it; the tests drive it directly."""
+exits. The window lives as long as the KiCad that opened it. The window's rows are `pcbc spec show`'s, every edit is
+a `pcbc spec` verb against the closure it showed, each successful write is followed by the rules write, and the files
+the rows read (`spec show`'s `reads`) and KiCad's modified flags are polled for changes. `window.py` draws it; the
+tests drive it directly."""
 import fcntl
 import hashlib
 import os
 import tempfile
+import threading
 import time
 
 import actions
 import flows
 import shim
+from kiapi.client import Refused, Unanswered
 
-# How often the window looks at its requests, at the files its rows read and at KiCad's modified flags: a quarter of
-# §34.11.1 row P2's 1 s for a model edit to show (items 7, 11), so a poll and a read of the rows fit in it. How often
+# How often the window looks at its KiCad, its requests, the files its rows read and KiCad's modified flags: a quarter
+# of §34.11.1 row P2's 1 s for a model edit to show (items 7, 11), so a poll and a read of the rows fit in it. How often
 # Pick in order reads the board's selection: the 300 ms §34.3.2 states.
 POLL_S = 0.25
 PICK_S = 0.3
+# How long KiCad's API may leave the window's calls unanswered before the window takes its KiCad as gone, counted
+# from the first call with no reply: one call that times out (KiCad busy past the client's timeout) does not end the
+# window, and a socket that refuses every call ends it within seconds. It is no physics number and no owner's choice.
+GONE_S = 5.0
+
+
+class Gone(Exception):
+    """The KiCad that opened the window serves it no more (§34.3.1); the message says how the window knows."""
 
 
 def take_lock(project):
     """The window's lock (§34.3.1): an open file holding an exclusive `flock` on `.pcbc/window.lock`, as KiCad's own
-    lock files are held, so a crashed window leaves no live lock; None when a running window holds it."""
+    lock files are held, so a crashed window leaves no live lock; None when a running window holds it. Requests left
+    in `.pcbc/window.request/` were handed to a window that ended without taking them, and are dropped."""
     flows.own_dir(project)
     path = os.path.join(project, shim.WINDOW_LOCK)
     f = open(path, "a+", encoding="utf-8")
@@ -36,6 +48,7 @@ def take_lock(project):
     f.truncate()
     f.write(f"{os.getpid()}\n")
     f.flush()
+    take_requests(project)
     return f
 
 
@@ -103,9 +116,13 @@ def save_pcbc(client, chosen):
 class Session:
     """One project's window: what it shows and the writes behind it. `client` is the KiCad API client (a call KiCad
     refuses raises `Refused`, which the window says), `pcbc` the binary, or None until it is located (`why` then says
-    where it was looked for)."""
+    where it was looked for). It is made in the action's process, whose parent is the KiCad that ran the action
+    (`kicad_pid`); `gone` says why that KiCad serves it no more, once it does not."""
 
     def __init__(self, client, project, stem, pcbc, env=None, why=None):
+        self.kicad_pid = os.getppid()
+        self.gone = None
+        self.unanswered = None
         self.client = client
         self.project = project
         self.stem = stem
@@ -124,6 +141,47 @@ class Session:
         self.build = None
         self.saved_lines = (None, None)
         self.held = {"board": None, "sheet": None, "banner": None}
+
+    # Its KiCad (§34.3.1).
+
+    def watch_kicad(self):
+        """The window's watch on its KiCad, a thread of its own: once the window's parent is another process (the
+        KiCad that opened it has quit, and the system adopted the window), `gone` says so and the client is closed.
+        A call in flight then returns at once, though that KiCad will never answer it, and the window ends at its
+        next poll, not after the client's timeout."""
+
+        def watching():
+            while os.getppid() == self.kicad_pid:
+                time.sleep(POLL_S)
+            self.gone = f"the KiCad that opened it (pid {self.kicad_pid}) has quit"
+            self.client.close()
+
+        threading.Thread(target=watching, name="pcbc-kicad-watch", daemon=True).start()
+
+    def reach(self):
+        """The poll's first step: whether the KiCad that opened the window still serves it. It does not (`Gone`, kept
+        in `gone`, and final) once `watch_kicad` has seen that KiCad quit, once another KiCad answers on the socket
+        (`AS_TOKEN_MISMATCH`: each instance has its own token, and the client holds the one its KiCad gave the
+        action), or once KiCad's API has answered no call for GONE_S. A call with no reply before then is raised
+        (`Unanswered`): the poll asks KiCad nothing more and says it. Any other answer, a refusal included, is KiCad
+        there."""
+        if self.gone is None:
+            try:
+                actions.ping(self.client)
+                self.unanswered = None
+            except Refused as e:
+                self.unanswered = None
+                if e.status == "AS_TOKEN_MISMATCH":
+                    self.gone = f"the KiCad on its API socket is not the one that opened it ({e})"
+            except Unanswered as e:
+                now = time.monotonic()
+                if self.unanswered is None:
+                    self.unanswered = now
+                if now - self.unanswered < GONE_S:
+                    raise
+                self.gone = f"KiCad's API has answered nothing for {GONE_S:g} s ({e})"
+        if self.gone is not None:
+            raise Gone(self.gone)
 
     # Reading.
 

@@ -744,14 +744,14 @@ def test_kicad_resolves_creepage_per_net_pair_so_the_own_pads_exemption_is_dead(
             if "iso_primary_secondary_creepage" in (v.get("description") or "")
         ]
 
-    old = dru.replace(
-        "(A.NetName == 'GND' || A.NetName == 'VCC') && (B.NetName == 'GS' || B.NetName == 'VS')",
-        "(A.NetName == 'GND' || A.NetName == 'LED_A' || A.NetName == 'VCC') && (B.NetName == 'GS' || B.NetName == 'OUT' || B.NetName == 'VS') && "
-        "!(A.Type == 'Pad' && B.Type == 'Pad' && A.Reference == B.Reference)",
-        1,
-    )
+    # Each variant replaces the creepage rule's own condition. (Not by deleting the exemption from the old one: the
+    # isolation clearance rule above it in the file carries the same exemption, and a first-match replace takes that.)
+    written = "(A.NetName == 'GND' || A.NetName == 'VCC') && (B.NetName == 'GS' || B.NetName == 'VS')"
+    old_nets = "(A.NetName == 'GND' || A.NetName == 'LED_A' || A.NetName == 'VCC') && (B.NetName == 'GS' || B.NetName == 'OUT' || B.NetName == 'VS')"
     exemption = " && !(A.Type == 'Pad' && B.Type == 'Pad' && A.Reference == B.Reference)"
-    bare = creepage_hits(old.replace(exemption, "", 1))
+    assert dru.count(written) == 1, dru
+    old = dru.replace(written, old_nets + exemption, 1)
+    bare = creepage_hits(dru.replace(written, old_nets, 1))
     assert any("of U7" in h for h in bare) and any("0.8500" in h for h in bare), bare  # U7's own two pads, at its 0603 pitch
     hits = creepage_hits(old)
     version = _kicad_version()

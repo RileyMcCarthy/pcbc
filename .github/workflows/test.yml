@@ -22,15 +22,16 @@ jobs:
 
   # The whole suite with KiCad 10 present, as blinky-fab's "Unit tests including kicad" step ran it (`pytest -q`,
   # PCBC_REQUIRE_KICAD=1: every test, the `kicad` ones included, and every unmarked one that does more when it finds
-  # kicad-cli), spread over six runners by whole test file (tests/conftest.py --shard). In one step it took more than
-  # GitHub's six-hour job limit on main at 666e91d and 5646bbb, which kills a job with no summary. pytest-timeout
-  # fails a test that hangs with its stack instead.
+  # kicad-cli), spread over eight runners by the tests' measured time (tests/conftest.py --shard,
+  # tests/shard_durations.json). In one step it took more than GitHub's six-hour job limit on main at 666e91d and
+  # 5646bbb, which kills a job with no summary. pytest-timeout fails a test that hangs with its stack instead (the
+  # slowest test, in test_tool, takes about an hour on the runner).
   suite-with-kicad:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -46,8 +47,8 @@ jobs:
           kicad-cli version
           kicad-cli version | grep -q '^10\.' || { echo "need KiCad 10.x"; exit 1; }
       - run: pip install -e ".[dev]" pytest-timeout
-      - name: Unit tests including kicad, shard ${{ matrix.shard }} of 6
-        run: pytest -q --tb=short --shard ${{ matrix.shard }}/6 --durations=25 --timeout=3600
+      - name: Unit tests including kicad, shard ${{ matrix.shard }} of 8
+        run: pytest -q --tb=short --shard ${{ matrix.shard }}/8 --durations=25 --timeout=7200
         env:
           PCBC_REQUIRE_KICAD: "1"
       - uses: actions/upload-artifact@v4

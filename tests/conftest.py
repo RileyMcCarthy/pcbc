@@ -9,7 +9,7 @@ import pytest
 def pytest_addoption(parser):
     parser.addoption(
         "--shard", default=None, metavar="K/N",
-        help="run only the K-th of N groups of test files (CI spreads the kicad tests over N runners)",
+        help="run only the K-th of N shards of the selected tests, dealt by measured time (CI spreads the suite over N runners)",
     )
 
 
@@ -24,30 +24,45 @@ def pytest_collection_modifyitems(config, items):
         _keep_shard(config, items, shard)
 
 
-# A `kicad` test's weight against an unmarked one's when `--shard` deals out files. On GitHub's ubuntu runner,
-# 2026-11-30 (main at 666e91d): the 2006 unmarked tests took 111 min, 3.3 s each; the whole suite with KiCad was still
-# running after 5 h 20 min, so the 360-odd kicad tests took over 3.5 h, 35 s or more each.
-SHARD_KICAD_WEIGHT = 10
+# What `--shard` deals out by: each test's seconds on GitHub's ubuntu runner with KiCad 10.0.8 (setup, call and
+# teardown), as the suite-with-kicad shards' `--durations=25` printed them on 2026-11-30 (PR #5, runs 46390407407 and
+# 46401235607): the 152 slowest, 6.8 h of the suite's 7.6 h. A test not in the file was under each shard's 25th
+# (about 10 s), and the rest of the suite took 1.3 s a test. A stale entry only balances the shards less well.
+SHARD_DURATIONS = Path(__file__).with_name("shard_durations.json")
+SHARD_DEFAULT_S, SHARD_DEFAULT_KICAD_S = 1.5, 8.0
 
 
 def _keep_shard(config, items, shard: str) -> None:
-    """`--shard K/N`: keep the K-th of N groups of whole test files. The files are dealt out heaviest first to the group
-    with the least weight so far; a test weighs 1, or SHARD_KICAD_WEIGHT when it is marked `kicad`, and only the tests
-    still selected count (after `-m`: this hook runs last). A file stays on one runner, so its module fixtures are built
-    once."""
+    """`--shard K/N`: keep the K-th of N groups of the tests still selected (after `-m`: this hook runs last). A group
+    is a whole test file, so its module fixtures are built once, unless the file alone weighs more than half a shard:
+    then each of its tests is a group (test_tool.py: 4.2 h on the runner, its slowest test an hour). Groups are dealt
+    heaviest first to the lightest shard."""
+    import json
+
     k, n = (int(x) for x in shard.split("/"))
     if not 1 <= k <= n:
         raise pytest.UsageError(f"--shard {shard}: K must be 1..N")
-    weight: dict[str, int] = {}
-    for item in items:
-        f = item.nodeid.split("::", 1)[0]
-        weight[f] = weight.get(f, 0) + (SHARD_KICAD_WEIGHT if item.get_closest_marker("kicad") else 1)
-    load, group = [0] * n, {}
-    for f, w in sorted(weight.items(), key=lambda fw: (-fw[1], fw[0])):
+    measured = json.loads(SHARD_DURATIONS.read_text()) if SHARD_DURATIONS.exists() else {}
+    weight = {
+        it.nodeid: measured.get(it.nodeid, SHARD_DEFAULT_KICAD_S if it.get_closest_marker("kicad") else SHARD_DEFAULT_S)
+        for it in items
+    }
+    by_file: dict[str, list] = {}
+    for it in items:
+        by_file.setdefault(it.nodeid.split("::", 1)[0], []).append(it)
+    half = sum(weight.values()) / n / 2
+    groups = []
+    for f, its in by_file.items():
+        total = sum(weight[it.nodeid] for it in its)
+        groups += [(weight[it.nodeid], it.nodeid, [it]) for it in its] if total > half else [(total, f, its)]
+    load, owner = [0.0] * n, {}
+    for w, key, its in sorted(groups, key=lambda g: (-g[0], g[1])):
         g = min(range(n), key=lambda i: (load[i], i))
-        group[f], load[g] = g, load[g] + w
-    keep = [it for it in items if group[it.nodeid.split("::", 1)[0]] == k - 1]
-    config.hook.pytest_deselected(items=[it for it in items if group[it.nodeid.split("::", 1)[0]] != k - 1])
+        load[g] += w
+        for it in its:
+            owner[it.nodeid] = g
+    keep = [it for it in items if owner[it.nodeid] == k - 1]
+    config.hook.pytest_deselected(items=[it for it in items if owner[it.nodeid] != k - 1])
     items[:] = keep
 
 

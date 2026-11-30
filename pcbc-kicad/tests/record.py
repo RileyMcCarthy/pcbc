@@ -39,7 +39,7 @@ def record_window(work):
         out.append(("labels", actions.items(s.client, sheet, ["KOT_SCH_GLOBAL_LABEL"])))
         out.append(("wires", actions.items(s.client, sheet, ["KOT_SCH_LINE"])))
         out.append(("symbols", [x for x in actions.items(s.client, sheet, ["KOT_SCH_SYMBOL"]) if shim.reference(x["item"].get("reference_field")) in ("L1", "U1")]))
-        flows.verify_physics(s.client, server.PCBC)
+        flows.verify_physics(s.client, server.PCBC, d)
     out.append(("show", flows.run_pcbc(shim.show_command(server.PCBC, d, shim.empty_scope()), "spec show")))
     return out
 

@@ -200,9 +200,15 @@ schematic editor. The window's status line gives the closure's first 12 digits; 
        **Physics window**: the banner "no pcbc binary at …: Locate pcbc" shows; locate the binary. Quit KiCad, start it,
        open `OWNER/flat/buck`, press **Physics window**. **Record:** that it opened its rows with no question (the path is
        in `pcbc.json` under KiCad's plugin settings). Put the binary back.
-    2. With the window open, close the project in KiCad (File > Close, or open another project). **Record:** whether
-       the window stays open, and what pressing **Verify physics** in it says then (expected a stop naming no open
-       board, never a traceback).
+    2. With `OWNER/buck`'s window open, close the project in KiCad (File > Close). Expected within about a second: the
+       banner "No KiCad editor has this window's project open: …", and **Verify physics** in the window stops with
+       "KiCad has no board open (this window's project is …/owner/buck): nothing was done", never a traceback. Then
+       open `OWNER/flat/buck` and its PCB editor (its board is also `buck.kicad_pcb`). Expected: the banner "KiCad has
+       another project open (…/owner/flat/buck), not this window's: …", and **Verify physics**, **Full check**, **Sync
+       rules**, **Jump** and **Pick in order** in `OWNER/buck`'s window each stop with "KiCad's open board is another
+       project's (…/owner/flat/buck/buck.kicad_pcb), not this window's (…/owner/buck): nothing was done in either
+       project". **Record:** the banners, the stops, and that neither project's `.pcbc/verify/live/` changed and no DRC
+       ran on flat/buck (its markers are as before).
     3. Quit KiCad with the window open. **Record:** whether the window stays, and what any button says.
 
 When you are done, remove `~/Documents/KiCad/10.99/plugins/pcbc-kicad` if you do not want the buttons, and untick

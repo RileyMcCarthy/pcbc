@@ -93,6 +93,16 @@ def check_facts(d):
     return json.loads(p.stdout)["facts"]
 
 
+def tree(root):
+    """Every file under `root`, with its modification time and size."""
+    out = {}
+    for d, _, names in os.walk(root):
+        for n in names:
+            st = os.stat(os.path.join(d, n))
+            out[os.path.relpath(os.path.join(d, n), root)] = (st.st_mtime_ns, st.st_size)
+    return out
+
+
 @unittest.skipIf(WHY, WHY)
 class LiveWindow(unittest.TestCase):
     def setUp(self):
@@ -268,6 +278,54 @@ class LiveWindow(unittest.TestCase):
                     ses.jump(path["names"])
                 self.assertEqual((e.exception.command, e.exception.status, e.exception.message), ("FocusOnItems", "AS_UNIMPLEMENTED", "FocusOnItems is not available in headless mode"))
                 self.assertEqual(s.client.calls[-1], "FocusOnItems", editor)
+
+    def test_a_window_whose_project_kicad_does_not_hold_acts_on_neither(self):
+        """§34.3.1, the GUI pass's bug: KiCad holds another copy of flat/buck, whose board has the same name, while the
+        window is this project's. Verify physics, Full check, Sync rules, both Jumps and Pick in order stop naming both
+        projects, having asked KiCad only its open documents, and change no file of either; the window says KiCad
+        holds another project and judges none of its edits. A Set writes the window's own physics file and rules, and
+        its rules write asks KiCad's open project nothing more."""
+        other = server.copy_flat(os.path.join(self.work, "other"))
+        with Server(other, "buck") as s:
+            s.open("sch")
+            s.open("pcb")
+            held = shim.doc_dir(actions.open_documents(s.client)[0])
+            self.assertTrue(shim.same_dir(held, other), held)
+            ses = self.session(s)
+            ses.refresh()
+            self.assertEqual(ses.check_unsaved(), {"sheet": False, "board": False})
+            self.assertEqual(ses.banners()[0], (f"KiCad has another project open ({held}), not this window's: the checks, Jump and Pick in order stop until this one is open in KiCad", None))
+            board_stop = f"KiCad's open board is another project's ({held}/buck.kicad_pcb), not this window's ({self.d}): nothing was done in either project"
+            sheet_stop = f"KiCad's open schematic is another project's ({held}), not this window's ({self.d}): nothing was done in either project"
+            path = {r["id"]: r for r in ses.rows()}["Path(SW:U1.SW>L1.1)"]
+            before = tree(self.d), tree(other)
+
+            def jump_in(editor):
+                ses.editor = editor
+                return ses.jump(path["names"])
+
+            for what, press, said in (
+                ("Verify physics", ses.verify, board_stop),
+                ("Full check", ses.full, board_stop),
+                ("Sync rules", lambda: ses.sync(lambda lines: True), board_stop),
+                ("Jump in the PCB editor", lambda: jump_in("pcb"), board_stop),
+                ("Jump in the schematic editor", lambda: jump_in("sch"), sheet_stop),
+                ("Pick in order", lambda: ses.pick([]), board_stop),
+            ):
+                with self.subTest(what):
+                    s.client.calls.clear()
+                    with self.assertRaises(shim.Stop) as e:
+                        press()
+                    self.assertEqual(str(e.exception), said)
+                    self.assertEqual(s.client.calls, ["GetOpenDocuments"])
+            self.assertEqual((tree(self.d), tree(other)), before, "neither project gained or changed a file")
+            sw = {f["name"]: f for f in {r["id"]: r for r in ses.rows()}["Net(SW)"]["fields"]}
+            s.client.calls.clear()
+            doc, _ = ses.set_field("Net(SW)", sw["volts"], "13", "P2 test: a test value", ses.expect())
+            self.assertTrue(doc["ok"], doc)
+            self.assertEqual(canary_sha(os.path.join(self.d, "buck.kicad_dru")), doc["closure"]["sha"][:12])
+            self.assertEqual(s.client.calls, ["GetOpenDocuments"], "the rules write sent KiCad's open project nothing")
+            self.assertEqual(tree(other), before[1], "KiCad's open project is as it was")
 
     def test_a_second_press_hands_its_request_to_the_running_window(self):
         """Item 11's headless half: with the project's window running (its lock held), the PCB editor's Physics window

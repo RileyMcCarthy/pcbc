@@ -78,8 +78,19 @@ def documents(client, kind="pcb"):
 
 
 def project(client):
-    """(directory, stem, board file) of the board KiCad has open."""
+    """(directory, stem, board file) of the board KiCad has open: the project of an action pressed in KiCad."""
     return shim.project_of(documents(client))
+
+
+def window_board(client, project):
+    """(directory, stem, board file) of the physics window's own board, for an action run in the window of `project`:
+    a stop naming both projects when KiCad's open board is another's, before anything is done (§34.3.1)."""
+    return shim.window_board(documents(client), project)
+
+
+def window_sheet(client, project):
+    """The physics window's own schematic as `GetOpenDocuments` gives it, or a stop naming both projects (§34.3.1)."""
+    return shim.window_doc(documents(client, "sch"), project, "sch")
 
 
 def editor_project(client, editor):
@@ -142,14 +153,6 @@ def request(client, action, editor):
     return path, stem, {"action": action, "editor": editor, "scope": scope}
 
 
-def board_open(client, stem):
-    """The project's board file when the PCB editor has it open, else None."""
-    for d in documents(client):
-        if d.get("board_filename") == f"{stem}.kicad_pcb":
-            return d["board_filename"]
-    return None
-
-
 def jump(client, editor, names, board, sheet):
     """A physics row's jump (§34.6): in the board, `FocusOnItems` on the pads, parts or copper the row names and
     `HighlightNets` on its nets; in the schematic, `FocusOnItems` on its pins, symbols or net items on the sheet holding
@@ -196,12 +199,13 @@ def jump(client, editor, names, board, sheet):
     return len(kiids)
 
 
-def verify_physics(client, pcbc, env=None):
-    """Verify physics (§34.6): the live board through `SaveDocumentToString` into `.pcbc/live/`, fast verify of it on
-    the saved project, then KiCad's DRC as a task; pcbc's findings first, then KiCad's markers. A DRC KiCad refuses
-    (routing, a DRC already running) leaves pcbc's findings and says why."""
+def verify_physics(client, pcbc, project, env=None):
+    """Verify physics in the window of `project` (§34.6): the live board through `SaveDocumentToString` into
+    `.pcbc/live/`, fast verify of it on the saved project, then KiCad's DRC as a task; pcbc's findings first, then
+    KiCad's markers. A DRC KiCad refuses (routing, a DRC already running) leaves pcbc's findings and says why. KiCad's
+    open board must be the window's project's (`window_board`)."""
     t0 = time.perf_counter()
-    path, stem, board = project(client)
+    path, stem, board = window_board(client, project)
     r = Result("Verify physics", path, board)
     try:
         own_dir(path)
@@ -228,10 +232,11 @@ def verify_physics(client, pcbc, env=None):
     return r
 
 
-def full_check(client, pcbc, env=None):
-    """Full check (§34.6): full verify of the saved project, its record under `.pcbc/verify/live/`."""
+def full_check(client, pcbc, project, env=None):
+    """Full check in the window of `project` (§34.6): full verify of the saved project, its record under
+    `.pcbc/verify/live/`; KiCad's open board must be the window's project's (`window_board`)."""
     t0 = time.perf_counter()
-    path, _, board = project(client)
+    path, _, board = window_board(client, project)
     r = Result("Full check", path, board)
     r.doc = run_pcbc(shim.full_check(pcbc, path), "verify", env)
     r.summary = shim.summary(r.doc)
@@ -286,14 +291,15 @@ def _push(client, path, stem, board, r, live, board_rules):
         r.notes.append(shim.refusal(e.command, e.status, e.message))
 
 
-def sync_rules(client, pcbc, approve, env=None):
-    """Sync rules (§34.5): compile writes the rules; KiCad parses the rules file it wrote; with the project open in
-    KiCad, the `.kicad_pro` writes compile could not make and KiCad does not already hold go out live once the owner
-    approves their list (`approve` takes the list's lines and answers yes or no; an empty list asks nothing): the
-    `pcbc:*` classes and patterns, and only where a minimum or a severity is due, the board rules KiCad holds with
-    those alone changed."""
+def sync_rules(client, pcbc, project, approve, env=None):
+    """Sync rules in the window of `project` (§34.5): compile writes the rules; KiCad parses the rules file it wrote;
+    with the project open in KiCad, the `.kicad_pro` writes compile could not make and KiCad does not already hold go
+    out live once the owner approves their list (`approve` takes the list's lines and answers yes or no; an empty list
+    asks nothing): the `pcbc:*` classes and patterns, and only where a minimum or a severity is due, the board rules
+    KiCad holds with those alone changed. KiCad's open board must be the window's project's (`window_board`): its
+    classes, patterns and board rules are KiCad's open project's, whichever that is."""
     t0 = time.perf_counter()
-    path, stem, board = project(client)
+    path, stem, board = window_board(client, project)
     r = Result("Sync rules", path, board)
     _compiled(client, pcbc, path, stem, board, r, env)
     r.timed("compile", t0)
@@ -312,15 +318,18 @@ def sync_rules(client, pcbc, approve, env=None):
 def rules_write(client, pcbc, path, stem, env=None):
     """The rules write after every physics write of the window (§34.3.4): compile writes the rules and KiCad parses
     them, then, with the project open, the `pcbc:*` classes and patterns go out live with no prompt, since they touch
-    only pcbc's namespace; a raised minimum or severity waits for the owner's Sync. With no board of the project open,
-    the live steps wait for the PCB editor, and say so."""
+    only pcbc's namespace; a raised minimum or severity waits for the owner's Sync. With no board of the project open
+    (none, or another project's, whose classes KiCad's calls would reach), the live steps wait for the PCB editor, and
+    say so."""
     t0 = time.perf_counter()
-    board = board_open(client, stem)
+    boards = documents(client)
+    d = shim.own_doc(boards, path, "pcb")
+    board = d["board_filename"] if d else None
     r = Result("Rules write", path, board)
     _compiled(client, pcbc, path, stem, board, r, env)
     if shim.open_in_kicad(r.doc):
         if board is None:
-            r.notes.append("pcbc's classes go to KiCad at the next Sync rules in the PCB editor: no board of this project is open")
+            r.notes.append(f"pcbc's classes go to KiCad at the next Sync rules in the PCB editor: {shim.not_open(boards, path, 'pcb')}")
         else:
             live = _plan(client, path, stem, board, r)
             _push(client, path, stem, board, r, live, board_rules=False)

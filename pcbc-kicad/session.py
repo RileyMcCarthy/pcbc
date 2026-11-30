@@ -123,6 +123,7 @@ class Session:
         self.flags = None
         self.build = None
         self.saved_lines = (None, None)
+        self.held = {"board": None, "sheet": None, "banner": None}
 
     # Reading.
 
@@ -175,17 +176,32 @@ class Session:
 
     # What pcbc does not see.
 
-    def _flags(self, sheet, board):
+    def look(self):
+        """What KiCad's editors hold, asked once (§34.3.1): the window's own board file and schematic among KiCad's
+        open documents (a document of another directory is another project's, whatever its name), and the banner
+        while it holds neither."""
+        boards, sheets = flows.documents(self.client, "pcb"), flows.documents(self.client, "sch")
+        board = shim.own_doc(boards, self.project, "pcb")
+        return {
+            "board": board["board_filename"] if board else None,
+            "sheet": shim.own_doc(sheets, self.project, "sch"),
+            "banner": shim.kicad_banner(boards + sheets, self.project),
+        }
+
+    def _flags(self, held):
+        sheet, board = held["sheet"], held["board"]
         return (
             None if sheet is None else actions.modified(self.client, doc=flows.sheet_doc(sheet)),
             None if board is None else actions.modified(self.client, board),
         )
 
     def edits_changed(self):
-        """Whether KiCad's modified flag of the open sheet or board changed since the edits were last judged (an edit
-        after a save, an undo back to it): a few cheap calls the window makes at every poll, after which
-        `check_unsaved` judges the edits again."""
-        return self._flags(flows.sheet_open(self.client), flows.board_open(self.client, self.stem)) != self.flags
+        """Whether KiCad's modified flag of the window's sheet or board changed since the edits were last judged (an
+        edit after a save, an undo back to it), or KiCad's editors came to hold another project (the window's closed,
+        another opened): a few cheap calls the window makes at every poll, after which `check_unsaved` judges the
+        edits again."""
+        held = self.look()
+        return (self._flags(held), held["banner"]) != (self.flags, self.held["banner"])
 
     def check_unsaved(self):
         """Edits pcbc would not see (§34.3.3): the schematic's modified flag; for the board, pcbc's `board.lines` of
@@ -196,8 +212,9 @@ class Session:
         out = {"sheet": False, "board": False}
         if self.pcbc is None:
             return out
-        name = flows.board_open(self.client, self.stem)
-        self.flags = self._flags(flows.sheet_open(self.client), name)
+        self.held = self.look()
+        name = self.held["board"]
+        self.flags = self._flags(self.held)
         out["sheet"] = self.flags[0] == "DMS_MODIFIED"
         if name is not None and self.show and self.show.get("ok") and not self.show.get("unbound"):
             with open(os.path.join(self.project, name), "rb") as f:
@@ -213,12 +230,12 @@ class Session:
     def banners(self):
         if self.pcbc is None:
             return [(f"{self.why}: Locate pcbc", "locate")]
+        first = [b for b in (self.held["banner"], shim.kicad_build(self.build)) if b]
         if self.missing:
-            return [("This project has no physics file: Create physics file", "init")]
-        build = [b for b in [shim.kicad_build(self.build)] if b]
+            return first + [("This project has no physics file: Create physics file", "init")]
         if self.show is not None and not self.show.get("ok"):
-            return build + [("pcbc could not read the project: " + "; ".join(shim.fact_line(f) for f in self.show.get("facts", []) if f.get("severity") == "error"), None)]
-        return build + shim.banners(self.show, self.editor, self.unsaved)
+            return first + [("pcbc could not read the project: " + "; ".join(shim.fact_line(f) for f in self.show.get("facts", []) if f.get("severity") == "error"), None)]
+        return first + shim.banners(self.show, self.editor, self.unsaved)
 
     # Writing: one pcbc verb against the closure shown, then the rules write (§34.3.4).
 
@@ -266,36 +283,38 @@ class Session:
     def rules_write(self):
         return flows.rules_write(self.client, self.pcbc, self.project, self.stem, self.env)
 
-    # The actions, in the window.
+    # The actions, in the window: each on the window's own project's board or schematic, or a stop naming both
+    # projects before anything is done (§34.3.1).
 
     def verify(self):
-        self.findings = flows.verify_physics(self.client, self.located(), self.env)
+        self.findings = flows.verify_physics(self.client, self.located(), self.project, self.env)
         return self.findings
 
     def full(self):
-        self.findings = flows.full_check(self.client, self.located(), self.env)
+        self.findings = flows.full_check(self.client, self.located(), self.project, self.env)
         return self.findings
 
     def sync(self, approve):
-        self.findings = flows.sync_rules(self.client, self.located(), approve, self.env)
+        self.findings = flows.sync_rules(self.client, self.located(), self.project, approve, self.env)
         return self.findings
 
     def jump(self, names):
-        """A row's jump in the editor the scope came from, with the board or the schematic's open sheet."""
-        return flows.jump(self.client, self.editor, names, flows.board_open(self.client, self.stem), flows.sheet_open(self.client))
+        """A row's jump in the editor the scope came from, on the window's board or its schematic's open sheet."""
+        if self.editor == "pcb":
+            return flows.jump(self.client, "pcb", names, flows.window_board(self.client, self.project)[2], None)
+        return flows.jump(self.client, "sch", names, None, flows.window_sheet(self.client, self.project))
 
     def jump_finding(self, row):
-        """A finding's jump (§34.6): `FocusOnItems` on its board items."""
+        """A finding's jump (§34.6): `FocusOnItems` on its board items, in the window's board."""
         if not row["jump"]:
             raise shim.Stop("this finding has no place on the board")
-        actions.focus(self.client, actions.document("pcb", board_filename=self.findings.board), row["jump"])
+        board = flows.window_board(self.client, self.project)[2]
+        actions.focus(self.client, actions.document("pcb", board_filename=board), row["jump"])
         return len(row["jump"])
 
     def pick(self, order):
-        """Pick in order's next step: the pads selected on the board now, appended to `order` (§34.3.2)."""
-        board = flows.board_open(self.client, self.stem)
-        if board is None:
-            raise shim.Stop("Pick in order reads the board: no board of this project is open")
+        """Pick in order's next step: the pads selected on the window's board now, appended to `order` (§34.3.2)."""
+        board = flows.window_board(self.client, self.project)[2]
         scope = flows.selection_scope(self.client, "pcb", actions.document("pcb", board_filename=board))
         return shim.pick(order, scope["pads"]), scope["pad_nets"]
 

@@ -4,7 +4,9 @@
 from the design's text (§34.5, §34.6), never taken from shim itself."""
 import json
 import os
+import shutil
 import sys
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -28,6 +30,55 @@ class TheProject(unittest.TestCase):
             shim.project_of([])
         with self.assertRaises(shim.Stop):
             shim.project_of([{"type": "DOCTYPE_PCB", "board_filename": "x.kicad_pcb", "project": {"name": "x", "path": ""}}])
+
+
+class TheWindowsOwnProject(unittest.TestCase):
+    """§34.3.1: an action in the physics window acts on its own project's board or schematic, or stops naming both
+    projects. The GUI pass's case: owner/buck's window while KiCad holds owner/flat/buck, whose board has the same
+    name."""
+
+    MINE = {"type": "DOCTYPE_PCB", "board_filename": "buck.kicad_pcb", "project": {"name": "buck", "path": "/w/owner/buck"}}
+    THEIRS = {"type": "DOCTYPE_PCB", "board_filename": "buck.kicad_pcb", "project": {"name": "buck", "path": "/w/owner/flat/buck"}}
+    MY_SHEET = {"type": "DOCTYPE_SCHEMATIC", "project": {"name": "buck", "path": "/w/owner/buck/"}}
+    THEIR_SHEET = {"type": "DOCTYPE_SCHEMATIC", "project": {"name": "buck", "path": "/w/owner/flat/buck/"}}
+
+    def test_a_document_is_the_windows_by_its_directory_not_its_name(self):
+        self.assertEqual(shim.window_board([self.THEIRS, self.MINE], "/w/owner/buck"), ("/w/owner/buck", "buck", "buck.kicad_pcb"))
+        self.assertIsNone(shim.own_doc([self.THEIRS], "/w/owner/buck", "pcb"))
+        self.assertEqual(shim.own_doc([self.MY_SHEET], "/w/owner/buck", "sch"), self.MY_SHEET, "the sheet's trailing slash")
+        self.assertIsNone(shim.own_doc([self.THEIR_SHEET], "/w/owner/buck", "sch"))
+
+    def test_a_directory_named_through_a_symlink_is_the_same(self):
+        work = tempfile.mkdtemp(prefix="pcbc-kicad-same-dir-")
+        try:
+            real = os.path.join(work, "buck")
+            os.makedirs(real)
+            os.symlink(real, os.path.join(work, "link"))
+            self.assertTrue(shim.same_dir(os.path.join(work, "link"), real))
+            self.assertFalse(shim.same_dir(real, os.path.join(work, "flat", "buck")))
+            self.assertFalse(shim.same_dir("", real))
+        finally:
+            shutil.rmtree(work)
+
+    def test_another_projects_board_or_none_stops_naming_both(self):
+        with self.assertRaises(shim.Stop) as e:
+            shim.window_board([self.THEIRS], "/w/owner/buck")
+        self.assertEqual(str(e.exception), "KiCad's open board is another project's (/w/owner/flat/buck/buck.kicad_pcb), not this window's (/w/owner/buck): nothing was done in either project")
+        with self.assertRaises(shim.Stop) as e:
+            shim.window_doc([self.THEIR_SHEET], "/w/owner/buck", "sch")
+        self.assertEqual(str(e.exception), "KiCad's open schematic is another project's (/w/owner/flat/buck), not this window's (/w/owner/buck): nothing was done in either project")
+        with self.assertRaises(shim.Stop) as e:
+            shim.window_board([self.MY_SHEET], "/w/owner/buck")
+        self.assertEqual(str(e.exception), "KiCad has no board open (this window's project is /w/owner/buck): nothing was done")
+
+    def test_the_banner_while_kicad_holds_none_of_the_windows_project(self):
+        self.assertIsNone(shim.kicad_banner([self.MINE], "/w/owner/buck"))
+        self.assertIsNone(shim.kicad_banner([self.MY_SHEET], "/w/owner/buck"), "the schematic alone is the project open")
+        self.assertEqual(
+            shim.kicad_banner([self.THEIRS, self.THEIR_SHEET], "/w/owner/buck"),
+            ("KiCad has another project open (/w/owner/flat/buck), not this window's: the checks, Jump and Pick in order stop until this one is open in KiCad", None),
+        )
+        self.assertEqual(shim.kicad_banner([], "/w/owner/buck"), ("No KiCad editor has this window's project open: the checks, Jump and Pick in order stop until one does", None))
 
 
 class TheCommands(unittest.TestCase):

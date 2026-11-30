@@ -49,12 +49,78 @@ def project_of(documents):
     if not boards:
         raise Stop("KiCad has no board open: Verify physics, Full check and Sync rules act on the board of the PCB editor")
     d = boards[0]
-    project = d.get("project", {})
-    path = (project.get("path") or "").rstrip("/")
+    path = doc_dir(d)
     if not path:
         raise Stop(f"KiCad names no project directory for {d['board_filename']}")
     stem = os.path.splitext(os.path.basename(d["board_filename"]))[0]
     return path, stem, d["board_filename"]
+
+
+def doc_dir(d):
+    """A document's project directory as `GetOpenDocuments` names it, its trailing `/` removed (§34.1)."""
+    return ((d.get("project") or {}).get("path") or "").rstrip("/")
+
+
+def same_dir(a, b):
+    """Whether two project directories are one. KiCad names a project by the path it was opened by, which may differ
+    from another name of it by a symlink (`/var` and `/private/var` on macOS), so both are resolved."""
+    return bool(a) and bool(b) and os.path.realpath(a) == os.path.realpath(b)
+
+
+# The physics window's own project among what KiCad has open (§34.3.1). The window outlives its project in KiCad: the
+# owner may close the project, or open another (whose board may bear the same name), and KiCad's calls act on whatever
+# it has open. So an action in the window acts on its own project's board or schematic, or on nothing.
+
+DOC_WORD = {"pcb": "board", "sch": "schematic"}
+
+
+def _of_kind(documents, kind):
+    return [d for d in documents if kind == "sch" or d.get("board_filename")]
+
+
+def own_doc(documents, project, kind):
+    """The board (`kind` "pcb") or schematic ("sch") of `project` among KiCad's open documents, as
+    `GetOpenDocuments` gives it, or None. A document is the project's when its project directory is: a board of the
+    same name in another directory is another project's."""
+    return next((d for d in _of_kind(documents, kind) if same_dir(doc_dir(d), project)), None)
+
+
+def not_open(documents, project, kind):
+    """Why the window's board (or schematic) is not among KiCad's open documents, naming what KiCad has open instead."""
+    what = DOC_WORD[kind]
+    docs = _of_kind(documents, kind)
+    if not docs:
+        return f"KiCad has no {what} open (this window's project is {project})"
+    d = docs[0]
+    other = os.path.join(doc_dir(d), d["board_filename"]) if kind == "pcb" else (doc_dir(d) or "no project directory")
+    return f"KiCad's open {what} is another project's ({other}), not this window's ({project})"
+
+
+def window_doc(documents, project, kind):
+    """The window's own board or schematic (`own_doc`) for an action run in the window of `project`, or a stop that
+    names what KiCad has open instead, raised before the action has done anything."""
+    d = own_doc(documents, project, kind)
+    if d is not None:
+        return d
+    tail = "nothing was done in either project" if _of_kind(documents, kind) else "nothing was done"
+    raise Stop(f"{not_open(documents, project, kind)}: {tail}")
+
+
+def window_board(documents, project):
+    """(the window's project directory, stem, board file) of the window's own board (`window_doc`)."""
+    d = window_doc(documents, project, "pcb")
+    return project, os.path.splitext(os.path.basename(d["board_filename"]))[0], d["board_filename"]
+
+
+def kicad_banner(documents, project):
+    """What the window says above its rows while no open document of KiCad's (boards and schematics) is its
+    project's, naming the projects KiCad has open instead: (text, None); None while its board or schematic is open."""
+    if any(same_dir(doc_dir(d), project) for d in documents):
+        return None
+    others = list(dict.fromkeys(doc_dir(d) for d in documents if doc_dir(d)))
+    if others:
+        return (f"KiCad has another project open ({', '.join(others)}), not this window's: the checks, Jump and Pick in order stop until this one is open in KiCad", None)
+    return ("No KiCad editor has this window's project open: the checks, Jump and Pick in order stop until one does", None)
 
 
 def live_board(stem):

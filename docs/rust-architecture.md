@@ -8071,6 +8071,23 @@ no thread draining it until the process ends (`Execute(..., &env, true)`, `0ef_c
 the monitor thread starts only `if( !aSaveOutput )` in `0ef_common_api_python_manager.cpp`). A long-lived window that
 wrote more than the pipe's buffer (about 64 KB on macOS) could block. The block is inferred from source, not run.
 
+**It acts on its own project, or on nothing.** The window outlives its project in KiCad: the owner may close the
+project or open another, and KiCad's calls act on whatever it has open (the GUI pass of 2026-11-29 left owner/buck's
+window open while KiCad held owner/flat/buck, whose board is also `buck.kicad_pcb`, and Verify physics in that window
+judged flat/buck and showed it under owner/buck's title). So every action in the window first finds its own board or
+schematic in `GetOpenDocuments`' answer: the document whose project directory is the window's, both paths resolved
+(KiCad names a project by the path it was opened by), never one matched by file name. When there is none, Verify
+physics, Full check, Sync rules, Jump (in either editor, and from a finding) and Pick in order stop before KiCad is
+asked anything else or pcbc runs, and the stop names both projects: "KiCad's open board is another project's
+(…/flat/buck/buck.kicad_pcb), not this window's (…/buck): nothing was done in either project", or "KiCad has no board
+open (this window's project is …): nothing was done". Set, Add and Remove still write the window's own files (pcbc's
+verb, then compile); the rules write's live steps wait for the window's board, since the `pcbc:*` classes and patterns
+go to KiCad's open project whichever it is, and its note names both projects. The unsaved-edit check (§34.3.3) judges
+only the window's own sheet and board. While no open document is its project's, the window says so above its rows,
+naming the project KiCad holds instead ("KiCad has another project open (…), not this window's: the checks, Jump and
+Pick in order stop until this one is open in KiCad", or "No KiCad editor has this window's project open: …"), drawn at
+the poll that sees KiCad's documents change, at no extra call: the poll already asks `GetOpenDocuments` of both editors.
+
 **It holds no physics logic.** It renders what `pcbc spec show --json` returns and writes through `pcbc spec
 set|add|remove` (§34.3.4). Every button runs the pcbc binary.
 
@@ -10381,3 +10398,37 @@ it is listed open (§37.11).
 After the fixes: `cargo test --workspace` 949 passed, 0 failed, 49 ignored; `cargo clippy --workspace --all-targets --
 -D warnings` clean; `every_emitted_code_is_explained` holds both ways (no code added). The plugin: 101 tests, all
 passing on the pin with `PCBC_LIVE=1` (`physics-build/p2-fix/py-all.log`); ruff's F and E9 rules clean.
+
+### 37.14 A window that acted on another project, and what it became
+
+The GUI pass of 2026-11-29 (`physics-build/p2-fix/owner/`): with owner/buck's window open, owner/buck was closed in
+KiCad and owner/flat/buck opened with its PCB editor; its board is also `buck.kicad_pcb`. **Verify physics** pressed in
+owner/buck's window ran without complaint. It wrote flat/buck's live board and record
+(`owner/flat/buck/.pcbc/verify/live/fast.json`, closure ad03cfbe…, flat/buck's physics file), ran KiCad's DRC on
+flat/buck's board, and showed the result in the window titled owner/buck beside owner/buck's own rows (closure
+54a93ad6…). Every check took its project from `shim.project_of`, the board KiCad had open, and never compared it with
+the window's. `flows.board_open` matched a board by its file name alone, so the unsaved-edit check, the rules write,
+Jump and Pick in order would take flat/buck's `buck.kicad_pcb` for owner/buck's. `flows.sheet_open` took any open
+schematic.
+
+Reproduced: the new headless tests below fail on the plugin before the fix (`git archive HEAD`). Verify physics asked
+`SaveDocumentToString` of the other board, Full check ran pcbc on it, Sync and the rules write asked its
+`GetCustomDesignRules`, the jumps and Pick asked its items, its netlist and its selection, and the unsaved check asked
+its modified flags.
+
+Became (§34.3.1): a document is the window's when its project directory is the window's, both paths resolved. Each
+action in the window (Verify physics, Full check, Sync rules, both Jumps, a finding's Jump, Pick in order) stops before
+it asks KiCad anything else or runs pcbc, naming both projects (`shim.window_doc`, `window_board`; the checks take
+the window's project). A write still writes the window's own files; its rules write's live steps wait for the window's
+board, and their note names both projects. The unsaved check judges only the window's own sheet and board, from one
+`GetOpenDocuments` of each editor per poll (`Session.look`), as before. While no open document is the project's, a
+banner names what KiCad holds instead.
+
+Tests: `test_shim.py`'s `TheWindowsOwnProject` (4: by directory, not name; through a symlink; the stops; the banner).
+`test_window.py`'s `AWindowWhoseProjectKiCadDoesNotHold` (4, against a fake KiCad holding another project and a pcbc
+that logs its runs): every action stops naming both, asking KiCad only `GetOpenDocuments`, pcbc never runs and neither
+directory changes; the banner, and no edit judged; the rules write sends KiCad nothing; the wx window says the stop on
+its status line. Live, `test_live_window.py`'s `test_a_window_whose_project_kicad_does_not_hold_acts_on_neither`
+(7.3 s): `kicad-cli api-server` holds a second copy of flat/buck while the window is the first's. Every action stops,
+and neither copy changes. A Set writes the window's physics file and its canary, and KiCad is asked nothing more than
+its documents. Open: the GUI half, CHECKLIST.md step 27.2.

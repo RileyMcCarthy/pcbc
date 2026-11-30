@@ -118,7 +118,7 @@ class Live(unittest.TestCase):
             d = project(stem, self.work)
             with Server(d, stem) as s:
                 s.open_board()
-                r = flows.sync_rules(s.client, server.PCBC, lambda lines: False)
+                r = flows.sync_rules(s.client, server.PCBC, d, lambda lines: False)
                 dru = os.path.join(d, f"{stem}.kicad_dru")
                 with open(dru, encoding="utf-8") as f:
                     self.assertIsNone(shim.block_status(f.read(), r.doc), stem)
@@ -189,7 +189,7 @@ class Live(unittest.TestCase):
                 self.assertEqual(sorted(classes0), his_classes)
                 self.assertEqual(len(rules0.get("exclusions", [])), 1, f"{stem}: the seeded exclusion is loaded")
                 listed = []
-                r = flows.sync_rules(s.client, server.PCBC, lambda lines: listed.extend(lines) or True)
+                r = flows.sync_rules(s.client, server.PCBC, d, lambda lines: listed.extend(lines) or True)
                 compiled = {w["key"]: w["new"] for w in r.doc["project_writes"]}
                 rules1, classes1, patterns1 = self.owner_values(s.client, board, stem)
                 # His classes and patterns.
@@ -227,7 +227,7 @@ class Live(unittest.TestCase):
                 # Item 6: a second Sync, nothing laxer left.
                 s.client.calls.clear()
                 asked = []
-                again = flows.sync_rules(s.client, server.PCBC, lambda lines: asked.append(lines) or True)
+                again = flows.sync_rules(s.client, server.PCBC, d, lambda lines: asked.append(lines) or True)
                 self.assertFalse(shim.board_rules_due(again.plan), stem)
                 self.assertNotIn("SetBoardDesignRules", s.client.calls, stem)
                 self.assertEqual((again.plan["lines"], asked), ([], []), f"{stem}: nothing left to change, nothing asked")
@@ -252,7 +252,7 @@ class Live(unittest.TestCase):
         board = "buck.kicad_pcb"
         with Server(d, "buck") as s:
             s.open_board()
-            flows.sync_rules(s.client, server.PCBC, lambda lines: True)
+            flows.sync_rules(s.client, server.PCBC, d, lambda lines: True)
             self.assertEqual(self.held_patterns(s.client, d).get("^SW$"), "pcbc:SW")
             reqs = os.path.join(d, "buck_reqs.star")
             with open(reqs, encoding="utf-8") as f:
@@ -261,7 +261,7 @@ class Live(unittest.TestCase):
             with open(reqs, "w", encoding="utf-8") as f:
                 f.write(text.replace(line + "\n", ""))
             listed = []
-            r = flows.sync_rules(s.client, server.PCBC, lambda lines: listed.extend(lines) or True)
+            r = flows.sync_rules(s.client, server.PCBC, d, lambda lines: listed.extend(lines) or True)
             self.assertNotIn("^SW$", self.held_patterns(s.client, d))
             self.assertIn("pattern ^SW$ removed", listed)
             self.assertTrue(any(k.startswith("net class pcbc:SW is no longer compiled") for k in r.plan["kept"]), r.plan["kept"])
@@ -291,9 +291,9 @@ class Live(unittest.TestCase):
         os.remove(os.path.join(d, ".pcbc", "circuit.net"))
         with Server(d, "buck") as s:
             s.open_board()
-            cold = flows.verify_physics(s.client, server.PCBC)
-            warm = flows.verify_physics(s.client, server.PCBC)
-            full = flows.full_check(s.client, server.PCBC)
+            cold = flows.verify_physics(s.client, server.PCBC, d)
+            warm = flows.verify_physics(s.client, server.PCBC, d)
+            full = flows.full_check(s.client, server.PCBC, d)
             calls = list(s.client.calls)
             state = actions.modified(s.client, "buck.kicad_pcb")
         for f, h in before.items():

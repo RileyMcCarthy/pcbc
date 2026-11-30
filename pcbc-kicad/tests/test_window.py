@@ -200,6 +200,156 @@ class TheLog(unittest.TestCase):
             p.stderr.close()
 
 
+class AnotherProjectOpen:
+    """KiCad holding another project, `other` (as the GUI pass had owner/flat/buck open beside owner/buck's window):
+    its board, named as the window's is (`buck.kicad_pcb`), and its schematic; with `other` None, no editor open
+    (`AS_UNHANDLED`, as KiCad answers then). Every call is recorded, and any call but GetOpenDocuments fails the test."""
+
+    def __init__(self, other):
+        self.other = other
+        self.calls = []
+
+    def close(self):
+        pass
+
+    def call(self, command):
+        name = command.DESCRIPTOR.name
+        self.calls.append(name)
+        if name != "GetOpenDocuments":
+            raise AssertionError(f"the window asked KiCad {name} while KiCad holds another project")
+        if self.other is None:
+            raise Refused(name, "AS_UNHANDLED", "no handler for this request")
+        if command.type == _types.DOCTYPE_PCB:
+            doc = _types.DocumentSpecifier(type=_types.DOCTYPE_PCB, board_filename="buck.kicad_pcb")
+            doc.project.CopyFrom(_types.ProjectSpecifier(name="buck", path=self.other))
+        else:
+            doc = _types.DocumentSpecifier(type=_types.DOCTYPE_SCHEMATIC)
+            doc.project.CopyFrom(_types.ProjectSpecifier(name="buck", path=self.other + "/"))
+        return _editor.GetOpenDocumentsResponse(documents=[doc])
+
+
+def tree(root):
+    """Every file under `root`, with its modification time and size."""
+    out = {}
+    for d, _, names in os.walk(root):
+        for n in names:
+            st = os.stat(os.path.join(d, n))
+            out[os.path.relpath(os.path.join(d, n), root)] = (st.st_mtime_ns, st.st_size)
+    return out
+
+
+# A pcbc that logs each run beside itself and answers as compile does for a project KiCad holds a lock on.
+FAKE_PCBC = """import json, sys
+with open(sys.argv[0] + ".log", "a", encoding="utf-8") as f:
+    f.write(" ".join(sys.argv[1:]) + "\\n")
+print(json.dumps({"ok": True, "written": [], "facts": [{"code": "project.open_in_kicad", "severity": "warning", "message": "KiCad holds ~buck.kicad_pro.lck"}], "block": {"sha": "0" * 64}}))
+"""
+
+
+class AWindowWhoseProjectKiCadDoesNotHold(unittest.TestCase):
+    """§34.3.1, the GUI pass's bug: owner/buck's window left open while KiCad holds owner/flat/buck, whose board is
+    also `buck.kicad_pcb`. Every action in the window stops before it asks KiCad anything but its open documents, in
+    words naming both projects; pcbc does not run and neither project gains or changes a file. Above its rows the
+    window says KiCad holds another project, and it judges none of that project's edits. A write's rules write leaves
+    KiCad's open project alone."""
+
+    def setUp(self):
+        self.work = tempfile.mkdtemp(prefix="pcbc-kicad-elsewhere-", dir=os.environ.get("PCBC_SCRATCH"))
+        self.owner = os.path.join(self.work, "owner", "buck")
+        self.other = os.path.join(self.work, "owner", "flat", "buck")
+        for d in (self.owner, self.other):
+            os.makedirs(d)
+            for name in ("buck.kicad_pcb", "buck.physics.star"):
+                with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+                    f.write(f"{d}\n")
+        self.pcbc = os.path.join(self.work, "bin", "pcbc")
+        os.makedirs(os.path.dirname(self.pcbc))
+        with open(self.pcbc, "w", encoding="utf-8") as f:
+            f.write(f"#!{sys.executable}\n{FAKE_PCBC}")
+        os.chmod(self.pcbc, 0o755)
+        self.kicad = AnotherProjectOpen(self.other)
+        self.s = session.Session(self.kicad, self.owner, "buck", self.pcbc)
+        self.board_stop = f"KiCad's open board is another project's ({self.other}/buck.kicad_pcb), not this window's ({self.owner}): nothing was done in either project"
+
+    def tearDown(self):
+        shutil.rmtree(self.work, ignore_errors=True)
+
+    def pcbc_runs(self):
+        if not os.path.exists(self.pcbc + ".log"):
+            return []
+        with open(self.pcbc + ".log", encoding="utf-8") as f:
+            return f.read().splitlines()
+
+    def test_every_action_stops_naming_both_projects_and_touches_neither(self):
+        sheet_stop = f"KiCad's open schematic is another project's ({self.other}), not this window's ({self.owner}): nothing was done in either project"
+        names = {"nets": ["SW"], "pads": ["U1.SW", "L1.1"], "parts": []}
+        asked = []
+        before = tree(self.owner), tree(self.other)
+
+        def jump_in(editor):
+            self.s.editor = editor
+            return self.s.jump(names)
+
+        for what, press, said in (
+            ("Verify physics", self.s.verify, self.board_stop),
+            ("Full check", self.s.full, self.board_stop),
+            ("Sync rules", lambda: self.s.sync(asked.append), self.board_stop),
+            ("Jump in the PCB editor", lambda: jump_in("pcb"), self.board_stop),
+            ("Jump in the schematic editor", lambda: jump_in("sch"), sheet_stop),
+            ("a finding's Jump", lambda: self.s.jump_finding({"jump": ["0f0e0d0c-0000-0000-0000-000000000000"]}), self.board_stop),
+            ("Pick in order", lambda: self.s.pick([]), self.board_stop),
+        ):
+            with self.subTest(what):
+                self.kicad.calls.clear()
+                with self.assertRaises(shim.Stop) as e:
+                    press()
+                self.assertEqual(str(e.exception), said)
+                self.assertEqual(self.kicad.calls, ["GetOpenDocuments"], "KiCad was asked nothing else")
+        self.assertEqual(asked, [], "Sync listed nothing to approve")
+        self.assertEqual(self.pcbc_runs(), [], "pcbc never ran")
+        self.assertEqual((tree(self.owner), tree(self.other)), before, "neither project gained or changed a file")
+
+    def test_the_window_says_kicad_holds_another_project_and_judges_none_of_its_edits(self):
+        self.s.show, self.s.lang = fixture("show"), {"physics": {"gap": [], "statements": []}}
+        self.assertEqual(self.s.check_unsaved(), {"sheet": False, "board": False})
+        self.assertEqual(self.kicad.calls, ["GetOpenDocuments", "GetOpenDocuments"], "no modified flag and no live board of the other project's")
+        self.assertEqual(self.s.banners()[0], (f"KiCad has another project open ({self.other}), not this window's: the checks, Jump and Pick in order stop until this one is open in KiCad", None))
+        self.assertFalse(self.s.edits_changed(), "KiCad holds the same as at the last look")
+        self.kicad.other = None
+        self.assertTrue(self.s.edits_changed(), "KiCad closed the other project: the window draws again")
+        self.s.check_unsaved()
+        self.assertEqual(self.s.banners()[0], ("No KiCad editor has this window's project open: the checks, Jump and Pick in order stop until one does", None))
+        with self.assertRaises(shim.Stop) as e:
+            self.s.verify()
+        self.assertEqual(str(e.exception), f"KiCad has no board open (this window's project is {self.owner}): nothing was done")
+        self.assertEqual(self.pcbc_runs(), [])
+
+    def test_a_writes_rules_write_leaves_kicads_open_project_alone(self):
+        """A Set, Add or Remove writes the window's own files (pcbc's verb, then compile); the rules write's live steps,
+        whose calls act on whatever project KiCad holds, wait, and its note names both projects."""
+        r = self.s.rules_write()
+        self.assertEqual(self.pcbc_runs(), [f"compile {self.owner} --write-rules --json"])
+        self.assertIn(f"pcbc's classes go to KiCad at the next Sync rules in the PCB editor: KiCad's open board is another project's ({self.other}/buck.kicad_pcb), not this window's ({self.owner})", r.notes)
+        self.assertEqual(self.kicad.calls, ["GetOpenDocuments"], "no class, pattern or rules call reached KiCad's open project")
+
+    def test_the_wx_window_says_the_stop_on_its_status_line(self):
+        import wx
+
+        import window
+
+        made = wx.GetApp() is None
+        app = wx.App(False) if made else wx.GetApp()
+        w = window.PhysicsWindow(self.s)
+        try:
+            w.guarded(w.on_verify)
+            self.assertEqual(w.status.GetStatusText(), self.board_stop)
+            self.assertEqual(self.pcbc_runs(), [])
+        finally:
+            w.Destroy()
+            if made:
+                app.Destroy()
+
+
 class FakeSession:
     """A session holding what pcbc and KiCad answered for buck kicad-r1 with appendix A.2 (`fixtures/`)."""
 

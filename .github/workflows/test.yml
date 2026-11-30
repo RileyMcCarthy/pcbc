@@ -21,7 +21,9 @@ jobs:
       - run: pytest -q -m "not kicad"
 
   blinky-fab:
-    runs-on: ubuntu-latest
+    # 24.04: the KiCad 10 PPA builds amd64 only, and a 26.04 runner's apt takes the amd64v3 variant, which only
+    # Ubuntu's own KiCad 9 has.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

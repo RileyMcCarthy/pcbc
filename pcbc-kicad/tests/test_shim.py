@@ -90,6 +90,15 @@ class TheCommands(unittest.TestCase):
             ["/b/pcbc", "verify", "/p/buck", "--board", ".pcbc/live/buck.kicad_pcb", "--record-dir", ".pcbc/verify/live", "--json"],
         )
         self.assertEqual(shim.check_command("/b/pcbc", "/p/buck", "buck", progress=True)[-1], "--progress")
+
+    def test_a_phase_pcbc_names_as_it_runs(self):
+        """`pcbc verify --progress`'s stderr lines (pcbc_verify `phase`): each read as (i, n, name), and every name a
+        full or fast run gives has its words; any other line is no phase."""
+        self.assertEqual(shim.progress_phase("pcbc verify: phase 6 of 8: kicad.erc"), (6, 8, "kicad.erc"))
+        for line in ("pcbc verify: phase x of 8: circuit", "pcbc verify: phase 1 of 8:", "warning: something", ""):
+            self.assertIsNone(shim.progress_phase(line), line)
+        for name in ("circuit", "load", "read", "fast", "copy", "kicad.erc", "kicad.drc", "full", "verdicts"):
+            self.assertIn(name, shim.PHASE_WORDS)
         self.assertEqual(shim.compile_rules("/b/pcbc", "/p/buck"), ["/b/pcbc", "compile", "/p/buck", "--write-rules", "--json"])
 
     def test_pcbc_runs_with_the_pinned_kicad_cli(self):
@@ -578,6 +587,20 @@ class TheDocument(unittest.TestCase):
         self.assertEqual(shim.record_line(full), "Verdicts: Check · live board, saved sheet and project · 2026-11-29 18:13:56 · STALE: the physics file changed since")
         self.assertTrue(shim.record_line({**full, "fresh": "board_edited"}).endswith("· the board was edited since"))
         self.assertEqual(shim.record_line(None), "Verdicts: none yet (no Check of this physics file)")
+
+    def test_a_pass_kicad_backs_is_verified_from_spec_shows_by(self):
+        """Stage 2 (§37.17): `spec show` gives each verdict's `by`; a pass by KiCad and pcbc on a current record is
+        verified, counted apart, and no longer once the board is edited since."""
+        show = json.loads(json.dumps(self.show))
+        clearance = next(v for v in show["statements"][4]["verdicts"]["of"] if v["property"] == "clearance")
+        clearance.update(status="pass", by=["kicad", "pcbc"], checker="KiCad DRC (rules generated from the requirement) and pcbc judge", evidence=[])
+        doc = shim.state_doc({"show": show, "record": fixture("verify_live")})
+        check = next(c for r in doc["requirements"] for c in r["checks"] if c["key"] == "Net(SW)#clearance")
+        self.assertEqual((check["word"], check["by_text"], check["by"]), ("verified", "KiCad DRC + pcbc", ["kicad", "pcbc"]))
+        self.assertEqual((doc["counts"]["pass"], doc["counts"]["verified"]), (7, 1))
+        self.assertEqual(next(r for r in doc["requirements"] if r["key"] == "Net(SW)")["rollup"], "1 pass · 1 verified")
+        edited = shim.state_doc({"show": show, "record": fixture("verify_live"), "live_sha": "0" * 64})
+        self.assertEqual(edited["counts"]["verified"], 0, "a stale check is never verified")
 
     def test_a_board_edited_since_greys_every_check(self):
         edited = shim.state_doc({"show": self.show, "record": fixture("verify_live"), "live_sha": "0" * 64})

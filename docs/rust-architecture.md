@@ -8221,7 +8221,7 @@ The fields come from the physics statement table, which carries what a form need
 | the field's source | its citation by ra §32.2.5: its last own segment of the statement's evaluated `source=` (`from: own`), else the statement's part (`from: statement`), else none; its earlier segments listed as superseded. The statement's part also shows once for the row. A field with a value and no citation shows `spec.no_source` (W), as check reports it |
 | where it is stated | `file:line`; a requirement merged from several statements lists each (`Requirement.merges`, `spec.rs:345-356`) |
 | editable | per field, by §34.3.4's rule. A read-only field names why: the helper or loaded file (`Requirement.trace`), or the expression |
-| verdict | from the last verify record, marked **live** (the window's Verify physics on the unsaved board, `.pcbc/verify/live/`) or **saved** (the model's run, `.pcbc/verify/`). A verdict whose physics hash is not the current one is greyed as stale. Built at P1: `spec show` reads the last written of `.pcbc/verify/live/{fast,full}.json` and `.pcbc/verify/{fast,full}.json` that is a `pcbc.verify/2` record of the physics file's name, gives each row its requirements' verdicts (`req`, `property`, `status`, `reason`) with `record` (`live` or `saved`), `mode` and `stale` (the record's `closure` is not the current one), and names the record at the top (`verdicts`: its file, record, mode, closure, `stale` and `board`) |
+| verdict | from the last verify record, marked **live** (the window's Verify physics on the unsaved board, `.pcbc/verify/live/`) or **saved** (the model's run, `.pcbc/verify/`). A verdict whose physics hash is not the current one is greyed as stale. Built at P1: `spec show` reads the last written of `.pcbc/verify/live/{fast,full}.json` and `.pcbc/verify/{fast,full}.json` that is a `pcbc.verify/2` record of the physics file's name, gives each row its requirements' verdicts (`req`, `property`, `status`, `reason`) with `record` (`live` or `saved`), `mode` and `stale` (the record's `closure` is not the current one), and names the record at the top (`verdicts`: its file, record, mode, closure, `stale` and `board`). Since §37.17 each verdict also carries `by` (who judged it: `pcbc`, `kicad` for KiCad's DRC under the compiled rules, or both; `[]` while not checked), its `checker` and its `evidence` (each measure's name, measured value, limit, unit and the side it keeps), as the record has them; the top adds the record's time (`at`, seconds since the Unix epoch, its file's) and its `timing_ms`. The window says *verified* only for a pass `by` KiCad on a current record (docs/window-redesign.md §2) |
 
 `spec show` also returns:
 - `closure`: one sha256 over every file the physics file's load and its part library read (the top file, every file it
@@ -10684,9 +10684,8 @@ not run here, since another session held KiCad's GUI.
 ### 37.17 The physics window redesigned, as built
 
 docs/window-redesign.md (the owner's decisions of 2026-11-29) built on main after §37.13-§37.16, on branch
-`window-redesign`: its stages 1, 3 and 5, and the headless halves of 4 and 6. Stage 2, the pcbc half, is not built
-(what that leaves open is below). The plugin's layering stays: `shim` pure, `flows` and `session` without wx, `window`
-wx only.
+`window-redesign`: its stages 1, 2, 3 and 5, and the headless halves of 4 and 6. The plugin's layering stays: `shim`
+pure, `flows` and `session` without wx, `window` wx only.
 
 **What was built**
 - **One document** (`shim.state_doc`, `pcbc.window.state/1`). The window draws it and nothing else, and the session
@@ -10726,6 +10725,21 @@ wx only.
   - No button opens a modal: Locate's FileDialog, through `CallAfter`, is the only one.
   - A press in KiCad brings the window to the front, as before. Tabs never switch by themselves; a Physics window
     press selects Requirements and the first row in scope.
+- **pcbc, stage 2** (asked for by the owner after the plugin side was built):
+  - Each verdict says who judged it: `Verdict.by` (`By::Kicad`, `By::Pcbc`, sorted), written only once it passed or
+    failed, so a record or check output of unjudged verdicts reads as before. The judge sets it where it decides
+    (`pcbc-judge` `refine`: a clearance KiCad's DRC found, or passed with KiCad run, is `kicad`, with `pcbc` when the
+    judge found it too or passed it; every other judged property `pcbc`); verify's own measures (`judged`) and place
+    say `pcbc`. Nothing derives it from the checker's words.
+  - `spec show` passes through each verdict's `by`, `checker` and `evidence`, and gives the record's time (`at`,
+    its file's, in seconds since the epoch) and its `timing_ms` (§34.3.3's table).
+  - `pcbc verify --progress` says each phase on stderr as it starts: "pcbc verify: phase i of n: name", numbered in
+    the mode's list (`PHASES_FULL`: circuit, load, read, fast, copy, kicad.erc, kicad.drc, full; `PHASES_FAST`: circuit,
+    load, read, fast, verdicts). KiCad's arbiter says ERC and DRC as each of its runs starts (`judge_saying`; a recorded
+    arbiter says both, then judges). The record is the same with it or without.
+  - The plugin asks `pcbc verify --help` once whether its pcbc has `--progress`: with it, a Check is ten steps (the
+    board read, the eight phases, the rows read again), each with the same phase's time in the record before; with an
+    older pcbc it is the three steps of before. The window's checks now say *verified* where pcbc's `by` names KiCad.
 - **The package.** Full check's action, entry point and icons are removed (it left with decision 1). Verify physics
   stays a PCB-editor action and runs the window's Check (`entry.main("check")`).
 - **Removed**, as §7 lists:
@@ -10740,18 +10754,24 @@ wx only.
   Sync's Apply as the owner's, and the accessibility ids (28-32).
 
 **What differs from the doc, and why**
-1. *Stage 2 not built.* The build was scoped to the plugin. Asked of the session that started it, no answer came before
-   the build ended. Its parts:
-   - pcbc's verdicts carry no `by`: there is only `checker`, free text, which §34.3.1 forbids parsing. So the window
-     never says *verified* and the By column says "—". `check_status` takes `by` when pcbc gives one, and the tests
-     hold the table with it.
-   - There is no `verify --progress`. The Check is three steps (the board read; pcbc verify as one step; the rows
-     read again). "Last run" for pcbc's step is the record's own `timing_ms.total`.
-   - Each check's checker and evidence come from the record file `spec show` names (`verdicts.file`), read whole
-     once per change, rather than passed through `spec show`. The record's time is that file's mtime.
-   - The doc says pcbc's fast mode leaves on branch `remove-fast` first. It did not: that branch holds the
-     own-project fix (§37.14), and `pcbc verify --fast` is still there. The window no longer uses it. `record.py`
-     keeps it, to reproduce the recorded fixtures the tests read by hand.
+1. *Stage 2, and pcbc's fast mode.*
+   - Stage 2 was first left to the owner: the build was scoped to the plugin, and the session that started it asked
+     the owner, who answered "do stage 2 too". It is built as above.
+   - `by` is a field of the verdict, in the record. The doc said `spec show` "passes through" it, but pcbc had none: only
+     the free-text `checker`, which §34.3.1 forbids parsing. A record gains `by` on each judged verdict; nothing else
+     in it changes, and a record from before reads with `by` empty (`serde(default)`), so the window then says *pass*,
+     never *verified*.
+   - The board-lines sha the doc lists is not given: the window compares the live board's sha with the record's
+     `board.sha`, which `spec show` already gave, and no part of the window reads a `board.lines` sha.
+   - Each check's checker and evidence come through `spec show`; the window still reads the record file `spec show`
+     names, for Findings (the record's `open` items and facts, which `spec show` does not give).
+   - *Fast mode is still in pcbc.* The doc says it leaves on branch `remove-fast` first; that branch, when this was
+     built, held the own-project fix (§37.14), and another session has since begun the removal there. What
+     `pcbc verify --fast` still does: it reads the circuit through the project's cache (KiCad's netlist export on a
+     miss), judges the board on its saved fills, reports drift, and runs no ERC, DRC, parity or refill (its record says
+     so under `arbiter.not_checked`), into `fast.json`. `spec show` still reads a fast record when it is the last
+     written. The window no longer runs it. `pcbc-kicad/tests/record.py` keeps it, to reproduce the recorded fixtures
+     the tests read by hand, and the plugin's live tests run it as the model's own verify. `PHASES_FAST` goes with it.
 2. *Writes run on the read thread, not the work thread.* A write during a Check lands at once and its Check merges
    into the queued one. On the work thread it would wait out the running Check, 4-5 s on buck.
 3. *Board edited since.* The live board's sha is read when KiCad's modified flag of the board changes, and at each
@@ -10803,14 +10823,27 @@ wx only.
   - TheWxWindow: the tree, the attention list, Show all in the pane, the move, E's height, no modal, the Add page,
     the Set form (Source never prefilled, conflict, refusal inline, an answer inside the press), the busy strip,
     the tree updated in place, Sync review, the ids on the elements AX clients see.
-  - TheEngine: the threaded session on a fake pcbc and KiCad's calls stood in for. Check's steps; Cancel ends the
+  - TheEngine: the threaded session on a fake pcbc and KiCad's calls stood in for. Check's steps (a step per phase,
+    and three with a pcbc that names none); Cancel ends the
     process group; merging; a request's write and its Check; edit.conflict; owner-only Apply and Remove; the IPC
     thread's ownership; select.
-- `test_live.py`: the Check's no-project-file and no-DRC-task test, with its times.
+- `test_live.py`: the Check's no-project-file and no-DRC-task test, with its times and a step per phase pcbc names.
+- Rust: `pcbc-verify`'s `each_judged_verdict_says_who_judged_it_and_progress_leaves_the_record_alone` (buck
+  kicad-r2's recorded full run: every judged verdict names a judge, clearance passes name KiCad and pcbc, unjudged ones
+  none and write no `by`, the record equal with `--progress`, every phase one the record times); `pcbc-cli`'s
+  `verify_says_its_phases_and_spec_show_says_who_judged_each_verdict` (the phase lines on stderr, `spec show`'s `by`,
+  checker, evidence, `at` and `timing_ms`).
 - `test_live_window.py`: P2's acceptance items through the new engine and window.
-Fourteen mutations of the new decisions, each in a scratch copy, are all caught. The first run missed "no Check after
+Fifteen mutations of the new decisions, each in a scratch copy, are all caught. The first run missed "no Check after
 a write", which merged silently into a queued one; the request-write test now asserts a Check runs after a write
-alone. The plugin's suite with `PCBC_LIVE=1` under `heavy.py`: 152 tests, all pass but one skipped (`test_package`'s protoc check), on the committed tree (246 s); ruff is clean on every changed file.
+alone.
+
+Under `heavy.py`, one run at a time, on the committed tree:
+- The plugin's suite with `PCBC_LIVE=1`, on this branch's pcbc (`target/release/pcbc`): 155 tests, all pass but one
+  skipped (`test_package`'s protoc check).
+- `cargo test --workspace`: 951 pass, 48 ignored (the slow tier, `--ignored`, not run here).
+- `cargo clippy --workspace --all-targets -- -D warnings`: clean.
+- ruff is clean on every changed Python file.
 
 **Measured**, headless on the pin:
 - A Check on buck: 4.8-5.4 s warm, 5.4-6.8 s cold. The board read took 24-33 ms and pcbc 4.1-6.0 s, of which the
@@ -10819,8 +10852,9 @@ alone. The plugin's suite with `PCBC_LIVE=1` under `heavy.py`: 152 tests, all pa
 - A window write reaching the rules: 0.34-0.87 s (row P2 item 10's 2 s).
 - A model edit read 0.33 s after the write, poll included, and drawn 0.10-0.13 s after its poll (item 7's 1 s).
 - A press handed over in 0.53-0.70 s (item 11).
-- A Check on MaD_Edge: 9.2 s on the last run, 18.1 s on a run while other sessions' builds ran (the board read
-  0.35 s; pcbc 16.5 s, of which the circuit 2.8 s, KiCad ERC 1.9 s and KiCad DRC 3.3 s). The doc measured 8.7 s.
+- A Check on MaD_Edge: 9.2 s and 11.2 s on two runs, and 18.1 s on a run while other sessions' builds ran (the
+  board read 0.35 s; pcbc 16.5 s, of which the circuit 2.8 s, KiCad ERC 1.9 s and KiCad DRC 3.3 s). The doc measured
+  8.7 s.
 
 **Seen**, without KiCad: the window shown standalone on a fake session (as the tests' `FakeSession`), each state
 drawn by AppKit into a PNG in-process (Requirements with a check selected, the Set form, a Check running with one
@@ -10828,9 +10862,7 @@ queued, the Add page, Findings, Needs attention). The tree's words and colours, 
 and E's done line drew as designed.
 
 **Open**
-- Stage 2 (pcbc): `by`, checker and evidence through `spec show`, the record's time and board sha, and
-  `verify --progress`; then `check_command(progress=True)` and a step per phase.
-- pcbc's fast mode, the owner's decision 1, still in pcbc.
+- pcbc's fast mode, the owner's decision 1: begun in another session, not part of this build (item 1).
 - The GUI pass in KiCad, CHECKLIST.md steps 4-5, 9-32. The GUI KiCad was in use by another session, and screen
   control of the test window was declined, so nothing was seen of the window run by KiCad.
 - §34.3's text is not rewritten beyond §34.3.5 and §34.6; direction §8's wording is not touched.

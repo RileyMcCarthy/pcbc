@@ -272,6 +272,8 @@ class Session:
         self.look_pending = False
         self.started = False
         self.reading = 0
+        # Whether this pcbc names its phases as it runs (`verify --progress`), asked once, at the first Check.
+        self.progress = None
 
     # Its KiCad (§34.3.1).
 
@@ -358,7 +360,9 @@ class Session:
                 with open(path, encoding="utf-8") as f:
                     self.record = json.load(f)
                 self.record_key = key
-                self.record_at = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime))
+            # The record's time as pcbc gives it (`verdicts.at`), else its file's.
+            at = v.get("at") if isinstance(v.get("at"), (int, float)) else st.st_mtime
+            self.record_at = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(at))
         except (OSError, ValueError):
             self.record, self.record_at, self.record_key = None, None, None
 
@@ -921,18 +925,20 @@ class Session:
 
     def _steps(self, item, action, n):
         """The step callback of a run: the busy step, and the same step's time in the run before ("last run"): the
-        board read's from this window's last Check, pcbc's from the record the verdicts come from (`timing_ms.total`)."""
+        board read's from this window's last Check; each of pcbc's phases from the record the verdicts come from (its
+        `timing_ms`, by the phase's name; `total` when pcbc named no phase)."""
         last = self.last or {}
         last_timing = (last.get("timing_ms") or {}) if last.get("action") == action else {}
         record_timing = (self.record or {}).get("timing_ms") or {}
 
-        def on_step(i, total, name):
-            if action == "check":
-                last = {1: last_timing.get("board"), 2: record_timing.get("total")}.get(i)
-            else:
-                last = None
+        def on_step(i, total, name, key=None):
+            before = None
+            if action == "check" and key == "board":
+                before = last_timing.get("board")
+            elif action == "check" and key:
+                before = record_timing.get(key)
             with self.lock:
-                self.busy.update(step=i, of=total, name=name, last_ms=last)
+                self.busy.update(step=i, of=total, name=name, last_ms=before)
             self.document()
 
         return on_step
@@ -977,9 +983,10 @@ class Session:
 
     def _run_check(self, item, on_step, t0):
         before = self.doc or self.document()
-        r = flows.check(self.ipc, self.pcbc, self.project, self.env, on_step, self.cancel)
+        r = flows.check(self.ipc, self.pcbc, self.project, self.env, on_step, self.cancel, progress=self.progress)
+        self.progress = r.progress
         self.live_sha = r.live_sha
-        on_step(3, len(flows.CHECK_STEPS), flows.CHECK_STEPS[2])
+        on_step(r.steps, r.steps, flows.ROWS_STEP)
         self.refresh()
         r.timed("rows", t0)
         after = self.document()

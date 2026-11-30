@@ -38,4 +38,4 @@ pub mod verdicts;
 pub mod width;
 
 pub use arbiter::{Arbiter, Kicad, Recorded, Recording, Run};
-pub use full::{load, verify, Baseline, Judged, Mode, Options, Spec, Verified};
+pub use full::{load, verify, Baseline, Judged, Mode, Options, Spec, Verified, PHASES_FAST, PHASES_FULL};

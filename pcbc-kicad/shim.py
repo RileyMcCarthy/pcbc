@@ -134,6 +134,34 @@ def live_board(stem):
 # The pcbc commands.
 
 
+# pcbc verify's phases as the run strip names them (`verify --progress`, pcbc_verify::PHASES_FULL and PHASES_FAST),
+# each the key of its time in the record's `timing_ms`.
+PHASE_WORDS = {
+    "circuit": "the circuit from KiCad's netlist export",
+    "load": "loading the physics file",
+    "read": "reading the board",
+    "fast": "judging the board",
+    "copy": "pcbc's copy of the project for KiCad",
+    "kicad.erc": "KiCad ERC on pcbc's copy",
+    "kicad.drc": "KiCad DRC on pcbc's copy (zones refilled)",
+    "full": "judging the board again on KiCad's refill",
+    "verdicts": "the verdicts",
+}
+
+
+def progress_phase(line):
+    """One of `pcbc verify --progress`'s stderr lines ("pcbc verify: phase <i> of <n>: <name>") as (i, n, name);
+    None for any other line."""
+    head = "pcbc verify: phase "
+    if not line.startswith(head):
+        return None
+    count, _, name = line[len(head):].partition(": ")
+    i, _, n = count.partition(" of ")
+    if not (i.isdigit() and n.isdigit() and name):
+        return None
+    return int(i), int(n), name.strip()
+
+
 def check_command(pcbc, project, stem, progress=False):
     """Check (docs/window-redesign.md decision 1): pcbc verify's one mode on KiCad's live board, the circuit from
     KiCad's export of the saved sheet, KiCad's ERC, DRC and parity on pcbc's isolated copy under the compiled rules;

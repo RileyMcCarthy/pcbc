@@ -236,6 +236,7 @@ pub(crate) fn of(design: &Design, merged: &[Requirement], facts: &[Fact]) -> (Ve
             status: Status::NotChecked,
             stage,
             checker: None,
+            by: Vec::new(),
             evidence: Vec::new(),
             affects: affects.clone(),
             reason,

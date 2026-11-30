@@ -322,8 +322,9 @@ class Live(unittest.TestCase):
         with Server(d, "buck") as s:
             s.open_board()
             ipc = flows.inline(s.client)
-            cold = flows.check(ipc, server.PCBC, d, on_step=lambda i, n, name: steps.append((i, n, name)))
-            warm = flows.check(ipc, server.PCBC, d)
+            cold = flows.check(ipc, server.PCBC, d, on_step=lambda i, n, name, key=None: steps.append((i, n, key)))
+            progress = cold.progress
+            warm = flows.check(ipc, server.PCBC, d, progress=progress)
             calls = list(s.client.calls)
             state = actions.modified(s.client, "buck.kicad_pcb")
         for f, h in before.items():
@@ -332,7 +333,11 @@ class Live(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(d, ".pcbc/verify/live/full.json")))
         self.assertEqual((cold.doc["board"]["file"], cold.doc["mode"]), (".pcbc/live/buck.kicad_pcb", "full"))
         self.assertEqual(cold.live_sha, cold.doc["board"]["sha"], "the sha the window reads of KiCad's board is the one pcbc records")
-        self.assertEqual(steps, [(1, 3, flows.CHECK_STEPS[0]), (2, 3, flows.CHECK_STEPS[1])])
+        self.assertTrue(progress, "the pcbc under test names its phases (verify --progress)")
+        phases = ["circuit", "load", "read", "fast", "copy", "kicad.erc", "kicad.drc", "full"]
+        self.assertEqual(steps, [(1, 10, "board")] + [(i + 2, 10, p) for i, p in enumerate(phases)], "a step per phase, in order")
+        self.assertEqual(cold.steps, 10)
+        self.assertTrue(set(phases) <= set(cold.doc["timing_ms"]), "each phase said is one the record times")
         rows = shim.findings(cold.doc)
         self.assertTrue(any(r["from"] == "KiCad DRC" for r in rows), "KiCad's DRC on pcbc's copy is among the findings")
         for banned in ("StartDrcTask", "BeginCommit", "EndCommit", "InjectDrcError", "SaveDocument", "SaveCopyOfDocument", "CreateItems", "UpdateItems", "DeleteItems"):

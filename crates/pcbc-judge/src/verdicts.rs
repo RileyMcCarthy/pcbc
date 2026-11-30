@@ -8,7 +8,7 @@
 use crate::judge::Judge;
 use pcbc_model::num::Quantity;
 use pcbc_model::verdict::Measure;
-use pcbc_model::{Design, Keep, Property, ReqBody, Stage, Status, Subject, Unit, Verdict};
+use pcbc_model::{By, Design, Keep, Property, ReqBody, Stage, Status, Subject, Unit, Verdict};
 use std::collections::BTreeSet;
 
 /// What KiCad's DRC said about the copper, as the verdicts need it.
@@ -74,6 +74,7 @@ pub fn refine(verdicts: &mut [Verdict], design: &Design, j: &Judge, kicad: &Kica
                     v.evidence.push(measure("links joined by their own copper", Some(count(joined as f64)), Some(count(path.links.len() as f64))).keeps(Keep::AtLeast));
                     v.stage = Stage::Route;
                     v.checker = Some(JUDGE.into());
+                    v.by = vec![By::Pcbc];
                     if b.is_empty() && all {
                         v.status = Status::Pass;
                         v.reason = format!("every link joins its stations, and no junction or tee rule breaks{plane}");
@@ -90,11 +91,13 @@ pub fn refine(verdicts: &mut [Verdict], design: &Design, j: &Judge, kicad: &Kica
                         v.status = Status::Fail;
                         v.stage = Stage::Route;
                         v.checker = Some(JUDGE.into());
+                        v.by = vec![By::Pcbc];
                         v.reason = b[0].to_string();
                     } else if all {
                         v.status = Status::Pass;
                         v.stage = Stage::Route;
                         v.checker = Some(JUDGE.into());
+                        v.by = vec![By::Pcbc];
                         v.reason = format!("{vias} via(s) on the Path's copper");
                     }
                 }
@@ -105,6 +108,7 @@ pub fn refine(verdicts: &mut [Verdict], design: &Design, j: &Judge, kicad: &Kica
                             v.status = if length <= limit { Status::Pass } else { Status::Fail };
                             v.stage = Stage::Route;
                             v.checker = Some(JUDGE.into());
+                        v.by = vec![By::Pcbc];
                             v.reason = format!("{length:.3} mm of copper against {limit} mm");
                         }
                     }
@@ -123,6 +127,7 @@ pub fn refine(verdicts: &mut [Verdict], design: &Design, j: &Judge, kicad: &Kica
                         v.status = Status::Fail;
                         v.stage = Stage::Route;
                         v.checker = Some(JUDGE.into());
+                        v.by = vec![By::Pcbc];
                         v.reason = b[0].to_string();
                     }
                 }
@@ -152,6 +157,7 @@ pub fn refine(verdicts: &mut [Verdict], design: &Design, j: &Judge, kicad: &Kica
                 v.status = Status::Fail;
                 v.stage = Stage::Route;
                 v.checker = Some(if by_kicad { "KiCad DRC (rules generated from the requirement)".into() } else { JUDGE.into() });
+                v.by = [(by_kicad, By::Kicad), (by_judge, By::Pcbc)].into_iter().filter_map(|(found, by)| found.then_some(by)).collect();
                 v.reason = format!("a clearance item names {}", nets.join(", "));
                 // KiCad's items on these nets, the nearest first: the measure that fails the verdict, with its items.
                 let mut items: Vec<&Clearance> = kicad.clearances.iter().filter(|c| c.nets.iter().any(|x| nets.contains(x))).collect();
@@ -165,6 +171,7 @@ pub fn refine(verdicts: &mut [Verdict], design: &Design, j: &Judge, kicad: &Kica
                 v.status = Status::Pass;
                 v.stage = Stage::Route;
                 v.checker = Some("KiCad DRC (rules generated from the requirement) and pcbc judge".into());
+                v.by = vec![By::Kicad, By::Pcbc];
                 v.reason = format!("no clearance item names {} on the copper as laid", nets.join(", "));
             }
         }

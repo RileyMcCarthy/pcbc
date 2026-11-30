@@ -920,8 +920,10 @@ class KiCadOnASocket:
 
 # A pcbc that answers as pcbc does, from a project of its own (docs/window-redesign.md §4): `spec show` gives buck
 # kicad-r1's recorded rows under the closure held in `closure` beside the physics file, and the verdicts of the
-# record a Check wrote; `verify` writes a record after FAKE_SLEEP seconds, with a child that sleeps as long (KiCad's
-# CLI, which Cancel must end with it); `spec set` writes against `--expect`, refusing a stale one as pcbc does
+# record a Check wrote; `verify` names its eight phases on stderr with `--progress` (and `verify --help` lists it),
+# and at the phase of KiCad's ERC starts a child that sleeps FAKE_SLEEP seconds (KiCad's CLI, which Cancel must end
+# with it) before it writes its record; with FAKE_OLD it is a pcbc from before `--progress`, which refuses the flag;
+# `spec set` writes against `--expect`, refusing a stale one as pcbc does
 # (edit.conflict); `compile` states one pcbc class, so a Sync has one live change to approve. Every run is logged.
 ENGINE_PCBC = """import json, os, subprocess, sys, time
 args = sys.argv[1:]
@@ -948,14 +950,29 @@ elif args[:2] == ["spec", "show"]:
         for s in show["statements"]:
             s["verdicts"] = None
     print(json.dumps(show))
+elif args[0] == "verify" and "--help" in args:
+    print("Usage: pcbc verify [OPTIONS] <PROJECT>")
+    if not os.environ.get("FAKE_OLD"):
+        print("      --progress  Name each phase on stderr")
 elif args[0] == "verify":
     p = args[1]
+    if "--progress" in args and os.environ.get("FAKE_OLD"):
+        print("error: unexpected argument '--progress' found", file=sys.stderr)
+        sys.exit(2)
+    phases = ["circuit", "load", "read", "fast", "copy", "kicad.erc", "kicad.drc", "full"]
+    def said(i):
+        if "--progress" in args:
+            print(f"pcbc verify: phase {i + 1} of 8: {phases[i]}", file=sys.stderr, flush=True)
+    for i in range(6):
+        said(i)
     sleep = float(os.environ.get("FAKE_SLEEP", "0"))
     if sleep:
         child = subprocess.Popen([sys.executable, "-c", f"import time; time.sleep({sleep})"])
         with open(os.path.join(p, "child.pid"), "w", encoding="utf-8") as f:
             f.write(str(child.pid))
         time.sleep(sleep)
+    said(6)
+    said(7)
     with open(os.environ["FAKE_RECORD"], encoding="utf-8") as f:
         r = json.load(f)
     r["closure"], r["mode"] = closure(p), "full"
@@ -1069,15 +1086,21 @@ class TheEngine(unittest.TestCase):
         with open(self.pcbc + ".log", encoding="utf-8") as f:
             return [line for line in f.read().splitlines() if line.startswith(verb)]
 
+    def verifies(self):
+        """The verify runs, not the `verify --help` that asks once whether pcbc names its phases."""
+        return [line for line in self.runs("verify") if "--help" not in line]
+
     def test_a_check_runs_its_steps_in_order_and_answers_its_request(self):
         self.s.dispatch({"action": "window", "id": "w-1", "editor": "pcb", "scope": shim.empty_scope()})
         self.until(lambda: (self.answer("w-1") or {}).get("state") == "done", "the window request was not answered")
         self.s.dispatch({"action": "check", "id": "c-1"})
         self.until(lambda: (self.answer("c-1") or {}).get("state") == "done", "the check request was not answered")
         self.idle()
-        steps = [(d["busy"]["step"], d["busy"]["name"]) for d in self.docs if d["busy"] and d["busy"]["step"]]
-        self.assertEqual(list(dict.fromkeys(steps)), [(i + 1, name) for i, name in enumerate(flows.CHECK_STEPS)])
-        self.assertEqual(self.runs("verify"), [f"verify {self.project} --board .pcbc/live/buck.kicad_pcb --record-dir .pcbc/verify/live --json"])
+        steps = [(d["busy"]["step"], d["busy"]["of"], d["busy"]["name"]) for d in self.docs if d["busy"] and d["busy"]["step"]]
+        phases = ["circuit", "load", "read", "fast", "copy", "kicad.erc", "kicad.drc", "full"]
+        want = [(1, flows.BOARD_STEP)] + [(i + 2, shim.PHASE_WORDS[p]) for i, p in enumerate(phases)] + [(10, flows.ROWS_STEP)]
+        self.assertEqual(list(dict.fromkeys(steps)), [(i, 10, name) for i, name in want], "a step per phase pcbc names (verify --progress)")
+        self.assertEqual(self.runs("verify"), ["verify --help", f"verify {self.project} --board .pcbc/live/buck.kicad_pcb --record-dir .pcbc/verify/live --json --progress"])
         with open(os.path.join(self.project, ".pcbc/live/buck.kicad_pcb"), encoding="utf-8") as f:
             self.assertEqual(f.read(), self.board, "the live board as KiCad holds it")
         doc = self.s.doc
@@ -1109,8 +1132,8 @@ class TheEngine(unittest.TestCase):
         self.until(lambda: (self.answer("c-2") or {}).get("state") == "cancelled", "the check was not cancelled")
         self.assertLess(time.monotonic() - t0, 5)
         self.until(lambda: not alive(child), "pcbc's child outlived Cancel", limit=10)
-        self.assertEqual(self.answer("c-2")["said"], "cancelled at step 2 of 3")
-        self.assertEqual(self.s.activity[-1]["result"], "cancelled at step 2 of 3")
+        self.assertEqual(self.answer("c-2")["said"], "cancelled at step 7 of 10", "at KiCad's ERC, the sixth phase")
+        self.assertEqual(self.s.activity[-1]["result"], "cancelled at step 7 of 10")
         self.assertEqual(self.answer("x-1")["state"], "done")
         with open(os.path.join(self.project, ".pcbc/verify/live/full.json"), "rb") as f:
             self.assertEqual(f.read(), before, "the record before survives")
@@ -1118,12 +1141,30 @@ class TheEngine(unittest.TestCase):
         self.s.dispatch({"action": "cancel", "id": "x-2"})
         self.assertEqual(self.answer("x-2")["state"], "refused")
 
+    def test_a_pcbc_that_names_no_phase_is_one_step(self):
+        """A pcbc built before `verify --progress` (its `verify --help` lists no such flag): the Check runs as before,
+        its pcbc run one step, and nothing is refused."""
+        self.env["FAKE_OLD"] = "1"
+        self.s.dispatch({"action": "check", "id": "c-1"})
+        self.until(lambda: (self.answer("c-1") or {}).get("state") == "done", "the check request was not answered")
+        steps = [(d["busy"]["step"], d["busy"]["of"], d["busy"]["name"]) for d in self.docs if d["busy"] and d["busy"]["step"]]
+        # pcbc is asked only once the window's board is read, so the first Check's board read counts the ten steps of
+        # a pcbc that names its phases; every later Check knows.
+        self.assertEqual(list(dict.fromkeys(steps)), [(1, 10, flows.BOARD_STEP), (2, 3, flows.VERIFY_STEP), (3, 3, flows.ROWS_STEP)])
+        self.assertEqual(self.runs("verify")[-1], f"verify {self.project} --board .pcbc/live/buck.kicad_pcb --record-dir .pcbc/verify/live --json")
+        self.docs.clear()
+        self.s.dispatch({"action": "check", "id": "c-2"})
+        self.until(lambda: (self.answer("c-2") or {}).get("state") == "done", "the second check was not answered")
+        steps = [(d["busy"]["step"], d["busy"]["of"]) for d in self.docs if d["busy"] and d["busy"]["step"]]
+        self.assertEqual(list(dict.fromkeys(steps)), [(1, 3), (2, 3), (3, 3)])
+        self.assertEqual(len(self.runs("verify --help")), 1, "asked once")
+
     def test_presses_and_writes_merge_into_one_queued_check(self):
         self.s.dispatch({"action": "window", "id": "w-1", "editor": "pcb", "scope": shim.empty_scope()})
         self.idle()
         self.env["FAKE_SLEEP"] = "1.5"
         self.s.dispatch({"action": "check", "id": "c-1"})
-        self.until(lambda: self.s.busy is not None and self.s.busy["step"] == 2, "the check never reached pcbc")
+        self.until(lambda: self.s.busy is not None and self.s.busy["step"] >= 2, "the check never reached pcbc")
         for rid in ("c-2", "c-3"):
             self.s.dispatch({"action": "check", "id": rid})
         expect = self.s.doc["closure"]
@@ -1135,7 +1176,7 @@ class TheEngine(unittest.TestCase):
         self.env["FAKE_SLEEP"] = "0"
         self.until(lambda: (self.answer("c-3") or {}).get("state") == "done", "the queued check never ran")
         self.idle()
-        self.assertEqual(len(self.runs("verify")), 2, "one queued check for two presses and a write")
+        self.assertEqual(len(self.verifies()), 2, "one queued check for two presses and a write")
         self.assertEqual(self.answer("c-2")["state"], "done")
 
     def test_a_request_writes_straight_away_and_a_stale_closure_is_refused(self):
@@ -1152,7 +1193,7 @@ class TheEngine(unittest.TestCase):
         self.assertTrue(self.runs("compile"), "the rules write follows the write")
         self.assertIn(("classes", [{"name": "pcbc:SW", "priority": -1, "track_width_nm": 1090000}]), self.pushed, "pcbc:* pushed with no prompt")
         self.idle()
-        self.assertEqual(len(self.runs("verify")), 1, "decision 3: the write is checked, with no press")
+        self.assertEqual(len(self.verifies()), 1, "decision 3: the write is checked, with no press")
         self.assertEqual(self.s.doc["record"]["fresh"], "current")
         self.s.dispatch({"action": "set", "id": "a-2", "key": "Net(SW).volts", "value": "14", "cite": "TI §7.3", "expect": stale})
         self.until(lambda: (self.answer("a-2") or {}).get("state") == "refused", "the stale write was not refused")

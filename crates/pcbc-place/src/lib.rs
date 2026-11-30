@@ -726,6 +726,7 @@ pub fn place(input: &Input<'_>) -> Output {
                 vd.status = if over { Status::Fail } else { Status::Pass };
                 vd.stage = Stage::Place;
                 vd.checker = Some("pcbc placement: the farthest two pad centres of the node (straight line)".into());
+                vd.by = vec![pcbc_model::By::Pcbc];
                 vd.reason = format!("the farthest two pads of {} are {m:.3} mm apart against {:.3} mm", sp.net, sp.limit);
             }
         } else {
@@ -765,6 +766,7 @@ pub fn place(input: &Input<'_>) -> Output {
                     vd.status = Status::Fail;
                     vd.stage = Stage::Place;
                     vd.checker = Some("pcbc octile lower bound on 0/45/90 copper (direction §5d)".into());
+                    vd.by = vec![pcbc_model::By::Pcbc];
                     vd.reason = format!("the stations are {b:.3} mm apart along the shortest 0/45/90 path: over the budget for any route");
                 }
             }

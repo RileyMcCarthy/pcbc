@@ -41,6 +41,16 @@ pub enum Status {
 
 words!(Status { Pass => "pass", Fail => "fail", NotChecked => "not_checked" });
 
+/// Who judged a verdict that passed or failed: pcbc's own measure, KiCad's DRC under the rules compiled from the
+/// requirement, or both. The KiCad plugin says *verified* only for a pass KiCad's DRC backs (direction §8,
+/// docs/window-redesign.md §2), from this and never from the checker's words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum By {
+    Kicad,
+    Pcbc,
+}
+
 /// The pipeline stage that judges a property (docs/rust-architecture.md §1), or that stopped it: `spec` (check: a
 /// missing input or a subject that does not resolve), `compile` (a number compile does not derive).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -208,6 +218,10 @@ pub struct Verdict {
     pub stage: Stage,
     /// The tool and version that judged it, once one has.
     pub checker: Option<String>,
+    /// Who judged it, once it passed or failed (`By`, sorted, each once); empty while it is not checked, and then not
+    /// written, so a record or check output of an unjudged verdict reads as before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub by: Vec<By>,
     pub evidence: Vec<Measure>,
     pub affects: Vec<Span>,
     pub reason: String,

@@ -146,7 +146,11 @@ class LiveWindow(unittest.TestCase):
             self.assertEqual(list(rows), ["Net(SW)", "Path(SW:U1.SW>L1.1)", "Under(U1)"])
             self.assertEqual((doc["record"]["record"], doc["record"]["mode"], doc["record"]["fresh"]), ("live", "full", "current"))
             current = {c["property"]: c for c in rows["Path(SW:U1.SW>L1.1)"]["checks"]}["current"]
-            self.assertEqual(current["word"], "FAIL")
+            self.assertEqual((current["word"], current["by"]), ("FAIL", ["pcbc"]))
+            clearance = {c["property"]: c for c in rows["Net(SW)"]["checks"]}["clearance"]
+            self.assertEqual((clearance["status"], clearance["by"], clearance["word"], clearance["by_text"]), ("pass", ["kicad", "pcbc"], "verified", "KiCad DRC + pcbc"),
+                             "a pass KiCad's DRC backs, on a current record, is verified (§2)")
+            self.assertGreater(doc["counts"]["verified"], 0)
             self.assertTrue(current["evidence"], "the record's evidence for the check")
             time.sleep(0.01)
             subprocess.run([server.PCBC, "verify", self.d, "--fast", "--json"], capture_output=True, env=shim.pcbc_env(os.environ))

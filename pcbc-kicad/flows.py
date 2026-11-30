@@ -41,6 +41,8 @@ class Result:
         self.lines = []
         self.pushed = []
         self.live_sha = None
+        self.steps = None
+        self.progress = None
         self.timing_ms = {}
 
     def timed(self, step, t0):
@@ -295,19 +297,30 @@ def jump_finding(client, project, uuids):
     return len(uuids)
 
 
-# The steps of each action the run strip counts (docs/window-redesign.md §4 Steps). pcbc's verify names no phase as it
-# runs (no `verify --progress`, which waits for pcbc), so the Check's pcbc phases are one step.
-CHECK_STEPS = (
-    "reading the live board from KiCad",
-    "pcbc verify: the circuit from KiCad's export, the judge, KiCad's ERC and DRC on pcbc's copy",
-    "reading the rows again",
-)
+# The steps of each action the run strip counts (docs/window-redesign.md §4 Steps). A Check's steps are the board read,
+# pcbc verify's phases as it names them (`verify --progress`: pcbc_verify::PHASES_FULL, eight in a full run), and the
+# rows read again; with a pcbc that names no phase, its run is one step.
+BOARD_STEP = "reading the live board from KiCad"
+ROWS_STEP = "reading the rows again"
+VERIFY_STEP = "pcbc verify: the circuit from KiCad's export, the judge, KiCad's ERC and DRC on pcbc's copy"
+FULL_PHASES = 8
+CHECK_STEPS = (BOARD_STEP, VERIFY_STEP, ROWS_STEP)
 SYNC_STEPS = ("compile --write-rules", "KiCad reads the rules", "plan", "waiting for your Apply", "push", "reading the rows again")
 WRITE_STEPS = ("pcbc spec", "rules write", "reading the rows again")
 
 
-def _no_step(_i, _n, _name):
+def _no_step(_i, _n, _name, _key=None):
     pass
+
+
+def progress_supported(pcbc, env=None):
+    """Whether this pcbc names its phases as it runs (`verify --progress`, read from `pcbc verify --help`): a pcbc
+    built before it does not, and its Check is then one step."""
+    try:
+        p = subprocess.run([pcbc, "verify", "--help"], capture_output=True, text=True, env=shim.pcbc_env(env if env is not None else os.environ), timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return "--progress" in p.stdout
 
 
 def live_board_text(client, project):
@@ -322,16 +335,19 @@ def board_sha(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def check(ipc, pcbc, project, env=None, on_step=_no_step, cancel=None):
+def check(ipc, pcbc, project, env=None, on_step=_no_step, cancel=None, progress=None):
     """Check in the window of `project` (docs/window-redesign.md decision 1, §34.6): KiCad's live board through
     `SaveDocumentToString` into `.pcbc/live/`, then pcbc verify's one mode on it (the circuit from KiCad's export of the
     saved sheet, KiCad's ERC, DRC and parity on pcbc's isolated copy under the compiled rules), its record under
     `.pcbc/verify/live`. No KiCad DRC runs in the owner's session, so no marker reaches the open board and no DRC
-    exclusion is dropped (§37.16). KiCad's open board must be the window's project's (`window_board`). The caller
-    reads the rows again (the third step)."""
-    n = len(CHECK_STEPS)
+    exclusion is dropped (§37.16). KiCad's open board must be the window's project's (`window_board`).
+    `on_step(i, n, words, key)` is told each step as it starts: with `progress` (`progress_supported`, asked here after
+    the board is read when None, so pcbc runs only for the window's own board; `r.progress` holds the answer), each of
+    pcbc's phases as pcbc names it, `key` the phase's name in the record's `timing_ms`. The caller reads the rows again,
+    the last step (`r.steps`)."""
+    steps = 2 + (1 if progress is False else FULL_PHASES)
     t0 = time.perf_counter()
-    on_step(1, n, CHECK_STEPS[0])
+    on_step(1, steps, BOARD_STEP, "board")
     path, stem, board, text = ipc(lambda c: live_board_text(c, project))
     r = Result("Check", path, board, stem)
     try:
@@ -343,9 +359,25 @@ def check(ipc, pcbc, project, env=None, on_step=_no_step, cancel=None):
     r.timed("board", t0)
     if cancel is not None:
         cancel.check("Check")
-    on_step(2, n, CHECK_STEPS[1])
+    if progress is None:
+        progress = progress_supported(pcbc, env)
+        steps = 2 + (FULL_PHASES if progress else 1)
+    r.progress = progress
     t = time.perf_counter()
-    r.doc = run_pcbc(shim.check_command(pcbc, path, stem), "verify", env, cancel=cancel)
+    if progress:
+        def said(line):
+            phase = shim.progress_phase(line)
+            if phase is not None:
+                i, n, name = phase
+                r.steps = 2 + n
+                on_step(1 + i, 2 + n, shim.PHASE_WORDS.get(name, name), name)
+
+        r.steps = steps
+        r.doc = run_pcbc(shim.check_command(pcbc, path, stem, progress=True), "verify", env, cancel=cancel, on_line=said)
+    else:
+        on_step(2, steps, VERIFY_STEP, "total")
+        r.steps = steps
+        r.doc = run_pcbc(shim.check_command(pcbc, path, stem), "verify", env, cancel=cancel)
     r.timed("verify", t)
     r.timed("total", t0)
     return r

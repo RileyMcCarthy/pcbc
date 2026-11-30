@@ -86,7 +86,7 @@ jobs:
           test -f examples/blinky/layout/blinky/fab/bom.csv
           test -d examples/blinky/layout/blinky/fab/gerbers
           grep -q C21190 examples/blinky/layout/blinky/fab/bom.csv
-      - name: c3_usb check + schematic + place + review + route (N0 native router leaves VBUS open at J1)
+      - name: c3_usb check + schematic + place + review + route (N0 stops the build short of fab)
         run: |
           pcbc check examples/c3_usb/c3_usb.py --constraints
           pcbc sch examples/c3_usb/c3_usb.py
@@ -96,11 +96,11 @@ jobs:
           grep -q USB_DP examples/c3_usb/layout/c3_usb/schematic.kicad_sch
           pcbc review examples/c3_usb/c3_usb.py --no-open
           test -f examples/c3_usb/layout/c3_usb/review/index.html
-          # N0: the build emits and gates the board, then stops on the unrouted net with its problem
-          # files and writes no fab package. When it finishes, this step fails and must be updated.
+          # N0: the build emits and gates the board, then stops short of fab (on an open net or a gate; which one,
+          # and its problem files, test_examples_fab pins) and writes no fab package. When it finishes, this step
+          # fails and must be updated.
           if pcbc build examples/c3_usb/c3_usb.py --force; then echo "c3_usb now routes: restore the fab checks"; exit 1; fi
           test -f examples/c3_usb/layout/c3_usb/routed/layout.kicad_pcb
-          test -f examples/c3_usb/layout/c3_usb/routed/unrouted/VBUS-1.json
           test ! -e examples/c3_usb/layout/c3_usb/fab/bom.csv
       - name: buck schematic + copper (2 layers, switch node on one layer)
         run: |
@@ -108,14 +108,14 @@ jobs:
           pcbc sch examples/buck/buck.py
           pcbc build examples/buck/buck.py --force
           test -f examples/buck/layout/buck/fab/bom.csv
-      - name: node schematic + copper (31 parts, 4 layers, planes; N0 leaves VBUS open at J1)
+      - name: node schematic + copper (31 parts, 4 layers, planes; N0 stops the build short of fab)
         run: |
           pcbc check examples/node/node.py --constraints
           pcbc sch examples/node/node.py
           pcbc pcb examples/node/node.py
           if pcbc build examples/node/node.py --force; then echo "node now routes: restore the fab check"; exit 1; fi
           test -f examples/node/layout/node/routed/layout.kicad_pcb
-          test -f examples/node/layout/node/routed/unrouted/VBUS-1.json
+          test ! -e examples/node/layout/node/fab/bom.csv
       - uses: actions/upload-artifact@v4
         with:
           name: blinky-fab

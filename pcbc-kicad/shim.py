@@ -732,17 +732,30 @@ PLAIN = look()
 WORST = ("red", "amber", "grey", "green", None)
 
 
-def freshness(verdicts, live_sha):
+def freshness(verdicts, live_sha, saved=None):
     """Whether the record behind the verdicts still holds (§2 Stale): `stale_physics` when pcbc says the record judged
-    another physics file (`spec show`'s `verdicts.stale`); `board_edited` when the live board's sha (the window's last
-    read of KiCad's board, None while unread) is not the board the record judged (`verdicts.board.sha`); else
-    `current`. None with no record."""
+    another physics file (`spec show`'s `verdicts.stale`); `board_edited` when the board is no longer the one the
+    record judged (`verdicts.board.sha`); else `current`. None with no record.
+
+    A live record (the window's Check) judged KiCad's live board: it is edited when the live board's sha (the window's
+    last read of it, None while unread) differs. A saved record (`pcbc verify` on the files) judged the board file:
+    it is edited when KiCad holds unsaved board edits or the file is no longer the one judged (`saved`: {"modified",
+    "sha"}, the board's modified flag and the file's sha, each None while unknown). KiCad's live text of an unedited
+    board is not the file's bytes, so comparing it with a saved record called every check stale (the GUI pass of
+    f2e1661, 2026-11-30)."""
     if not verdicts:
         return None
     if verdicts.get("stale"):
         return "stale_physics"
     judged = (verdicts.get("board") or {}).get("sha")
-    if live_sha is not None and judged is not None and live_sha != judged:
+    if judged is None:
+        return "current"
+    if verdicts.get("record") == "saved":
+        saved = saved or {}
+        if saved.get("modified") or (saved.get("sha") is not None and saved["sha"] != judged):
+            return "board_edited"
+        return "current"
+    if live_sha is not None and live_sha != judged:
         return "board_edited"
     return "current"
 
@@ -838,16 +851,33 @@ def statement_key(r):
     return r["ids"][0] if r.get("ids") else f"{r['statement']} {r.get('at', '')}".strip()
 
 
-def _first_measure(evidence):
-    """The measure a check's row shows (pcbc's order): the first that has both a measured value and a limit, else the
-    first with a limit, else the first measured."""
+def holds(m):
+    """Whether a measure's measured value keeps its limit on the side it keeps (pcbc_model::Keep): True, False, or None
+    when it cannot be told (no number, `near`, a side pcbc did not give)."""
+    measured, limit = (m.get("measured") or {}).get("value"), (m.get("limit") or {}).get("value")
+    if not isinstance(measured, (int, float)) or not isinstance(limit, (int, float)):
+        return None
+    keep = m.get("keep")
+    if isinstance(keep, dict) and isinstance(keep.get("within"), dict):
+        band = keep["within"]
+        return band.get("lo", measured) <= measured <= band.get("hi", measured)
+    return {"at_least": measured >= limit, "at_most": measured <= limit}.get(keep)
+
+
+def _first_measure(evidence, failed=False):
+    """The measure a check's row shows (pcbc's order): for a FAIL, the first that breaks its limit; else the first
+    that has both a measured value and a limit, else the first with a limit, else the first measured."""
     evidence = evidence or []
-    for test in (lambda m: m.get("measured") and m.get("limit"), lambda m: m.get("limit"), lambda m: m.get("measured")):
+    tests = (lambda m: holds(m) is False,) if failed else ()
+    for test in (*tests, lambda m: m.get("measured") and m.get("limit"), lambda m: m.get("limit"), lambda m: m.get("measured")):
         for m in evidence:
             if test(m):
                 return m
     return {}
 
+
+# A FAIL's Measured cell when no measure breaks its limit: pcbc's reason, too long for a cell, is the detail pane's.
+SEE_REASON = "see reason"
 
 # How a limit holds, as the Required column says it (pcbc_model::Keep).
 KEEP_SIGN = {"at_least": "≥", "at_most": "≤", "near": "≈"}
@@ -897,7 +927,8 @@ def _check(v, detail, fresh):
     checker and evidence, read from the record file spec show names)."""
     merged = {**detail, **{k: x for k, x in v.items() if x is not None}}
     word, shown = check_status(merged, fresh)
-    m = _first_measure(merged.get("evidence"))
+    failed = merged.get("status") == "fail"
+    m = _first_measure(merged.get("evidence"), failed)
     reason = merged.get("reason", "")
     if merged.get("evidence") is not None and not any(e.get("measured") for e in merged.get("evidence") or []) and merged.get("status") == "pass":
         reason = f"{reason}; no margin measured" if reason else "no margin measured"
@@ -916,6 +947,10 @@ def _check(v, detail, fresh):
         "limit": m.get("limit"),
         "required": required_text(m),
         "measured_text": measured_text(m),
+        # The row's Required and Measured cells. A FAIL whose measures all keep their limits failed on something else
+        # (a junction rule, a breach pcbc names in its reason, which opens with copper uuids): its row shows no numbers
+        # that read as a pass, and points at the reason in the detail pane (the GUI pass of f2e1661).
+        "cells": ["", SEE_REASON] if failed and holds(m) is not False else [required_text(m), measured_text(m)],
         "evidence": merged.get("evidence") or [],
         "fresh": fresh,
         "findings": [],
@@ -982,16 +1017,28 @@ def rollup(checks, inputs, recorded, fresh):
     return head + tail, look(colour, bold=colour == "red", italic=italic and not tail)
 
 
+# The checks KiCad's DRC decides, not pcbc's physics: spacing. pcbc gives them no verdict (§37.18, `drc_holds`): it
+# writes their rules and KiCad's DRC holds them beside pcbc. A record from an older pcbc still has them, and the window
+# shows what pcbc checks from physical properties (the owner, 2026-11-30), so they are no check of the window's either.
+# KiCad's DRC findings stay in Findings, and Sync rules still writes the rules.
+KICAD_RULE_CHECKS = ("clearance", "separation", "creepage")
+
+
 def requirements(show, gaps, record, fresh):
     """`spec show`'s statements as the document's requirements (§5): each with its key, place, why it is read-only,
-    its counts, the facts about it no field shows, its checks (one per `verdicts.of`, with the record's checker and
-    evidence) and its inputs (every field, with its state, word, source, what it owes and what the window may write)."""
+    its counts, the facts about it no field shows, its checks (one per `verdicts.of` but those in KICAD_RULE_CHECKS,
+    with the record's checker and evidence), its note (the reason of pcbc's `statement` verdict, which a requirement
+    pcbc judges nothing of ends in: no check) and its inputs (every field, with its state, word, source, what it owes
+    and what the window may write)."""
     details = {(v.get("req"), v.get("property")): v for v in (record or {}).get("verdicts") or []}
     out = []
     for r in (show or {}).get("statements", []):
         key = statement_key(r)
         verdicts = r.get("verdicts") or {}
-        checks = [_check(v, details.get((v.get("req"), v.get("property")), {}), fresh) for v in verdicts.get("of") or []]
+        of = verdicts.get("of") or []
+        note = next((v.get("reason") for v in of if v.get("property") == "statement"), None)
+        checks = [_check(v, details.get((v.get("req"), v.get("property")), {}), fresh) for v in of
+                  if v.get("property") not in KICAD_RULE_CHECKS + ("statement",)]
         inputs = [_input(key, r, f, gaps) for f in r.get("fields", [])]
         text, shown = rollup(checks, inputs, bool(r.get("verdicts")), fresh)
         at = r.get("at", "")
@@ -1003,6 +1050,7 @@ def requirements(show, gaps, record, fresh):
         out.append({
             "key": key,
             "subject": subject_words(key),
+            "note": note,
             "statement": r["statement"],
             "ids": r.get("ids") or [],
             "at": at,
@@ -1190,7 +1238,7 @@ def tree_nodes(doc, show="all", changed=()):
         for c in r["checks"]:
             if show == "all" or _keep_check(c):
                 label = c["property"] + ("  (changed)" if c["key"] in changed else "")
-                kids.append({"key": c["key"], "kind": "check", "cols": [label, c["required"], c["measured_text"], c["word"], c["by_text"]],
+                kids.append({"key": c["key"], "kind": "check", "cols": [label, *c["cells"], c["word"], c["by_text"]],
                              "looks": [PLAIN, PLAIN, PLAIN, c["look"], PLAIN], "tooltip": c["reason"]})
         if show == "all":
             for f in sorted(r["facts"], key=lambda f: f["severity"] != "error"):
@@ -1446,7 +1494,7 @@ def state_doc(raw):
     triples), offers, busy, question, last, activity."""
     show = raw.get("show") or {}
     verdicts = show.get("verdicts")
-    fresh = freshness(verdicts, raw.get("live_sha"))
+    fresh = freshness(verdicts, raw.get("live_sha"), raw.get("saved_board"))
     reqs = requirements(show, raw.get("gaps") or set(), raw.get("record"), fresh)
     finds = findings(raw.get("record"))
     by_check = {}

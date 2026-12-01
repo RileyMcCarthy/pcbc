@@ -1,13 +1,16 @@
 //! Every requirement property and the verdict `check` can give it: `not_checked`, naming the stage and the tool that
 //! will judge it, or the fact (a missing input, a subject that does not resolve) that stops it from being judged. A
 //! fact belongs to a requirement by its `req` id, never by where it was written.
+//!
+//! A verdict is pcbc's: a property one of pcbc's own tools can pass or fail on the routed board. What only KiCad's DRC
+//! can pass there (spacing, and a Pair's or Bus's length and a Bus's skew) gets no verdict: pcbc writes its rules and
+//! KiCad's DRC holds them, beside pcbc (`drc_holds`; the owner, 2026-11-30, docs/rust-architecture.md §37.18).
 
 use pcbc_model::{Design, Fact, Property, ReqBody, Requirement, Severity, Stage, Status, Subject, Verdict};
 
 /// (property, the field that carries it or None when it always applies, stage, checker, the fact codes that block it)
 pub(crate) type Plan = (Property, Option<&'static str>, Stage, &'static str, &'static [&'static str]);
 
-const DRC: &str = "KiCad DRC (rules generated from the requirement)";
 const IMPEDANCE: &str = "closed form in the loop; openEMS at commit";
 /// A property whose limit compile must derive before any later stage can hold it, and does not yet: its verdict stops
 /// at stage `compile` saying so, never naming a checker that would have nothing to check.
@@ -17,14 +20,12 @@ const ISOLATION_NOT_DERIVED: &str = "compile does not derive an Isolation's spac
 pub(crate) fn plan(body: &ReqBody) -> &'static [Plan] {
     match body {
         ReqBody::NetReq { .. } => &[
-            (Property::Clearance, Some("volts"), Stage::Verify, DRC, &[]),
             (Property::Edge, Some("rise_ps"), Stage::Route, "pcbc return-path and stitch rules", &[]),
             (Property::Capacitance, Some("pf_max"), Stage::Compile, CAPACITANCE_NOT_DERIVED, &[]),
-            (Property::Span, Some("span_mm"), Stage::Place, "pcbc placement, then KiCad DRC", &[]),
+            (Property::Span, Some("span_mm"), Stage::Place, "pcbc placement, then pcbc verify (the farthest two pad centres)", &[]),
             (Property::Noise, Some("noise_mv"), Stage::Verify, "ngspice", &[]),
         ],
         ReqBody::Rail { .. } => &[
-            (Property::Clearance, Some("nominal"), Stage::Verify, DRC, &[]),
             (Property::Tolerance, Some("tol_pct"), Stage::Verify, "ngspice (IR drop)", &[]),
             (Property::Ripple, Some("ripple_mv"), Stage::Verify, "ngspice (PDN AC sweep)", &[]),
             (Property::Transient, Some("transient_mv"), Stage::Verify, "ngspice (PDN transient)", &[]),
@@ -35,12 +36,12 @@ pub(crate) fn plan(body: &ReqBody) -> &'static [Plan] {
                 Property::Current,
                 Some("amps"),
                 Stage::Verify,
-                "ngspice (solved current) and KiCad DRC (width)",
+                "ngspice (solved current) and pcbc verify (the copper's narrowest cut against the width its current needs)",
                 &["path.no_temp_rise"],
             ),
             (Property::Impedance, Some("z_se_ohm"), Stage::Verify, IMPEDANCE, &["path.no_tolerance"]),
-            (Property::Length, Some("length_mm"), Stage::Verify, DRC, &[]),
-            (Property::Vias, Some("vias"), Stage::Verify, DRC, &["path.vias_conflict"]),
+            (Property::Length, Some("length_mm"), Stage::Verify, "pcbc judge (the Path's copper length)", &[]),
+            (Property::Vias, Some("vias"), Stage::Verify, "pcbc judge (vias on the Path's copper)", &["path.vias_conflict"]),
         ],
         ReqBody::Pair { .. } => &[
             (
@@ -51,14 +52,11 @@ pub(crate) fn plan(body: &ReqBody) -> &'static [Plan] {
                 // A missing gap stops compile's sizing (pair.no_gap), not the judgement of the copper laid.
                 &["pair.no_impedance", "pair.no_tolerance"],
             ),
-            (Property::Skew, None, Stage::Verify, DRC, &["pair.no_skew", "timing.member_path"]),
-            (Property::Uncoupled, None, Stage::Verify, DRC, &["pair.no_uncoupled"]),
-            (Property::Length, Some("length_mm"), Stage::Verify, DRC, &["timing.member_path"]),
+            (Property::Skew, None, Stage::Verify, "pcbc verify (the members' flight times on the board's copper)", &["pair.no_skew", "timing.member_path"]),
+            (Property::Uncoupled, None, Stage::Verify, "pcbc verify (the pair's sections on the board's copper)", &["pair.no_uncoupled"]),
         ],
-        ReqBody::Bus { .. } => &[
-            (Property::Skew, None, Stage::Verify, DRC, &["bus.no_skew", "timing.member_path"]),
-            (Property::Length, Some("length_mm"), Stage::Verify, DRC, &["timing.member_path"]),
-        ],
+        // A Bus's skew and length are KiCad DRC's (`drc_holds`).
+        ReqBody::Bus { .. } => &[],
         ReqBody::Loop { .. } => &[(
             Property::Inductance,
             None,
@@ -73,7 +71,7 @@ pub(crate) fn plan(body: &ReqBody) -> &'static [Plan] {
             "a thermal solve of the land on the copper layout chose (its rise at its watts)",
             &["thermal.no_rise", "thermal.no_ambient", "thermal.two_limits", "thermal.tj_under_ambient"],
         )],
-        ReqBody::KeepAway { .. } => &[(Property::Separation, None, Stage::Verify, DRC, &[])],
+        ReqBody::KeepAway { .. } => &[],
         ReqBody::Under { .. } => &[(
             Property::Under,
             None,
@@ -81,16 +79,34 @@ pub(crate) fn plan(body: &ReqBody) -> &'static [Plan] {
             "pcbc verify: centre lines, vias and fills inside the region, exact on integer nm",
             &["under.no_body"],
         )],
-        ReqBody::Isolation { .. } => &[
-            (Property::Clearance, Some("volts"), Stage::Compile, ISOLATION_NOT_DERIVED, &["isolation.no_environment"]),
-            (
-                Property::Creepage,
-                Some("volts_rms"),
-                Stage::Compile,
-                ISOLATION_NOT_DERIVED,
-                &["isolation.no_environment"],
-            ),
-        ],
+        ReqBody::Isolation { .. } => &[],
+    }
+}
+
+/// What KiCad's DRC holds of a requirement and pcbc gives no verdict for: what only DRC can pass on the routed board.
+/// pcbc derives the number and writes the rule (Sync rules); DRC runs beside pcbc. A net's or rail's clearance (from
+/// its voltage), a KeepAway's separation, a Pair's length, a Bus's skew and length, and an Isolation's clearance and
+/// creepage (whose rules compile does not derive yet).
+pub fn drc_holds(body: &ReqBody) -> &'static [Property] {
+    match body {
+        ReqBody::NetReq { .. } | ReqBody::Rail { .. } => &[Property::Clearance],
+        ReqBody::KeepAway { .. } => &[Property::Separation],
+        ReqBody::Pair { .. } => &[Property::Length],
+        ReqBody::Bus { .. } => &[Property::Skew, Property::Length],
+        ReqBody::Isolation { .. } => &[Property::Clearance, Property::Creepage],
+        _ => &[],
+    }
+}
+
+/// Why a requirement with no property pcbc judges has none, when no fact says: what KiCad's DRC holds of it instead.
+fn none_judged(body: &ReqBody) -> String {
+    let held: Vec<&str> = drc_holds(body).iter().map(|p| p.as_str()).collect();
+    match held.as_slice() {
+        [] => "it states no property a stage judges".to_string(),
+        held => {
+            let rest = if matches!(body, ReqBody::Isolation { .. }) { format!("; {ISOLATION_NOT_DERIVED}") } else { String::new() };
+            format!("it states no property pcbc judges: its {} {} KiCad DRC's, beside pcbc{rest}", held.join(" and "), if held.len() == 1 { "is" } else { "are" })
+        }
     }
 }
 
@@ -143,17 +159,14 @@ pub(crate) const UNRESOLVED: &[&str] = &[
 ];
 
 /// The fields whose `GAP` stops a property (§32.2.6): a rail's nominal stops everything that reads the rail, and its
-/// tolerance its clearance (spacing is sized from the rail's highest voltage) and its tolerance; a land's watts, a
-/// keep-away's distance, and a barrier's voltage or insulation stop what is sized from them. A Net's kind stops only
-/// the derivation of its voltage, which no verdict of a Net carries (its clearance is the volts= it writes).
+/// tolerance its tolerance; a land's watts stops what is sized from it. A Net's kind stops only the derivation of its
+/// voltage, which no verdict of a Net carries. (A keep-away's distance and a barrier's voltage or insulation size only
+/// what KiCad's DRC holds, `drc_holds`, which has no verdict to stop.)
 fn stopped_by(body: &ReqBody, property: Property) -> &'static [&'static str] {
     match (body, property) {
-        (ReqBody::Rail { .. }, Property::Clearance | Property::Tolerance) => &["nominal", "tol_pct"],
+        (ReqBody::Rail { .. }, Property::Tolerance) => &["nominal", "tol_pct"],
         (ReqBody::Rail { .. }, _) => &["nominal"],
         (ReqBody::Thermal { .. }, _) => &["watts"],
-        (ReqBody::KeepAway { .. }, _) => &["mm"],
-        (ReqBody::Isolation { .. }, Property::Clearance) => &["volts", "insulation"],
-        (ReqBody::Isolation { .. }, _) => &["volts_rms", "insulation"],
         _ => &[],
     }
 }
@@ -271,10 +284,7 @@ pub(crate) fn of(design: &Design, merged: &[Requirement], facts: &[Fact]) -> (Ve
         }
         if out.len() == before {
             // Every requirement ends in a verdict (§5): one that states nothing a stage can judge says so.
-            let why = own.first().map_or_else(
-                || "it states no property a stage judges".to_string(),
-                |f| format!("[{}] {}", f.code, f.message),
-            );
+            let why = own.first().map_or_else(|| none_judged(&req.body), |f| format!("[{}] {}", f.code, f.message));
             out.push(verdict(Property::Statement, Stage::Spec, format!("not judged: {why}")));
         }
     }

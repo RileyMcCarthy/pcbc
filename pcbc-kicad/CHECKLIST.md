@@ -164,8 +164,9 @@ the log of every press is `$TMPDIR/pcbc-kicad/<action>-<editor>.log`.
     statement's counts (e.g. "1 FAIL · 1 pass"), and the run strip's first line (expected "Verdicts: Check · live
     board, saved sheet and project · <time> · current"). The Path's `current` row reads Required "≥ 0.781437 mm",
     Measured "0.5 mm", Status FAIL. Select it: the detail pane gives "required ≥ 0.781437 mm · measured 0.5 mm", pcbc's
-    reason word for word, its checker and evidence, and last "Path(SW:U1.SW>L1.1), stated at buck.physics.star:28". Whether the words and colours match (FAIL red and bold, pass green, not checked grey; no row
-    says "verified" until pcbc gives each verdict its `by`, §37.17).
+    reason word for word, its checker and evidence, and last "Path(SW:U1.SW>L1.1), stated at buck.physics.star:28".
+    Whether the words and colours match (FAIL red and bold, pass green, not checked grey). No row is a clearance or a
+    separation: KiCad's DRC decides those, and its findings are under Findings (§37.17 item 11).
 18. **Pick pads in order.** (Item 4.) Press **Add requirement…**, pick Path, then **Pick pads in order** in the detail
     pane. In the PCB editor click, one at a time, pad 2 of J_IN, pad 2 of C_IN2, pad 1 of U1 (each click selecting
     that pad alone). Press **Pick pads in order** again.

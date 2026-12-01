@@ -108,6 +108,24 @@ class TheCommands(unittest.TestCase):
         self.assertEqual(shim.stated_at({"key": "Net(SW)", "at": "buck.physics.star:16"}), "Net(SW), stated at buck.physics.star:16")
         self.assertEqual([shim.stated_at({"key": "Board", "at": at}) for at in ("", None)], ["Board", "Board"])
 
+    def test_a_fail_never_reads_as_a_pass(self):
+        """The GUI pass of f2e1661 (2026-11-30): a Path's topology failed on a zone carrying two links, and its row read
+        Required "≥ 2 count", Measured "2 count", FAIL. A FAIL's row shows a measure that breaks its limit; with none, no
+        numbers but "see reason" (pcbc's reason opens with copper uuids: no cell shows it), the detail keeping both."""
+        two = {"name": "links joined by their own copper", "measured": {"value": 2.0, "unit": "count"}, "limit": {"value": 2.0, "unit": "count"}, "keep": "at_least"}
+        zone = "GND: a zone carries two links (J_IN.2->C_IN2.2 and C_IN2.2->C_OUT1.2): one piece, two currents"
+        v = {"req": "Path(GND:J_IN.2>C_IN2.2>C_OUT1.2)", "property": "topology", "status": "fail", "reason": zone, "by": ["pcbc"], "evidence": [two]}
+        c = shim._check(v, {}, "current")
+        self.assertEqual((c["cells"], c["word"], c["reason"]), (["", "see reason"], "FAIL", zone))
+        self.assertEqual((c["required"], c["measured_text"]), ("≥ 2 count", "2 count"), "the detail's line")
+        thin = {"name": "narrowest", "measured": {"value": 0.5, "unit": "mm"}, "limit": {"value": 0.78, "unit": "mm"}, "keep": "at_least"}
+        c = shim._check({**v, "property": "current", "evidence": [two, thin]}, {}, "current")
+        self.assertEqual(c["cells"], ["≥ 0.78 mm", "0.5 mm"], "the measure that breaks")
+        c = shim._check({**v, "status": "pass"}, {}, "current")
+        self.assertEqual(c["cells"], ["≥ 2 count", "2 count"], "a pass shows its numbers")
+        self.assertEqual([shim.holds({**two, "keep": k}) for k in ("at_least", "at_most", "near", None)], [True, True, None, None])
+        self.assertFalse(shim.holds({**thin, "keep": {"within": {"lo": 0.6, "hi": 0.9}}}))
+
     def test_a_finished_checks_times_in_the_order_its_steps_ran(self):
         t = {"total": 5600, "kicad.erc": 1100, "load": 60, "board": 30, "kicad.drc": 1500, "circuit": 1000, "full": 90, "fast": 120, "copy": 8}
         self.assertEqual(shim.timing_text(t), "circuit 1.0 s · load 0.1 s · judge 0.1 s · KiCad ERC 1.1 s · KiCad DRC 1.5 s · judge on the refill 0.1 s")
@@ -588,7 +606,7 @@ class TheDocument(unittest.TestCase):
 
     def test_a_statement_says_counts_never_one_verdict(self):
         self.assertEqual((self.reqs["Path(SW:U1.SW>L1.1)"]["rollup"], self.reqs["Path(SW:U1.SW>L1.1)"]["look"]), ("1 FAIL · 1 pass", shim.look(RED, bold=True)))
-        self.assertEqual((self.reqs["Rail(VIN)"]["rollup"], self.reqs["Rail(VIN)"]["look"]["colour"]), ("2 not checked, 4 owed", AMBER))
+        self.assertEqual((self.reqs["Rail(VIN)"]["rollup"], self.reqs["Rail(VIN)"]["look"]["colour"]), ("1 not checked, 4 owed", AMBER))
         self.assertEqual((self.reqs["Board"]["rollup"], self.reqs["Board"]["look"]), ("nothing to check", shim.look(GREY, italic=True)))
         self.assertEqual(self.reqs["Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)"]["rollup"], "1 pass")
         none = shim.state_doc({"show": {**self.show, "statements": [{**s, "verdicts": None} for s in self.show["statements"]], "verdicts": None}})
@@ -596,9 +614,9 @@ class TheDocument(unittest.TestCase):
         self.assertIsNone(none["record"])
 
     def test_the_counts_count_checks_and_requirements_apart(self):
-        self.assertEqual(self.doc["counts"], {"requirements": 10, "checks": 16, "pass": 6, "verified": 0, "fail": 4, "not_checked": 6, "stale": 0,
+        self.assertEqual(self.doc["counts"], {"requirements": 9, "checks": 12, "pass": 6, "verified": 0, "fail": 4, "not_checked": 2, "stale": 0,
                                               "owed": 8, "gap": 0, "no_source": 0, "errors": 18, "warnings": 59})
-        self.assertEqual(shim.counts_line(self.doc["counts"]), "16 checks on 10 requirements: 6 pass · 4 FAIL · 6 not checked · 8 owed · 18 errors, 59 warnings")
+        self.assertEqual(shim.counts_line(self.doc["counts"]), "12 checks on 9 requirements: 6 pass · 4 FAIL · 2 not checked · 8 owed · 18 errors, 59 warnings")
         verified = {**self.doc["counts"], "verified": 6, "pass": 10, "gap": 1}
         self.assertIn("10 pass (6 verified by KiCad)", shim.counts_line(verified))
         self.assertIn("1 GAP", shim.counts_line(verified))
@@ -612,15 +630,16 @@ class TheDocument(unittest.TestCase):
 
     def test_a_pass_kicad_backs_is_verified_from_spec_shows_by(self):
         """Stage 2 (§37.17): `spec show` gives each verdict's `by`; a pass by KiCad and pcbc on a current record is
-        verified, counted apart, and no longer once the board is edited since."""
+        verified, counted apart, and no longer once the board is edited since. (Today pcbc gives `kicad` only to a
+        clearance, which the window does not show, so the span here stands in for a check KiCad backs.)"""
         show = json.loads(json.dumps(self.show))
-        clearance = next(v for v in show["statements"][4]["verdicts"]["of"] if v["property"] == "clearance")
-        clearance.update(status="pass", by=["kicad", "pcbc"], checker="KiCad DRC (rules generated from the requirement) and pcbc judge", evidence=[])
+        span = next(v for v in show["statements"][4]["verdicts"]["of"] if v["property"] == "span")
+        span.update(status="pass", by=["kicad", "pcbc"])
         doc = shim.state_doc({"show": show, "record": fixture("verify_live")})
-        check = next(c for r in doc["requirements"] for c in r["checks"] if c["key"] == "Net(SW)#clearance")
+        check = next(c for r in doc["requirements"] for c in r["checks"] if c["key"] == "Net(SW)#span")
         self.assertEqual((check["word"], check["by_text"], check["by"]), ("verified", "KiCad DRC + pcbc", ["kicad", "pcbc"]))
-        self.assertEqual((doc["counts"]["pass"], doc["counts"]["verified"]), (7, 1))
-        self.assertEqual(next(r for r in doc["requirements"] if r["key"] == "Net(SW)")["rollup"], "1 pass · 1 verified")
+        self.assertEqual((doc["counts"]["pass"], doc["counts"]["verified"]), (6, 1))
+        self.assertEqual(next(r for r in doc["requirements"] if r["key"] == "Net(SW)")["rollup"], "1 verified")
         edited = shim.state_doc({"show": show, "record": fixture("verify_live"), "live_sha": "0" * 64})
         self.assertEqual(edited["counts"]["verified"], 0, "a stale check is never verified")
 
@@ -629,7 +648,45 @@ class TheDocument(unittest.TestCase):
         words = {c["word"] for r in edited["requirements"] for c in r["checks"]}
         self.assertTrue(all(w.endswith("(board edited since)") for w in words), words)
         self.assertEqual(edited["record"]["fresh"], "board_edited")
-        self.assertEqual(edited["counts"]["stale"], 16)
+        self.assertEqual(edited["counts"]["stale"], 12)
+
+    def test_a_saved_record_is_stale_only_when_its_board_file_or_kicad_moved_on(self):
+        """The GUI pass of f2e1661 (2026-11-30): after a terminal `pcbc verify`, every check went grey, "board edited
+        since", with no edit: KiCad's live text of the board is not the file's bytes. A saved record holds while KiCad
+        has no unsaved board edits and the file is the one judged; a live record still holds to the live board's sha."""
+        judged = "a" * 64
+        saved = {"record": "saved", "stale": False, "board": {"file": "buck.kicad_pcb", "sha": judged}}
+        live_text_sha = "b" * 64
+        self.assertEqual(shim.freshness(saved, live_text_sha, {"modified": False, "sha": judged}), "current")
+        self.assertEqual(shim.freshness(saved, live_text_sha, {"modified": True, "sha": judged}), "board_edited")
+        self.assertEqual(shim.freshness(saved, live_text_sha, {"modified": False, "sha": "c" * 64}), "board_edited", "saved again since")
+        self.assertEqual(shim.freshness(saved, None, None), "current", "nothing known yet")
+        live = {**saved, "record": "live", "board": {"file": ".pcbc/live/buck.kicad_pcb", "sha": judged}}
+        self.assertEqual(shim.freshness(live, live_text_sha, {"modified": False, "sha": None}), "board_edited")
+        self.assertEqual(shim.freshness(live, judged, {"modified": True, "sha": None}), "current", "the live board is the one judged")
+
+    def test_kicads_spacing_checks_are_not_the_windows(self):
+        """The window shows what pcbc checks from physical properties (the owner, 2026-11-30): a clearance or a
+        separation, which KiCad's DRC decides from the rules pcbc generates, is no check, no count and no row. The record
+        keeps them, and the statement keeps the inputs they come from."""
+        self.assertTrue(any(v["property"] == "clearance" for s in self.show["statements"] for v in (s.get("verdicts") or {}).get("of") or []))
+        show = json.loads(json.dumps(self.show))
+        sw = show["statements"][4]
+        sw["verdicts"]["of"].append({**sw["verdicts"]["of"][0], "property": "separation", "status": "fail"})
+        doc = shim.state_doc({"show": show, "record": fixture("verify_live")})
+        properties = {c["property"] for r in doc["requirements"] for c in r["checks"]}
+        self.assertFalse(properties & {"clearance", "separation"}, properties)
+        self.assertEqual(doc["counts"]["checks"], 12)
+        self.assertFalse([n for n in shim.tree_nodes(doc) if n["kind"] == "check" and n["key"].endswith(("#clearance", "#separation"))])
+        boot = next(r for r in doc["requirements"] if r["key"] == "Net(BOOT)")
+        self.assertEqual((boot["rollup"], [i["name"] for i in boot["inputs"] if i["state"] == "set"]), ("nothing to check", ["kind", "volts"]))
+        # pcbc itself now gives such a requirement its statement verdict (§37.18): the requirement's note, no check.
+        said = "not judged: it states no property pcbc judges: its clearance is KiCad DRC's, beside pcbc"
+        boot_show = next(s for s in show["statements"] if s["ids"] == ["Net(BOOT)"])
+        boot_show["verdicts"]["of"] = [{"req": "Net(BOOT)", "property": "statement", "status": "not_checked", "reason": said, "by": [], "checker": None, "evidence": []}]
+        boot = next(r for r in shim.state_doc({"show": show, "record": fixture("verify_live")})["requirements"] if r["key"] == "Net(BOOT)")
+        self.assertEqual((boot["checks"], boot["note"], boot["rollup"]), ([], said, "nothing to check"))
+        self.assertIsNone(next(r for r in doc["requirements"] if r["key"] == "Net(SW)")["note"])
 
     def test_what_changed_between_two_documents(self):
         after = json.loads(json.dumps(self.doc))
@@ -658,12 +715,12 @@ class TheTree(unittest.TestCase):
     def test_a_statement_opens_into_checks_facts_stated_inputs_and_one_node_of_the_rest(self):
         sw = [n for n in self.nodes if n["key"] == "Net(SW)" or n["parent"] == "Net(SW)" or n["parent"] == "Net(SW).~"]
         self.assertEqual([(n["kind"], n["cols"][0]) for n in sw], [
-            ("statement", "Net SW"), ("check", "clearance"), ("check", "span"), ("fact", "switch.no_input"),
+            ("statement", "Net SW"), ("check", "span"), ("fact", "switch.no_input"),
             ("input", "kind"), ("input", "volts"), ("input", "span_mm"), ("absent_group", "3 inputs not stated"),
             ("input", "rise_ps"), ("input", "pf_max"), ("input", "noise_mv")])
         self.assertEqual([n["parent"] for n in sw[-3:]], ["Net(SW).~"] * 3)
         rail = [n["cols"][0] for n in self.nodes if n["parent"] == "Rail(VIN)"]
-        self.assertEqual(rail[:4], ["clearance", "tolerance", "ripple_mv", "transient_mv"], "owed first, then set")
+        self.assertEqual(rail[:4], ["tolerance", "ripple_mv", "transient_mv", "step_a"], "owed first, then set")
         statement = next(n for n in self.nodes if n["key"] == "Path(SW:U1.SW>L1.1)")
         self.assertEqual(statement["cols"], ["Path on SW: U1.SW → L1.1", "", "", "1 FAIL · 1 pass", ""])
         self.assertEqual(statement["tooltip"], "stated at buck.physics.star:28", "the place is no row's: the tooltip's and the detail pane's")
@@ -678,14 +735,14 @@ class TheTree(unittest.TestCase):
         owed = next(n for n in self.nodes if n["key"] == "Rail(VIN).ripple_mv")
         self.assertEqual(owed["cols"], ["ripple_mv", "", "", "owed", "—"])
         self.assertTrue(owed["tooltip"].startswith("allowed ripple, peak to peak"), owed["tooltip"])
-        self.assertEqual(len(self.nodes), 139)
+        self.assertEqual(len(self.nodes), 135)
 
     def test_needs_attention_keeps_fail_not_checked_stale_owed_gap_and_no_source(self):
         kept = shim.tree_nodes(self.doc, "attention")
         self.assertEqual({n["kind"] for n in kept}, {"statement", "check", "input"})
         self.assertTrue(all(n["cols"][3] in ("FAIL", "not checked", "owed") for n in kept if n["kind"] != "statement"), [n["cols"] for n in kept])
         self.assertNotIn("Board", [n["key"] for n in kept], "a statement with nothing to attend to goes")
-        self.assertEqual(len(kept), 26)
+        self.assertEqual(len(kept), 20)
 
     def test_a_check_changed_by_the_last_run_says_so(self):
         marked = shim.tree_nodes(self.doc, changed={"Path(SW:U1.SW>L1.1)#current"})
@@ -695,13 +752,13 @@ class TheTree(unittest.TestCase):
         self.assertEqual(shim.tree_diff(self.nodes, self.nodes), {"deleted": [], "added": [], "changed": []})
         kept = shim.tree_nodes(self.doc, "attention")
         down = shim.tree_diff(self.nodes, kept)
-        self.assertEqual((len(down["deleted"]), down["added"], down["changed"]), (113, [], []))
+        self.assertEqual((len(down["deleted"]), down["added"], down["changed"]), (115, [], []))
         depth = {n["key"]: (0 if n["parent"] is None else 1) for n in self.nodes}
         depth.update({n["key"]: 2 for n in self.nodes if n["parent"] and n["parent"].endswith(".~")})
         seen = [depth[k] for k, _ in down["deleted"]]
         self.assertEqual(seen, sorted(seen, reverse=True))
         up = shim.tree_diff(kept, self.nodes)
-        self.assertEqual(len(up["added"]), 113)
+        self.assertEqual(len(up["added"]), 115)
         at = {k: i for i, (k, _) in enumerate(up["added"])}
         for k, parent in up["added"]:
             if parent in at:

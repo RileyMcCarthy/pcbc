@@ -887,12 +887,7 @@ fn read_back(
                 counts.sch_pcb = drc.counts.sch_pcb;
                 counts.unconnected = drc.counts.unconnected;
                 counts.canary = drc.counts.canary;
-                info = pcbc_judge::verdicts::Kicad {
-                    ran: drc.judged,
-                    clearance_nets: drc.clearance_nets,
-                    clearances: drc.clearances,
-                    unconnected: drc.counts.unconnected,
-                };
+                info = pcbc_judge::verdicts::Kicad { ran: drc.judged, unconnected: drc.counts.unconnected };
                 parity = Some(drc.parity);
             }
             Err(f) => facts.push(*f),

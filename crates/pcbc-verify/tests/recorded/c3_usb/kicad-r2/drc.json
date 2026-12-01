@@ -1,7 +1,7 @@
 {
     "$schema": "https://schemas.kicad.org/drc.v1.json",
     "coordinate_units": "mm",
-    "date": "2026-11-20T09:13:17",
+    "date": "2026-11-30T22:56:37",
     "ignored_checks": [
         {
             "description": "Track endpoint not centered on via",
@@ -110,10 +110,10 @@
                 {
                     "description": "Segment of J1 on F.Silkscreen",
                     "pos": {
-                        "x": 109.53,
+                        "x": 118.47,
                         "y": 87.19
                     },
-                    "uuid": "65f30707-9a73-4651-b582-899be4f48165"
+                    "uuid": "0ad1472a-8720-46f2-ac3e-40a2cf27a16d"
                 }
             ],
             "severity": "error",
@@ -133,10 +133,33 @@
                 {
                     "description": "Segment of J1 on F.Silkscreen",
                     "pos": {
-                        "x": 118.47,
+                        "x": 109.53,
                         "y": 87.19
                     },
-                    "uuid": "0ad1472a-8720-46f2-ac3e-40a2cf27a16d"
+                    "uuid": "65f30707-9a73-4651-b582-899be4f48165"
+                }
+            ],
+            "severity": "error",
+            "type": "silk_edge_clearance"
+        },
+        {
+            "description": "Silkscreen clipped by board edge (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1750 mm)",
+            "items": [
+                {
+                    "description": "Rectangle on Edge.Cuts",
+                    "pos": {
+                        "x": 100.0,
+                        "y": 50.0
+                    },
+                    "uuid": "ef1b15f1-62e5-4dd0-8635-cd461868723e"
+                },
+                {
+                    "description": "Segment of U1 on F.Silkscreen",
+                    "pos": {
+                        "x": 116.6,
+                        "y": 66.9
+                    },
+                    "uuid": "49946be5-dc30-4036-94da-1203cd61ea95"
                 }
             ],
             "severity": "error",
@@ -189,29 +212,6 @@
             "type": "silk_edge_clearance"
         },
         {
-            "description": "Silkscreen clipped by board edge (rule 'pcbc fab h2h_2026_11 silk to edge: silk_clearance>=0.2mm [ink nearer a routed edge than its tolerance may be cut off: h2h_2026_11: not in the SPEC's table: JLC's own, jlcpcb.com/capabilities/pcb-capabilities, as quoted by pcbc's Rust-tree profile, read 2026-10-27 (read 2026-11-01): 'Dimension tolerance for routed board edges: ±0.2 mm (regular precision)']' clearance 0.2000 mm; actual 0.1750 mm)",
-            "items": [
-                {
-                    "description": "Rectangle on Edge.Cuts",
-                    "pos": {
-                        "x": 100.0,
-                        "y": 50.0
-                    },
-                    "uuid": "ef1b15f1-62e5-4dd0-8635-cd461868723e"
-                },
-                {
-                    "description": "Segment of U1 on F.Silkscreen",
-                    "pos": {
-                        "x": 116.6,
-                        "y": 66.9
-                    },
-                    "uuid": "49946be5-dc30-4036-94da-1203cd61ea95"
-                }
-            ],
-            "severity": "error",
-            "type": "silk_edge_clearance"
-        },
-        {
             "description": "Footprint component type doesn't match footprint pads (expected 'Through hole'; actual 'SMD')",
             "items": [
                 {
@@ -225,21 +225,6 @@
             ],
             "severity": "error",
             "type": "footprint_type_mismatch"
-        },
-        {
-            "description": "Assertion failure (rule 'pcbc track angles: assertion [every leg exactly horizontal, vertical or 45 degrees on integer nm (owner, direction §0.7)]')",
-            "items": [
-                {
-                    "description": "Track [GND] on F.Cu, length 0.7001 mm",
-                    "pos": {
-                        "x": 117.2,
-                        "y": 79.9
-                    },
-                    "uuid": "1aa00284-4daf-4f7c-be5b-b7ebf92b5a9d"
-                }
-            ],
-            "severity": "error",
-            "type": "assertion_failure"
         },
         {
             "description": "Assertion failure (rule 'pcbc track angles: assertion [every leg exactly horizontal, vertical or 45 degrees on integer nm (owner, direction §0.7)]')",
@@ -266,6 +251,21 @@
                         "y": 77.08
                     },
                     "uuid": "ef44b420-c010-44eb-a35c-412984c44dc6"
+                }
+            ],
+            "severity": "error",
+            "type": "assertion_failure"
+        },
+        {
+            "description": "Assertion failure (rule 'pcbc track angles: assertion [every leg exactly horizontal, vertical or 45 degrees on integer nm (owner, direction §0.7)]')",
+            "items": [
+                {
+                    "description": "Track [GND] on F.Cu, length 0.7001 mm",
+                    "pos": {
+                        "x": 117.2,
+                        "y": 79.9
+                    },
+                    "uuid": "1aa00284-4daf-4f7c-be5b-b7ebf92b5a9d"
                 }
             ],
             "severity": "error",
@@ -1652,7 +1652,7 @@
             "type": "silk_overlap"
         },
         {
-            "description": "Assertion failure (rule 'pcbc canary: KiCad checks 7 of 16 physics requirements here (0 are GAP; Under not drawn: U1); 9, and part proving, ratings and circuit needs, are judged only by Verify physics [physics 4772e9232306]')",
+            "description": "Assertion failure (rule 'pcbc canary: KiCad checks 7 of 16 physics requirements here (0 are GAP; Under not drawn: U1); 9, and part proving, ratings and circuit needs, are judged only by pcbc's Check [physics 4772e9232306]')",
             "items": [
                 {
                     "description": "Footprint C_3V3",

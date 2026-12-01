@@ -503,9 +503,10 @@ fn the_arbiter_judges_its_own_export_not_the_cache() {
 }
 
 /// Who judged each verdict (`by`, docs/window-redesign.md §2, §37.17), on buck kicad-r2's recorded full run: every
-/// pass and fail names pcbc, KiCad's DRC, or both; a clearance pass that KiCad's DRC backs names both, and is what the
-/// plugin calls *verified*; a verdict not checked names no one, and its record entry writes no `by` at all, so a record
-/// of unjudged verdicts reads as before. `--progress` changes nothing in the record.
+/// pass and fail names pcbc, since a verdict is a property pcbc's own tools judge, and none is what KiCad's DRC holds
+/// (no clearance, separation or creepage, §37.18); a verdict not checked names no one, and its
+/// record entry writes no `by` at all, so a record of unjudged verdicts reads as before. `--progress` changes nothing
+/// in the record.
 #[test]
 fn each_judged_verdict_says_who_judged_it_and_progress_leaves_the_record_alone() {
     let run = |progress: bool| {
@@ -520,10 +521,8 @@ fn each_judged_verdict_says_who_judged_it_and_progress_leaves_the_record_alone()
         assert!(!x.by.is_empty(), "{} {:?} {:?} names no judge", x.req, x.property, x.status);
         assert!(x.by.windows(2).all(|w| w[0] < w[1]), "{:?}", x.by);
     }
-    let backed: Vec<&&pcbc_model::Verdict> = judged.iter().filter(|x| x.property == Property::Clearance && x.status == Status::Pass).collect();
-    assert!(!backed.is_empty(), "buck's clearances pass on KiCad's DRC");
-    assert!(backed.iter().all(|x| x.by == [By::Kicad, By::Pcbc]), "{:?}", backed.iter().map(|x| &x.by).collect::<Vec<_>>());
-    assert!(judged.iter().filter(|x| x.property != Property::Clearance).all(|x| x.by == [By::Pcbc]));
+    assert!(v.verdicts.iter().all(|x| !matches!(x.property, Property::Clearance | Property::Separation | Property::Creepage)));
+    assert!(judged.iter().all(|x| x.by == [By::Pcbc]), "{:?}", judged.iter().map(|x| (&x.req, x.property, &x.by)).collect::<Vec<_>>());
     assert!(v.verdicts.iter().filter(|x| x.status == Status::NotChecked).all(|x| x.by.is_empty()));
     for entry in v.doc["verdicts"].as_array().unwrap() {
         assert_eq!(entry.get("by").is_some(), entry["status"] != "not_checked", "{entry}");

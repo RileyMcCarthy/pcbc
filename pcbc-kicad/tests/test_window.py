@@ -531,7 +531,7 @@ class TheWxWindow(unittest.TestCase):
         self.assertEqual([w.model.key(i) for i in top][:3], ["Board", "Ground(GND)", "Rail(VIN)"])
         self.assertEqual(len(top), 14)
         self.assertEqual(len(w.model.nodes), len(shim.tree_nodes(w.doc)))
-        self.assertEqual(self.node(w, "Net(SW)"), ["Net SW", "", "", "1 pass · 1 not checked", ""])
+        self.assertEqual(self.node(w, "Net(SW)"), ["Net SW", "", "", "1 pass", ""])
         self.assertEqual(self.node(w, "Net(SW)!0")[::3], ["switch.no_input", "warning"])
         self.assertEqual(self.node(w, "Net(SW).volts"), ["volts", "12 V", "", "", "own"])
         self.assertEqual(self.node(w, "Path(SW:U1.SW>L1.1)#current"), ["current", "≥ 0.781437 mm", "0.5 mm", "FAIL", "—"])
@@ -541,7 +541,7 @@ class TheWxWindow(unittest.TestCase):
         self.assertEqual(w.scope_text.GetLabel(), "Scope: nets SW")
         self.assertEqual(w.scope_text.GetToolTipText(), shim.SCOPE_HINT)
         self.assertEqual(w.run_line.GetValue(), "Verdicts: Check · live board, saved sheet and project (fast) · 2026-11-29 18:13:56 · current")
-        self.assertEqual(w.run_counts.GetValue(), "16 checks on 10 requirements: 6 pass · 4 FAIL · 6 not checked · 8 owed · 18 errors, 59 warnings")
+        self.assertEqual(w.run_counts.GetValue(), "12 checks on 9 requirements: 6 pass · 4 FAIL · 2 not checked · 8 owed · 18 errors, 59 warnings")
         self.assertEqual((w.book.GetPageText(1), w.findings.GetItemCount()), ("Findings 18 E · 59 W", 80))
         self.assertEqual(w.findings_head.GetLabel(), "From the Check record of 2026-11-29 18:13:56")
         w.Destroy()
@@ -664,6 +664,93 @@ class TheWxWindow(unittest.TestCase):
             self.assertTrue(inside.Contains(doc), (at, inside, doc))
             self.assertTrue(text.width <= doc.width and text.height <= doc.height, (at, "the text is cut off", text, doc))
             self.assertGreater(w.add_stations.GetPosition().y, doc.GetBottom(), at)
+        w.Destroy()
+
+    def test_the_detail_pane_lays_itself_out_after_each_change(self):
+        """The GUI pass of f2e1661 (2026-11-30): rows a page added or showed kept their first place until something else
+        laid the frame out (Path's fields stacked at the top of the pane, Remove and Keep over the title, a field's words
+        over its value and button, the stale edit's line over Set). After each change no two shown widgets of the page
+        overlap, with no Layout called here; a fixed heading wraps to the pane, not to the width it first had."""
+        w = self.window(question={"kind": "remove", "key": "Net(EN)", "at": "buck.physics.star:26", "expect": "x", "requests": ["a-2"],
+                                  "text": "Remove Net(EN) (buck.physics.star:26)? The commit gate reports baseline.requirement_removed (W)."})
+        w.SetSize((1500, 860))
+        w.SendSizeEvent()
+
+        def clash():
+            page = w.pages.GetCurrentPage()
+            shown = [c for c in page.GetChildren() if c.IsShown() and c.GetSize().height > 0]
+            return [(a.GetClassName(), a.GetLabel()[:30], tuple(a.GetRect()), b.GetClassName(), b.GetLabel()[:30], tuple(b.GetRect()))
+                    for i, a in enumerate(shown) for b in shown[i + 1:] if a.GetRect().Intersects(b.GetRect())]
+
+        # Path as pcbc states it: eleven named fields, each a row of the Add page's grid.
+        named = [{"name": n, "required": False, "absent": None, "schema": {"kind": "number", "unit": "A"}, "type": "number (A)", "doc": "x"}
+                 for n in ("amps", "temp_rise_c", "z_se_ohm", "z_tol_pct", "length_mm", "vias", "vias_max", "rise_ps", "reference", "pour", "sense")]
+        w.s.lang["physics"]["statements"].append({"statement": "Path", "role": "requirement", "doc": "A current's route.", "positional": [{"name": "net"}],
+                                                   "variadic": {"name": "stations"}, "named": [*named, {"name": "source", "schema": {"kind": "string"}}]})
+        w.on_add()
+        w.add_kind.SetSelection(w.add_kind.FindString("Path"))
+        w.on_add_kind()
+        self.assertEqual(len(w.add_fields), 11)
+        self.assertEqual(clash(), [], "Path's fields")
+        self.assertEqual(len({t.GetPosition().y for _, t in w.add_fields}), len(w.add_fields), "a row per field")
+        w.on_add_cancel()
+        w.apply_move({"tab": "requirements", "selected": "Net(EN)"})
+        self.assertTrue(w.st_yes.IsShown() and w.st_no.IsShown(), "the request's Remove asks")
+        self.assertEqual(clash(), [], "Remove and Keep under the question")
+        self.assertGreater(w.st_yes.GetPosition().y, w.st_confirm.GetRect().GetBottom())
+        for key in ("Net(SW).volts", "Board.coated"):
+            w.apply_move({"tab": "requirements", "selected": key})
+            self.assertEqual((w.page, clash()), ("input", []), key)
+        w.apply_move({"tab": "requirements", "selected": "Net(SW).volts"})
+        w.in_value.SetValue("13")
+        changed = {**fixture("show"), "closure": {**fixture("show")["closure"], "sha": "1f2e" + "0" * 60}}
+        w.render(w.s.doc(show=changed, question=None))
+        self.assertTrue(w.in_again.IsShown(), "the stale edit says so")
+        self.assertEqual(clash(), [], "the stale edit's line and Start again")
+        w.on_revert()
+        self.assertEqual(clash(), [], "after Start again")
+        w.show_page("sync")
+        pane = w.detail.GetClientSize().width
+        self.assertGreater(pane, 400)
+        self.assertGreater(max(w.GetTextExtent(line).width for line in w.sy_warning.GetLabel().split("\n")), pane // 2,
+                           "Sync's warning wraps to the pane")
+        w.Destroy()
+
+    def test_by_keeps_its_longest_word_on_the_narrowest_display(self):
+        """The GUI pass of f2e1661 (2026-11-30): on a 1372 pt display By, the outline's last column, which takes only the
+        room left, was cut to one letter. With the sash where the window puts it, the columns before By leave it the
+        width of its longest word."""
+        import window
+
+        w = self.window()
+        w.SetSize((window.NARROWEST, 860))
+        w.split.SetSashPosition(int(window.NARROWEST * window.SASH))
+        w.SendSizeEvent()
+        left = w.tree.GetClientSize().width - sum(w.tree.GetColumn(i).GetWidth() for i in range(4))
+        # What By shows is what is left less the outline's vertical scroller and each column's spacing and padding
+        # (AppKit's intercell spacing, 3 pt, and the cell's own inset): about 6 pt a column.
+        need = w.tree.GetTextExtent("statement").width + self.wx.SystemSettings.GetMetric(self.wx.SYS_VSCROLL_X) + 6 * len(window.TREE_COLUMNS)
+        self.assertGreater(left, need, (w.tree.GetClientSize(), [w.tree.GetColumn(i).GetWidth() for i in range(5)]))
+        w.Destroy()
+
+    def test_pick_pads_in_order_says_how_while_it_picks_and_no_more(self):
+        """The GUI pass of f2e1661: Pick's instruction was E's red notice, the error line, and stayed after picking
+        stopped. It is a plain line under the button while it picks, and gone when it stops or the page is left."""
+        import window
+
+        w = self.window()
+        w.on_add()
+        w.pick_toggle.SetValue(True)
+        w.on_pick()
+        self.assertEqual(w.add_pick_hint.GetLabel().replace("\n", " "), window.PICK_HINT)
+        self.assertEqual(w.notice.GetValue(), "", "no error is said")
+        w.pick_toggle.SetValue(False)
+        w.on_pick()
+        self.assertEqual(w.add_pick_hint.GetLabel(), "")
+        w.pick_toggle.SetValue(True)
+        w.on_pick()
+        w.on_add_cancel()
+        self.assertEqual((w.add_pick_hint.GetLabel(), w.pick_timer.IsRunning()), ("", False))
         w.Destroy()
 
     def test_the_add_pages_entry_shows_its_whole_hint(self):
@@ -949,6 +1036,9 @@ elif args[:2] == ["spec", "show"]:
         show = json.load(f)
     show["closure"]["sha"] = closure(p)
     show["reads"] = [os.path.join(p, "closure"), os.path.join(p, ".pcbc/verify/live/full.json")]
+    if "--nets" in args:
+        nets = set(args[args.index("--nets") + 1].split(","))
+        show["statements"] = [s for s in show["statements"] if nets & set(s["names"]["nets"])]
     rec = os.path.join(p, ".pcbc/verify/live/full.json")
     if os.path.exists(rec):
         with open(rec, encoding="utf-8") as f:
@@ -1113,7 +1203,7 @@ class TheEngine(unittest.TestCase):
         with open(os.path.join(self.project, ".pcbc/live/buck.kicad_pcb"), encoding="utf-8") as f:
             self.assertEqual(f.read(), self.board, "the live board as KiCad holds it")
         doc = self.s.doc
-        self.assertEqual((doc["record"]["fresh"], doc["record"]["mode"], doc["counts"]["checks"]), ("current", "full", 16))
+        self.assertEqual((doc["record"]["fresh"], doc["record"]["mode"], doc["counts"]["checks"]), ("current", "full", 12))
         self.assertEqual(self.answer("c-1")["said"], shim.counts_line(doc["counts"]))
         self.assertEqual([a["action"] for a in doc["activity"]], ["Physics window", "Check"])
         with open(os.path.join(self.project, shim.WINDOW_STATE), encoding="utf-8") as f:
@@ -1211,6 +1301,27 @@ class TheEngine(unittest.TestCase):
         self.until(lambda: (self.answer("a-3") or {}).get("state") == "refused", "a number with no source was written")
         self.assertEqual(self.answer("a-3")["said"], "Net(SW) volts: the window writes a number only with its source (§34.3.4): fill in Source")
 
+    def test_a_requests_key_is_found_in_the_whole_file_whatever_the_scope(self):
+        """A request acts on the physics file, not on the owner's view (the GUI pass of f2e1661, 2026-11-30: a set of
+        Net(EN).volts was refused under the scope "nets SW" and done under the whole file). Its set writes; its remove
+        waits for the owner with the window widened to the whole file, so the statement is there to answer."""
+        self.s.dispatch({"action": "window", "id": "w-1", "editor": "pcb", "scope": {**shim.empty_scope(), "nets": ["SW"]}})
+        self.idle()
+        self.assertNotIn("Net(EN)", [r["key"] for r in self.s.doc["requirements"]], "the scope shows SW's statements only")
+        self.s.dispatch({"action": "set", "id": "a-1", "key": "Net(EN).volts", "value": "3.3", "cite": "TI §7.3", "expect": self.s.doc["closure"]})
+        self.until(lambda: (self.answer("a-1") or {}).get("state") in ("done", "refused"), "the request was not answered")
+        self.assertEqual(self.answer("a-1")["state"], "done", self.answer("a-1"))
+        self.assertIn(f"spec set {self.project} Net(EN) volts=3.3", self.runs("spec set")[-1])
+        self.assertEqual(self.s.scope["nets"], ["SW"], "a set leaves the owner's scope")
+        self.idle()
+        self.s.dispatch({"action": "remove", "id": "r-1", "key": "Net(EN)", "expect": self.s.doc["closure"]})
+        self.until(lambda: (self.answer("r-1") or {}).get("state") == "awaiting_owner", "the remove did not wait for the owner")
+        self.assertTrue(shim.whole_file(self.s.scope), "the window shows the statement the owner is asked about")
+        self.assertIn("Net(EN)", [r["key"] for r in self.s.doc["requirements"]])
+        self.assertEqual(self.s.ui["selected"], "Net(EN)")
+        self.s.dispatch({"action": "remove", "id": "r-2", "key": "Net(NOPE)", "expect": self.s.doc["closure"]})
+        self.until(lambda: (self.answer("r-2") or {}).get("state") == "refused", "a key in no file was not refused")
+
     def test_sync_apply_and_a_requests_remove_wait_for_the_owner(self):
         """Decision 2: Sync's Apply and Remove stay the owner's. A request's sync plans and asks (`question`, answered
         `awaiting_owner`); nothing is pushed until the owner's Apply. A request's remove waits for his Remove or Keep;
@@ -1233,11 +1344,13 @@ class TheEngine(unittest.TestCase):
         self.assertEqual([k for k, _ in self.pushed], ["classes"])
         expect = self.s.doc["closure"]
         self.s.dispatch({"action": "remove", "id": "r-1", "key": "Net(EN)", "expect": expect})
-        self.assertEqual((self.answer("r-1")["state"], self.s.question["kind"], self.s.question["key"]), ("awaiting_owner", "remove", "Net(EN)"))
+        self.until(lambda: (self.answer("r-1") or {}).get("state") == "awaiting_owner", "the remove did not wait for the owner")
+        self.assertEqual((self.s.question["kind"], self.s.question["key"]), ("remove", "Net(EN)"))
         self.s.dispatch({"action": "answer", "id": "owner-2", "kind": "remove", "yes": False})
         self.assertEqual(self.answer("r-1")["state"], "declined")
         self.assertEqual(self.runs("spec remove"), [])
         self.s.dispatch({"action": "remove", "id": "r-2", "key": "Net(EN)", "expect": expect})
+        self.until(lambda: (self.answer("r-2") or {}).get("state") == "awaiting_owner", "the second remove did not wait for the owner")
         self.s.dispatch({"action": "answer", "id": "owner-3", "kind": "remove", "yes": True})
         self.until(lambda: (self.answer("r-2") or {}).get("state") == "done", "the owner's Remove was not done")
         self.assertEqual(self.runs("spec remove"), [f"spec remove {self.project} Net(EN) --expect {expect} --json"])

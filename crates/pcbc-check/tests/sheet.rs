@@ -586,17 +586,20 @@ fn isolation_takes_peak_and_rms_apart() {
     let both = run("Isolation(a = [\"VIN\"], b = [\"3V3\"], volts = 400, volts_rms = 283, insulation = \"basic\", source = \"x\")\n").1;
     let iso: Vec<Property> =
         both.verdicts.iter().filter(|v| v.req.starts_with("Isolation")).map(|v| v.property).collect();
-    assert_eq!(iso, [Property::Clearance, Property::Creepage]);
+    // Its clearance and creepage are KiCad DRC's (§37.18): its one verdict is the statement's.
+    assert_eq!(iso, [Property::Statement]);
     let p = Project::new(&[]);
     let env = format!("{HEAD}Isolation(a = [\"VIN\"], b = [\"3V3\"], volts = 400, volts_rms = 283, insulation = \"basic\", source = \"x\")\n")
         .replace("Board(fab = jlcpcb_2l_1oz)", "Board(fab = jlcpcb_2l_1oz, pollution_degree = 2, overvoltage_category = 2, source = \"x\")");
     let r = p.check(&env, &sheet(&p).build()).1;
     let iso: Vec<_> = r.verdicts.iter().filter(|v| v.req.starts_with("Isolation")).collect();
-    assert_eq!(iso.len(), 2, "{:#?}", r.facts);
-    for v in iso {
-        assert_eq!(v.stage, Stage::Compile, "{v:?}");
-        assert!(v.reason.starts_with("not derived:") && !v.reason.contains("DRC"), "{}", v.reason);
-    }
+    assert_eq!(iso.len(), 1, "{:#?}", r.facts);
+    assert_eq!((iso[0].property, iso[0].stage), (Property::Statement, Stage::Spec));
+    assert!(
+        iso[0].reason.contains("its clearance and creepage are KiCad DRC's") && iso[0].reason.contains("does not derive an Isolation's spacing yet"),
+        "{}",
+        iso[0].reason
+    );
 }
 
 #[test]
@@ -1420,8 +1423,9 @@ fn a_two_terminal_part_with_an_open_pin_is_unbound_flag_or_not() {
 // ---- what the independent check of M2 found --------------------------------------------------------------------
 
 /// Each property a requirement's `GAP` stops ends in a verdict naming its `spec.gap` (§32.2.6): a nominal stops every
-/// property of its rail, a tolerance the rail's clearance and tolerance; a land's watts its thermal, a keep-away's mm
-/// its separation, an insulation both of a barrier's properties. A property the GAP does not reach is judged as ever.
+/// property of its rail, a tolerance the rail's tolerance; a land's watts its thermal. A property the GAP does not reach
+/// is judged as ever. A keep-away and a barrier have no property pcbc judges (their spacing is KiCad DRC's, §37.18), so
+/// the statement verdict each ends in names the GAP.
 #[test]
 fn a_gap_ends_each_verdict_it_stops_in_its_own_fact() {
     let head = HEAD
@@ -1442,7 +1446,6 @@ fn a_gap_ends_each_verdict_it_stops_in_its_own_fact() {
     assert_eq!(
         of("Rail(VIN)"),
         [
-            (Property::Clearance, Stage::Spec, vin.clone()),
             (Property::Tolerance, Stage::Spec, vin.clone()),
             (Property::Ripple, Stage::Spec, vin.clone()),
             (Property::Transient, Stage::Spec, vin),
@@ -1450,18 +1453,15 @@ fn a_gap_ends_each_verdict_it_stops_in_its_own_fact() {
     );
     let v3 = gap("Rail(\"3V3\") tol_pct is GAP");
     let rail = of("Rail(3V3)");
-    assert_eq!(rail[..2], [(Property::Clearance, Stage::Spec, v3.clone()), (Property::Tolerance, Stage::Spec, v3)]);
+    assert_eq!(rail[..1], [(Property::Tolerance, Stage::Spec, v3)]);
     assert_eq!(
-        rail[2..].iter().map(|(p, s, _)| (*p, *s)).collect::<Vec<_>>(),
+        rail[1..].iter().map(|(p, s, _)| (*p, *s)).collect::<Vec<_>>(),
         [(Property::Ripple, Stage::Verify), (Property::Transient, Stage::Verify)]
     );
     assert_eq!(of("Thermal(U1.1)"), [(Property::Thermal, Stage::Spec, gap("Thermal(\"U1.1\") watts is GAP"))]);
-    assert_eq!(of("KeepAway(3V3<VIN)"), [(Property::Separation, Stage::Spec, gap("KeepAway(\"3V3<VIN\") mm is GAP"))]);
+    assert_eq!(of("KeepAway(3V3<VIN)"), [(Property::Statement, Stage::Spec, gap("KeepAway(\"3V3<VIN\") mm is GAP"))]);
     let barrier = gap("Isolation(\"VIN|3V3\") insulation is GAP");
-    assert_eq!(
-        of("Isolation(VIN|3V3)"),
-        [(Property::Clearance, Stage::Spec, barrier.clone()), (Property::Creepage, Stage::Spec, barrier)]
-    );
+    assert_eq!(of("Isolation(VIN|3V3)"), [(Property::Statement, Stage::Spec, barrier)]);
 }
 
 /// A Plane names a net as every statement does (§32.2.3): KiCad's own name is `spec.auto_net`, a name the sheet lacks

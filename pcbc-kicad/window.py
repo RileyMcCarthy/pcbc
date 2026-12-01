@@ -23,11 +23,14 @@ SIZE = (1500, 860)
 TABS = ("requirements", "findings", "activity")
 # Column widths, in points. The tree reads as physical requirements (the owner, 2026-11-29): what each requires, what
 # was measured, the status and who judged it; pcbc's reason and the place in the physics file are the detail pane's.
-# The outline's last column takes only the room left, and the findings' text starts well inside its pane, with the
-# sash at SASH of the width on a 1413 pt display (the narrowest measured). The owner can widen any column or drag
-# the sash.
+# The outline's last column takes only the room left: with the sash at SASH of the width, the columns before By leave
+# it its longest word ("statement") on a 1372 pt display, the narrowest measured (the GUI pass of f2e1661 saw By cut to
+# one letter there), and the findings' text starts well inside its pane. The owner can widen any column or drag the
+# sash.
 SASH = 0.6
-TREE_COLUMNS = [("Requirement", 280), ("Required", 130), ("Measured", 110), ("Status", 210), ("By", 160)]
+TREE_COLUMNS = [("Requirement", 240), ("Required", 115), ("Measured", 95), ("Status", 180), ("By", 110)]
+NARROWEST = 1372
+PICK_HINT = "Click the pads in the board in feed order; press Pick pads in order again to stop."
 FINDING_COLUMNS = [("Severity", 55), ("From", 75), ("Code", 120), ("Requirement", 140), ("Measured vs limit", 120), ("Text", 560), ("Place", 240)]
 ACTIVITY_COLUMNS = [("Time", 75), ("By", 120), ("Action", 260), ("Result", 760), ("Took", 70)]
 FROM_CHOICES = ["All", "pcbc", "KiCad DRC", "KiCad ERC"]
@@ -378,6 +381,7 @@ class PhysicsWindow(wx.Frame):
 
     def _detail(self, scrolled):
         self.wraps = []
+        self.wrapped = {}
         self.pages = wx.Simplebook(scrolled)
         self.page_index = {}
         for name in PAGES:
@@ -515,6 +519,7 @@ class PhysicsWindow(wx.Frame):
         self.pick_toggle.Bind(wx.EVT_TOGGLEBUTTON, lambda _e: self.guarded(self.on_pick))
         row.Add(self.pick_toggle, 0)
         s.Add(row, 0, wx.EXPAND | wx.BOTTOM, 6)
+        self.add_pick_hint = self._wrapped(p, s)
         self.add_grid = wx.FlexGridSizer(cols=3, vgap=4, hgap=6)
         self.add_grid.AddGrowableCol(1)
         s.Add(self.add_grid, 0, wx.EXPAND | wx.BOTTOM, 6)
@@ -568,7 +573,9 @@ class PhysicsWindow(wx.Frame):
         ax(self.cancel, "pcbc.run.cancel", "Cancel")
         row.Add(self.cancel, 0, wx.LEFT, 6)
         s.Add(row, 0, wx.EXPAND)
-        self.run_counts = readonly(parent, 2)
+        # The counts and the done line, which wraps to a third line in a narrow window (its changes since the last
+        # Check), so E keeps three lines for them.
+        self.run_counts = readonly(parent, 3)
         s.Add(self.run_counts, 0, wx.EXPAND | wx.TOP, 2)
         self.notice = readonly(parent, 2)
         self.notice.SetForegroundColour(colour("red"))
@@ -585,7 +592,7 @@ class PhysicsWindow(wx.Frame):
         ctrl.ChangeValue(text)
         if ctrl.IsShown() != bool(text):
             ctrl.Show(bool(text))
-            ctrl.GetParent().Layout()
+            self.relayout()
 
     def say(self, text):
         self.notice.ChangeValue(text)
@@ -884,7 +891,7 @@ class PhysicsWindow(wx.Frame):
         self.st_head.SetLabel(r["subject"])
         self.st_rollup.SetLabel(r["rollup"])
         self.st_lock.SetLabel(shim.stated_at(r) + (f"; read-only: {r['read_only']}" if r["read_only"] else ""))
-        body = []
+        body = [f"pcbc: {r['note']}"] if r.get("note") else []
         if r.get("source"):
             body.append(f"source: {r['source']}")
         body.extend(f"{f['code']} ({f['severity']}): {f['message']}" for f in r["facts"])
@@ -1115,16 +1122,20 @@ class PhysicsWindow(wx.Frame):
 
     def on_add_cancel(self):
         self.pick_toggle.SetValue(False)
-        self.pick_timer.Stop()
+        self.on_pick()
         self.show_page("empty")
 
     def on_pick(self):
+        """Pick pads in order on or off. Its instruction is a plain line under the button while it picks, gone when it
+        stops (the GUI pass of f2e1661: it was E's red notice, the error line, and stayed after picking stopped)."""
         if self.pick_toggle.GetValue():
             self.order = []
             self.pick_timer.Start(int(sessions.PICK_S * 1000))
-            self.say("Pick pads in order: click the pads in the board in feed order; press Pick pads in order again to stop")
+            self.add_pick_hint.SetLabel(PICK_HINT)
         else:
             self.pick_timer.Stop()
+            self.add_pick_hint.SetLabel("")
+        self.relayout()
 
     def on_pick_poll(self):
         self.s.pick(self.order, lambda order, nets, refused: wx.CallAfter(self.picked, order, nets, refused))
@@ -1218,11 +1229,32 @@ class PhysicsWindow(wx.Frame):
     def on_detail_size(self, event):
         if event is not None:
             event.Skip()
-        width = max(self.detail.GetClientSize().width - 32, 200)
-        for t in self.wraps:
-            t.Wrap(width)
+        self.relayout()
+
+    def relayout(self):
+        """The detail pane laid out again after its size, its page, or what its page shows changed. The GUI pass of
+        f2e1661 (2026-11-30) saw rows a page added or showed keep their first place until something else laid the frame
+        out: Path's fields stacked at the top, Remove and Keep over the title, a field's words over its value. Each
+        wrapped label is wrapped anew from its own words (wx writes the breaks into the label, so a label first wrapped
+        narrow stayed narrow); the page shown is laid out by its own sizer, which the pane's layout does not reach
+        while the page's size is unchanged; the pane's scrolled size fits the page."""
+        width = self.detail.GetClientSize().width - 32
+        if width > 40:
+            for t in self.wraps:
+                label = t.GetLabel()
+                raw, was = self.wrapped.get(id(t), (None, None))
+                raw = raw if label == was else label
+                t.SetLabel(raw)
+                t.Wrap(width)
+                self.wrapped[id(t)] = (raw, t.GetLabel())
+        page = self.pages.GetCurrentPage()
+        if page is not None:
+            page.InvalidateBestSize()
+        self.pages.InvalidateBestSize()
         self.detail.FitInside()
         self.detail.Layout()
+        if page is not None:
+            page.Layout()
 
     # Polling: its KiCad, requests, and the files the rows read (§34.3.1, §34.3.3), all by the session.
 

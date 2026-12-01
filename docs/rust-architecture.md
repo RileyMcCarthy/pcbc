@@ -8430,7 +8430,7 @@ every marker prints its rule's whole name, the longest 411 characters.
 **The canary states the blind spot.** compile writes a canary rule that KiCad reports on every run that read the file
 (ra §25.9.3, item 1). At R it is renamed:
 
-`pcbc canary: KiCad checks <k> of <n> physics requirements here (<g> are GAP[; Under not drawn: <REF>…]); <n-k>, and part proving, ratings and circuit needs, are judged only by Verify physics [physics <sha12>]`
+`pcbc canary: KiCad checks <k> of <n> physics requirements here (<g> are GAP[; Under not drawn: <REF>…]); <n-k>, and part proving, ratings and circuit needs, are judged only by pcbc's Check [physics <sha12>]` ("Verify physics" until §37.18)
 
 where `<n>` counts the physics file's requirements and `<k>` those KiCad holds whole: every verdict compile gives the
 requirement is of a property KiCad's DRC checks under the written rules (a Net's or Rail's clearance once compile
@@ -10740,6 +10740,7 @@ pure, `flows` and `session` without wx, `window` wx only.
   - The plugin asks `pcbc verify --help` once whether its pcbc has `--progress`: with it, a Check is ten steps (the
     board read, the eight phases, the rows read again), each with the same phase's time in the record before; with an
     older pcbc it is the three steps of before. The window's checks now say *verified* where pcbc's `by` names KiCad.
+    Since item 11, no check the window shows is one pcbc gives `kicad` today.
 - **The package.** Full check's action, entry point and icons are removed (it left with decision 1). P1's Verify
   physics is the PCB editor's **Check** action, with a C tile, and runs the window's Check (`entry.main("check")`). Its
   identifier (`verify`) and entry point (`verify.py`) keep their names, so a toolbar or hotkey the owner set for it
@@ -10832,6 +10833,24 @@ pure, `flows` and `session` without wx, `window` wx only.
     - pcbc's reason appears once, in D, as the doc already had it. Each node also keeps the reason or the field's
       words, and the place, as its `tooltip`; the window draws no per-row tooltip, so D is where they are read.
     - The split opens at `SASH` (60 %) of the window's width, so the five columns fit at 1413 pt.
+11. *Only what pcbc checks from physical properties*, at the owner's word on the next screenshots (2026-11-30): "we
+    dont need to show DRC checks in this view". The doc listed every `verdicts.of` property as a check, KiCad's
+    clearance among them ("verified · by KiCad DRC + pcbc").
+    - Which checks are KiCad's comes from pcbc. Its plan (pcbc-check `verdicts::plan`) hands clearance, separation,
+      length, vias, skew and uncoupled to "KiCad DRC (rules generated from the requirement)". Its judge then measures
+      length and vias on the copper itself, and pcbc-verify computes skew and uncoupled from the members' copper. A
+      clearance or a separation is decided only by whether KiCad's DRC, or the judge, found a clearance item on its
+      nets. So those two are KiCad's: `shim.KICAD_RULE_CHECKS`.
+    - `shim.requirements` leaves them out of every requirement's checks. The tree, each statement's rollup, Needs
+      attention, E's counts and state.json all agree: on flat buck, 12 checks on 9 requirements, not 16 on 10. Net(BOOT),
+      whose only check was its clearance, says "nothing to check" and keeps its `volts`.
+    - The record keeps the verdicts, and Sync rules still writes the rules KiCad's DRC holds them by. Their findings stay
+      under Findings, with From KiCad DRC.
+    - *verified* stays for a pass pcbc says KiCad backs, though pcbc gives `kicad` today only to a clearance.
+    - Tests: `test_kicads_spacing_checks_are_not_the_windows`. The live window test finds no clearance row (and, since
+      §37.18, no spacing verdict in the record).
+    - The owner then had pcbc itself give no verdict for what KiCad's DRC holds (§37.18). The filter stays, for records
+      from an older pcbc.
    - §37.14's tests keep their claims: the same words naming both projects, KiCad asked only for its open documents,
      and pcbc never run. The presses now go through the dispatcher and Full check is gone. "Neither project gained a
      file" excepts the window's own document under `.pcbc/window/`, the one place it writes.
@@ -10863,6 +10882,7 @@ Under `heavy.py`, one run at a time, on the committed tree:
   skipped (`test_package`'s protoc check).
 - `cargo test --workspace`: 951 pass, 48 ignored (the slow tier, `--ignored`, not run here).
 - `cargo clippy --workspace --all-targets -- -D warnings`: clean.
+- Those counts are stage 2's. With the GUI pass's fixes and §37.18, the counts are §37.18's.
 - ruff is clean on every changed Python file.
 
 **Measured**, headless on the pin:
@@ -10893,8 +10913,124 @@ Under `heavy.py`, one run at a time, on the committed tree:
     The window now keeps the set the owner left open and opens them again after each update
     (`test_the_tree_updates_in_place`; the sixteenth mutation).
 
+- **The GUI pass in KiCad**, by the session that started this one, on f2e1661 with this branch's pcbc, in KiCad
+  10.99 on owner/buck, owner/flat/buck and owner/MaD_Edge (2026-11-30). CHECKLIST.md steps 0.5, 9, 10, 12, 14.2, 15,
+  17, 18, 19, 21, 22, 23 (the PCB Jump), 24, 27.2, 27.3, 28, 29, 30 and 31 passed. It found seven faults, each fixed
+  and tested here, worst first:
+  1. *The detail pane was not laid out when its contents changed.* Rows a page added or showed kept their first
+     place until something else laid the frame out: Path's eleven fields at one point over the title, a request's
+     Remove and Keep over "Net EN", a field's words over its value, the stale edit's line over Set. Two causes:
+     - The pane's layout does not reach a page whose size did not change. `relayout` now lays the shown page out by
+       its own sizer after every change.
+     - wx writes a wrap's breaks into the label, so a fixed heading first wrapped while the pane was narrow stayed at
+       about 200 px. Each label is now wrapped anew from its own words.
+
+     `test_the_detail_pane_lays_itself_out_after_each_change` finds no two shown widgets of a page overlapping after
+     each of those changes, and it fails on the old code.
+  2. *A request was refused when its statement was outside the scope shown*: "no field has the key Net(EN).volts"
+     under "nets SW". A request's key is found in the whole file now (`Session._find_in_file`: one `spec show` with
+     no scope, on the read thread). A request's Remove, which waits for the owner, widens the window to the whole
+     file so the statement is there to answer (`test_a_requests_key_is_found_in_the_whole_file_whatever_the_scope`).
+  3. *By was cut to one letter* on the 1372 pt built-in display: the outline's last column takes only the room left.
+     The columns before it are narrower, so By keeps "statement" at that width (`NARROWEST`;
+     `test_by_keeps_its_longest_word_on_the_narrowest_display`, which counts the scroller and each column's spacing
+     and fails on the old widths).
+  4. *Pick pads in order's instruction* was E's red notice, the error line, and stayed after picking stopped. It is
+     a plain line under the button while picking, and gone when picking stops. E keeps three lines for the counts and
+     the done line, which wraps in a narrow window.
+  5. *The canary said "judged only by Verify physics"*: now "by pcbc's Check" (§37.18, the owner's choice).
+  6. *A terminal `pcbc verify` greyed every check*, "the board was edited since", with no edit. The window shows the
+     newest record, as designed, and the owner kept that. But a saved record was compared with KiCad's live text of
+     the board, which is not the file's bytes. A saved record now holds while KiCad has no unsaved board edits and
+     the file is the one judged (`shim.freshness`; `test_a_saved_record_is_stale_only_when_its_board_file_or_kicad_moved_on`).
+  7. *A topology FAIL read as a pass*: Required "≥ 2 count", Measured "2 count", FAIL, the zone carrying two links
+     only in the detail. A FAIL's row shows a measure that breaks its limit. With none, it shows no numbers but "see
+     reason": pcbc's reason opens with copper uuids and runs past 200 characters, so no cell shows it, and the detail
+     pane does (`shim.holds`; `test_a_fail_never_reads_as_a_pass`).
+
+  One more no longer applies: SW's clearance "verified" with "measured nothing" (§37.18).
+
 **Open**
 - pcbc's fast mode, the owner's decision 1: begun in another session, not part of this build (item 1).
-- The GUI pass in KiCad, CHECKLIST.md steps 4-5, 9-32. The GUI KiCad was in use by another session, and screen
-  control of the test window was declined, so nothing was seen of the window run by KiCad.
+- The GUI pass's steps for the seven faults, again in KiCad on the commit that fixes them. Its report names the steps
+  that passed and the faults; which of the other steps it ran is not said.
 - §34.3's text is not rewritten beyond §34.3.5 and §34.6; direction §8's wording is not touched.
+
+### 37.18 pcbc gives no verdict for what KiCad's DRC holds
+
+The owner, on 2026-11-30, after §37.17 item 11 left KiCad's clearance out of the window: "Remove drc checks from pcbc
+too, the goal of pcbc is to check physical properties and uses different tools to make sure that happens. Drc is
+parallel." Asked which checks, the owner chose every check only KiCad's DRC can pass on the routed board, rather than
+spacing alone.
+
+**What changed**
+- **A verdict is pcbc's.** It is a property one of pcbc's own tools can pass or fail on the routed board.
+  `pcbc_check::drc_holds` names what KiCad's DRC holds instead, from the rules pcbc writes, and check's plan gives
+  none of it a verdict:
+  - a net's or rail's clearance;
+  - a KeepAway's separation;
+  - a Pair's length;
+  - a Bus's skew and length;
+  - an Isolation's clearance and creepage.
+- **A requirement left with nothing pcbc judges** ends in its statement verdict, as §5 asks of every requirement:
+  a Net with only `volts=`, a KeepAway, a Bus, an Isolation. Its reason is the GAP or fact that stops it. With none,
+  it says what KiCad's DRC holds: "it states no property pcbc judges: its clearance is KiCad DRC's, beside pcbc".
+  An Isolation's adds that compile does not derive its spacing yet.
+- **The plan names pcbc's own checker** where it named KiCad DRC for a property pcbc measures:
+  - a Path's length and vias: the judge;
+  - a Pair's skew and uncoupled length: verify's pair sections;
+  - span: verify's farthest two pad centres;
+  - current: verify's narrowest cut.
+- **The judge's clearance and separation verdicts are gone**, with what fed only them:
+  - pcbc-judge's `Kicad.clearance_nets`, `Kicad.clearances` and `Clearance`;
+  - verify's `Drc.clearance_nets` and `Drc.clearances`, and their parsing (`nets_named`, `mm_after`);
+  - route's clearance nets.
+
+  The judge still finds clearance items itself (`Judge::clearance_nets`). KiCad's DRC findings stay facts
+  (`verify.drc`, `route.drc`), and the window shows them under Findings.
+- **compile still derives every clearance**, which the rules Sync writes and the canary read.
+  `pcbc_compile::clearance_limits` gives a net's limits, and why any is not derived, without a verdict.
+- **The canary** (§34.4.2, `kicad_holds`) counts a requirement as KiCad's when:
+  - what `drc_holds` names has its rule: a clearance compile derived from the voltage the requirement states, or a
+    separation the judge's numbers hold;
+  - and pcbc judges nothing else of it but an Under whose rule area KiCad has.
+
+  On every requirement it counted before, that is the same count. Its words now end "are judged only by pcbc's
+  Check", the toolbar's name (the owner's choice, §37.17's GUI pass item 5). Verify finds the canary by its start,
+  "pcbc canary:", so a DRC report with the old words still reads.
+- **Placement's lower bound** on a Pair's or Bus's length stays an error fact (`place.length_bound`): no route can
+  meet it. It is no longer a verdict.
+- **`By::Kicad` stays in the model** so records written before still read, but no verdict pcbc writes names it.
+  The window's *verified* (§37.17) has nothing to say on a new record.
+
+**What it supersedes**: §24.6's clearance verdict ("passes only on a finished net with KiCad's DRC run"). §25.10's
+clearance verdict that reads KiCad's DRC and carries its items, nearest first. §37.17's `by` on a clearance, and its
+*verified* by KiCad.
+
+**The window**:
+- `shim.KICAD_RULE_CHECKS` (§37.17 item 11) stays, with creepage added, for records from an older pcbc.
+- A statement verdict is no check row. It is the requirement's note: its rollup says "nothing to check", and the
+  Statement page gives pcbc's reason.
+
+**Tests**:
+- pcbc-check: an Isolation's verdict, and a KeepAway's or barrier's under a GAP, are now the statement verdict,
+  naming what KiCad's DRC holds or the GAP (`isolation_takes_peak_and_rms_apart`,
+  `a_gap_ends_each_verdict_it_stops_in_its_own_fact`).
+- pcbc-compile: `a_clearance_not_derived_is_never_hidden_behind_those_that_are` asks `clearance_limits`, and finds
+  no clearance verdict. `a_bus_skew_length_holds_only_for_members_of_one_velocity` keeps the compiled length and
+  finds the Bus's statement verdict.
+- pcbc-judge: `a_clearance_is_kicad_drcs_and_no_verdict`, in both kits: the statement verdict, whatever the copper
+  and KiCad's run, and the judge's own clearance item.
+- pcbc-place: `a_bus_members_length_is_bounded_through_its_path`: the error fact, and no Bus verdict.
+- pcbc-verify:
+  - `each_judged_verdict_says_who_judged_it_and_progress_leaves_the_record_alone`: no spacing verdict, and every
+    judged verdict by pcbc alone.
+  - The corpus comparison leaves the fixture's DRC verdicts out.
+  - KiCad's corpus recordings are made again (`PCBC_RECORD=1`, the slow tier): only the canary's words, dates and
+    one finding's item order changed, and every canary count is the same.
+  - `expected.verify.json` is written again (`PCBC_EXPECT=1`) and reviewed: 180 clearance verdicts gone, 96
+    statement verdicts added, no fact count changed.
+- pcbc-cli: compile's text lists no clearance verdict, and BOOT's statement verdict.
+- `cargo test --workspace` under `heavy.py`: 950 pass, 48 ignored; clippy clean. The plugin's suite (`PCBC_LIVE=1`, this
+  branch's pcbc): 164 tests, all pass but one skipped.
+

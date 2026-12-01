@@ -6,7 +6,7 @@
 use crate::numbers::Numbers;
 use pcbc_kicad::circuit::testkit::{Part, Sheet};
 use pcbc_model::compiled::Compiled;
-use pcbc_model::{Design, Verdict};
+use pcbc_model::Verdict;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 static N: AtomicUsize = AtomicUsize::new(0);
@@ -17,7 +17,6 @@ pub(crate) type Entry<'a> = (&'a str, &'a str, &'a str, &'a str);
 
 /// A project checked and compiled, and the judge's numbers of it.
 pub(crate) struct Loaded {
-    pub(crate) design: Design,
     pub(crate) verdicts: Vec<Verdict>,
     pub(crate) numbers: Numbers,
 }
@@ -67,5 +66,5 @@ pub(crate) fn load(entries: &[Entry<'_>], parts: &[(&str, &str)], nets: &[(&str,
     };
     let directions = loaded.angles.as_ref().map(|a| a.reduced()).unwrap_or_default();
     let numbers = Numbers::of(&design, compiled.as_ref(), &directions);
-    Loaded { design, verdicts, numbers }
+    Loaded { verdicts, numbers }
 }

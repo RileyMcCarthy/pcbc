@@ -5,7 +5,8 @@ lifetime, DRC exclusions, a window acting on another project, layout). Build it 
 Built 2026-11-29 (stages 1, 2, 3 and 5, and the headless halves of 4 and 6): docs/rust-architecture.md §37.17 records
 what was built and what differs. Open: pcbc's fast mode (decision 1) and the GUI pass in KiCad. At the owner's word,
 the tree's columns in §1 C became Requirement | Required | Measured | Status | By, with no `:line` on a row (§37.17
-item 10).
+item 10), and the window shows no check KiCad's DRC decides, such as a clearance (item 11). pcbc itself gives those no
+verdict now (§37.18).
 
 The owner's goal: "make the interface more user and AI friendly. Set physical parameters, view what has actually been
 confirmed, and some context on its running progress. A good user interface that feels straightforward to use."

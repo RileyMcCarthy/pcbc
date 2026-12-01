@@ -67,7 +67,7 @@ pub fn judge(design: &Design, verdicts: &[Verdict], j: &Judge, k: &KicadBoard, k
         return (out, Vec::new());
     }
     let mut refined = verdicts.to_vec();
-    pcbc_judge::verdicts::refine(&mut refined, design, j, kicad);
+    pcbc_judge::verdicts::refine(&mut refined, j, kicad);
     let mut facts = Vec::new();
     let mut out = Vec::new();
     let loops = crate::loops::Loops::new(design, j, k);

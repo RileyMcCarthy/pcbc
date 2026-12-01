@@ -14,6 +14,7 @@ it writes to `.pcbc/window/state.json` and hands to the window, which draws noth
   to the IPC thread; no IPC and no subprocess.
 Until `start`, nothing is threaded and every method runs where it is called (the tests drive it so)."""
 import fcntl
+import hashlib
 import json
 import os
 import queue
@@ -246,6 +247,8 @@ class Session:
         self.record_at = None
         self.record_key = None
         self.live_sha = None
+        self.board_modified = None
+        self.saved_sha = None
         self.flags = None
         self.held = {"board": None, "sheet": None, "banner": None}
         self.sheet_modified = False
@@ -343,6 +346,7 @@ class Session:
             self.show = doc
             self.watch = shim.stamps(doc["reads"] if doc.get("ok") else [self.physics()], os.stat)
             self._read_record()
+            self.saved_sha = self._saved_sha()
             return doc
 
     def _read_record(self):
@@ -417,9 +421,24 @@ class Session:
         board_moved = self.flags is None or flags[1] != self.flags[1]
         self.flags = flags
         self.sheet_modified = flags[0] == "DMS_MODIFIED"
+        self.board_modified = None if flags[1] is None else flags[1] == "DMS_MODIFIED"
         if self.held["board"] is not None and board_moved:
             self.live_sha = flows.board_sha(self.ipc(lambda c: actions.board_text(c, self.held["board"])))
+            self.saved_sha = self._saved_sha()
         return {"sheet": self.sheet_modified, "live_sha": self.live_sha}
+
+    def _saved_sha(self):
+        """The sha of the board file a saved record judged (`verdicts.board.file`), read now; None with no saved record
+        or no such file. A saved record holds while KiCad has no unsaved board edits and this is the sha it judged."""
+        verdicts = (self.show or {}).get("verdicts") or {}
+        name = (verdicts.get("board") or {}).get("file")
+        if verdicts.get("record") != "saved" or not name:
+            return None
+        try:
+            with open(os.path.join(self.project, name), "rb") as f:
+                return hashlib.sha256(f.read()).hexdigest()
+        except OSError:
+            return None
 
     def banners(self):
         """The attention list (§1 B), each (key, text, action)."""
@@ -461,6 +480,7 @@ class Session:
                 "record": self.record,
                 "record_at": self.record_at,
                 "live_sha": self.live_sha,
+                "saved_board": {"modified": self.board_modified, "sha": self.saved_sha},
                 "attention": self.banners(),
                 "offers": self.offers(),
                 "busy": busy,
@@ -783,8 +803,21 @@ class Session:
             raise shim.Stop("the physics file's rows are not read: nothing to write against")
         return self.show["closure"]["sha"]
 
+    def _find_in_file(self, key):
+        """What a request's key names (§34.3.5: a request acts on the physics file, not on the owner's view): found in
+        the document shown, else, while the window shows a scope, in the whole file's rows (one `spec show` without a
+        scope, on the read thread). (kind, entry, statement), as `shim.find`."""
+        found = shim.find(self.doc or self.document(), key)
+        if found[0] is not None or shim.whole_file(self.scope) or self.pcbc is None:
+            return found
+        whole = flows.run_pcbc(shim.show_command(self.pcbc, self.project, shim.empty_scope()), "spec show", self.env)
+        if not whole.get("ok"):
+            return found
+        gaps = shim.gap_fields(self.lang) if self.lang else set()
+        return shim.find(shim.state_doc({"show": whole, "gaps": gaps, "record": self.record, "record_at": self.record_at, "live_sha": self.live_sha}), key)
+
     def _input(self, key):
-        kind, entry, statement = shim.find(self.doc or self.document(), key)
+        kind, entry, statement = self._find_in_file(key)
         if kind != "input":
             raise shim.Stop(f"no field has the key {key}")
         if not entry["editable"]:
@@ -810,25 +843,36 @@ class Session:
         self._write(verb, rid, by)
 
     def _on_remove(self, request, rid, by):
+        """Remove: the owner's writes at once; a request's waits for the owner's Remove or Keep (decision 2). Its key is
+        found in the whole file (`_find_in_file`); one outside the scope shown widens the window to the whole file, so
+        the owner sees the statement he is asked about. On the read thread, as the whole file's rows are read there."""
         key = request["key"]
-        kind, entry, _ = shim.find(self.doc or self.document(), key)
-        if kind != "statement":
-            self.note(by, "Remove", f"no statement has the key {key}")
-            self.answer(rid, "refused", f"no statement has the key {key}")
-            return
-        if by != "owner":
-            # Decision 2: Remove stays the owner's. The request waits for his Remove or Keep.
-            self.question = {"kind": "remove", "key": key, "at": entry["at"], "expect": request["expect"], "requests": [rid],
-                             "text": f"Remove {key} ({entry['at']})? The commit gate reports baseline.requirement_removed (W)."}
-            self.note(by, "Remove", f"{key}: waiting for the owner's Remove or Keep")
-            self.answer(rid, "awaiting_owner", f"Remove {key} waits for the owner")
-            self.document(move={"tab": "requirements", "selected": key})
-            return
 
-        def verb():
-            return f"Remove {key} ({entry['at']})", shim.remove_command(self.pcbc, self.project, key, request["expect"]), "spec remove", None
+        def job():
+            kind, entry, _ = self._find_in_file(key)
+            if kind != "statement":
+                self.note(by, "Remove", f"no statement has the key {key}")
+                self.answer(rid, "refused", f"no statement has the key {key}")
+                return
+            if by != "owner":
+                if shim.find(self.doc or self.document(), key)[0] is None:
+                    self.scope = shim.empty_scope()
+                    self.refresh()
+                    self.note(by, "Physics window", f"{shim.scope_line(self.scope)}, to show {key}")
+                self.question = {"kind": "remove", "key": key, "at": entry["at"], "expect": request["expect"], "requests": [rid],
+                                 "text": f"Remove {key} ({entry['at']})? The commit gate reports baseline.requirement_removed (W)."}
+                self.note(by, "Remove", f"{key}: waiting for the owner's Remove or Keep")
+                self.answer(rid, "awaiting_owner", f"Remove {key} waits for the owner")
+                self.ui.update(tab="requirements", selected=key)
+                self.document(move={"tab": "requirements", "selected": key})
+                return
 
-        self._write(verb, rid, by)
+            def verb():
+                return f"Remove {key} ({entry['at']})", shim.remove_command(self.pcbc, self.project, key, request["expect"]), "spec remove", None
+
+            self._write(verb, rid, by)
+
+        self._reading(lambda: self._guard(job))
 
     def _on_init(self, request, rid, by):
         self._write(lambda: ("Create physics file", shim.init_command(self.pcbc, self.project), "spec init", None), rid, by)

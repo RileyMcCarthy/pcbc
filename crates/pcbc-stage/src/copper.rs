@@ -350,22 +350,13 @@ pub fn run_with(board: &Path, opts: &Options, version: &str, build: &str, judge_
                 crate::place::design_names(&mut kf, &names);
                 kicad.ran = report.checked;
                 kicad.unconnected = report.unconnected;
-                let back: BTreeMap<String, String> = names.iter().map(|(k, v)| (v.clone(), k.clone())).collect();
-                for f in kf.iter().filter(|f| f.code == "route.drc" && (f.message.contains("KiCad DRC clearance") || f.message.contains("KiCad DRC shorting_items"))) {
-                    for item in &f.items {
-                        if let (Some(a), Some(b)) = (item.find('['), item.find(']')) {
-                            let n = &item[a + 1..b];
-                            kicad.clearance_nets.insert(back.get(n).cloned().unwrap_or_else(|| n.to_string()));
-                        }
-                    }
-                }
                 facts.extend(kf);
                 run.kicad = report;
                 tools = t;
             }
         }
         let mut verdicts = out.verdicts.clone();
-        pcbc_judge::verdicts::refine(&mut verdicts, &l.design, &j, &kicad);
+        pcbc_judge::verdicts::refine(&mut verdicts, &j, &kicad);
         run.verdicts = verdicts;
         let written: Vec<(&str, &[u8])> = vec![
             ("layout.gen.star", gen.as_bytes()),

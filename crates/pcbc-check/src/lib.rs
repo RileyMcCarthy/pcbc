@@ -19,6 +19,7 @@ mod topology;
 mod verdicts;
 
 pub use pcbc_model::codes::{explain, CODES};
+pub use verdicts::drc_holds;
 use pcbc_model::{Design, Fact, Instance, Net, PadRef, PartDef, Pin, Plane, Requirement, Severity, Verdict};
 use serde::Serialize;
 use std::collections::BTreeMap;

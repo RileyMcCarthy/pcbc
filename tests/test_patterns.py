@@ -397,12 +397,19 @@ def _j_of(name: str):
 
 def test_each_patterns_copper_is_an_obstacle_to_the_next_one():
     """C.1: the stage is a single left-to-right pass. Each pattern's copper enters the scene before the
-    next runs, with ids above every existing id, in emission order (A.6)."""
-    plan, _d, _j, _t = _plan("ds2")
-    assert list(plan.ids) == sorted(plan.ids), "Scene.add appends; an item's id never changes under a pattern that already asked about it"
-    assert plan.ids and min(plan.ids) > 0
-    for n, pid in enumerate(plan.ids):
-        assert plan.scene.items[pid].net == plan.pieces[n].net and plan.scene.items[pid].locked, (n, pid)
+    next runs, with ids above every existing id, in emission order (A.6). Asked of every board whose
+    patterns lay copper (blinky, c3_usb and node in the repo; buck lays none; ds2 where it is checked out)."""
+    laid = []
+    for name in ALL:
+        plan, _d, _j, _t = _plan(name)
+        if not plan.ids:
+            continue
+        laid.append(name)
+        assert list(plan.ids) == sorted(plan.ids), (name, "Scene.add appends; an item's id never changes under a pattern that already asked about it")
+        assert min(plan.ids) > 0, name
+        for n, pid in enumerate(plan.ids):
+            assert plan.scene.items[pid].net == plan.pieces[n].net and plan.scene.items[pid].locked, (name, n, pid)
+    assert {"blinky", "c3_usb", "node"} <= set(laid), laid
 
 
 @pytest.mark.skipif("ds2" not in ALL, reason="the DS2 Addon is not checked out here")
@@ -486,13 +493,18 @@ def test_a_via_may_not_sit_in_a_fanout_lane_at_all():
 def test_the_stage_and_the_self_check_exempt_the_same_footprints():
     """The two must agree or a candidate the pattern accepts fails the self-check. Both ask which
     footprints the run **serves** — the ones whose pads it lands on — which is `check_corridors`'
-    question ("unless the net owns an escape in it")."""
+    question ("unless the net owns an escape in it"). Asked of every hop on every board (blinky's LED,
+    c3_usb's and node's CC1 and LED in the repo; ds2's ten where it is checked out)."""
     from pcbc.route_verify import served_refs
 
-    plan, _d, _j, _t = _plan("ds2")
-    for net in sorted(plan.claimed):
-        a, b = terminals(plan.scene, net)
-        assert served_refs(plan.scene, plan.pieces, net, "hop") == frozenset({a.ref, b.ref}), net
+    hops = 0
+    for name in ALL:
+        plan, _d, _j, _t = _plan(name)
+        for net in sorted(plan.claimed):
+            a, b = terminals(plan.scene, net)
+            assert served_refs(plan.scene, plan.pieces, net, "hop") == frozenset({a.ref, b.ref}), (name, net)
+            hops += 1
+    assert hops >= 5, hops
 
 
 # --- B.0: the neck, and the widths a hop writes ---------------------------------------------------

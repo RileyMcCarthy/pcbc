@@ -166,6 +166,8 @@ def _run(exe: str, text: str, nodes, work: Path) -> Op:
     if not raw.exists():
         raise NgspiceError(f"ngspice ({exe}) wrote no rawfile")
     version, got = read_raw(raw.read_bytes())
+    if version == "ngspice":
+        version = _banner_version(exe, env, work)
     volts = {"0": 0.0}
     missing = []
     for n in nodes:
@@ -178,6 +180,23 @@ def _run(exe: str, text: str, nodes, work: Path) -> Op:
     if missing:
         raise NgspiceError(f"ngspice's operating point names no voltage for node(s) {', '.join(missing[:6])}")
     return Op(volts=volts, ngspice=exe, version=version, solver=solver)
+
+
+_BANNER: dict[str, str] = {}
+
+
+def _banner_version(exe: str, env: dict, work: Path) -> str:
+    """The version `exe -v` prints (`** ngspice-42 : Circuit level simulation program`), asked once per program, for an
+    ngspice whose rawfile has no `Command:` line: ngspice 42 (Ubuntu 24.04's) writes none, where 45.2 and 47 write
+    `Command: ngspice-45.2`. Plain "ngspice" when the banner names no version."""
+    if exe not in _BANNER:
+        try:
+            said = subprocess.run([exe, "-v"], cwd=str(work), env=env, capture_output=True, text=True, timeout=TIMEOUT_S).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            said = ""
+        m = re.search(r"\bngspice-[0-9][\w.+~-]*", said)
+        _BANNER[exe] = m.group(0) if m else "ngspice"
+    return _BANNER[exe]
 
 
 def read_raw(data: bytes) -> tuple[str, dict]:

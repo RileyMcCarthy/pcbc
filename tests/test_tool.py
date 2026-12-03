@@ -195,6 +195,7 @@ def test_session_refuses_a_file_board_py_or_a_core_helper_reads_that_moved(tmp_p
     assert _rest_sha(board) != rest
 
 
+@pytest.mark.kicad
 def test_move_rewrites_the_overlay_and_commit_writes_it(tmp_path):
     board = _copy("blinky", tmp_path)
     _ok(["open", str(board), "--from", "core"])
@@ -667,6 +668,7 @@ def _ids(lines):
     return [re.search(r"id='([^']+)'", ln).group(1) for ln in lines]
 
 
+@pytest.mark.kicad
 def test_uncommit_takes_lines_back_into_the_session(tmp_path):
     """Gap 2: undoing or narrowing a commit took a hand edit of layout.core.py. `uncommit NET` / `uncommit c<a>-c<b>`
     takes the lines back into the session as tool pieces (journaled), where they can be ripped or committed again; a
@@ -722,6 +724,7 @@ LED_ROUND = "10.5,11.8;9.75,11.8"
 "10.4,13.2;9.8,13.2" ran on 2446c83's placement)."""
 
 
+@pytest.mark.kicad
 def test_a_reserved_via_spot_is_held_and_committed(tmp_path):
     """Gap 3: no way to keep a future via's spot clear. `route --reserve-via x,y` holds a rule area (the via's
     copper grown by its clearance) in the scene for the search and every later one; `commit` writes it as a core
@@ -942,6 +945,7 @@ def _buck_reserved(tmp_path):
     return board, st0
 
 
+@pytest.mark.kicad
 def test_the_build_keeps_out_of_a_reserved_spot_and_places_buck_as_shown(tmp_path):
     """Trial 3, defects 1 and 2, on the checker's buck case: `reserve 25,15 --net GND`.
     (1) The build placed buck again around the spot (J_IN, R_EN and five more parts moved): it now places every part
@@ -967,6 +971,7 @@ def test_the_build_keeps_out_of_a_reserved_spot_and_places_buck_as_shown(tmp_pat
     assert "name='tool-reserve-GND'" in (board.parent / "layout.core.py").read_text()
 
 
+@pytest.mark.kicad
 def test_commit_shows_a_re_placement_and_refuses_while_check_has_a_fact(tmp_path, monkeypatch):
     """Trial 3, defects 1 and 2, the checker's buck chain with the build given back both of its old faults (the placer
     reads the reserved spot as a placement keepout; relax pulls runs taut with no core rule area in its scene). What the
@@ -1036,6 +1041,7 @@ def test_omit_is_layout_core_only_and_names_a_pattern(tmp_path):
         load_board(board)
 
 
+@pytest.mark.kicad
 def test_a_generated_tap_omitted_or_moved_stays_so_in_the_build(tmp_path):
     """Trial 3, defect 3 (blinky, in process): a ripped generated tap came back at the next preview. `omit g<line>` is
     the AI's lock of its absence (`Omit('tap', 'D1.2')`, written by commit), and the build's pattern stage writes no
@@ -1171,6 +1177,7 @@ placement); the round-4 checker's buckA reserved its spot."""
 FEEDBACK_LONGER = "a path is longer than its length_mm: 5V path C_OUT1.1 -> R_FB_TOP.1 (Path line 50): "
 
 
+@pytest.mark.kicad
 def test_commit_refuses_a_fact_its_lock_makes_worse_on_another_net(buck_built, tmp_path):
     """Round-4 checker, buckA: a GND reservation at the ripped C_IN1.2 tap's spot lengthened the batch's 5V feedback from
     28.745 to 28.894 mm (32.583 to 32.731 on dev-next's placement), and commit wrote it with the fact under facts_not_this_commits (no lock is on 5V). A commit is
@@ -1196,6 +1203,7 @@ def test_commit_refuses_a_fact_its_lock_makes_worse_on_another_net(buck_built, t
     assert com["baseline"]["source"].startswith("built at call t") and com["worse"][0]["kind"] == "worse"
 
 
+@pytest.mark.kicad
 def test_commit_judges_open_links_and_reserve_refuses_another_nets_pad(buck_built, tmp_path):
     """Round-4 checker, buckB: a reservation over R_EN.2 left EN unrouted in the build, and commit wrote it (open links were
     never judged). Pads the baseline's build joins and the commit's build leaves apart now refuse, naming the pads and the
@@ -1222,6 +1230,7 @@ def test_commit_judges_open_links_and_reserve_refuses_another_nets_pad(buck_buil
     assert opened == [f"open: EN: the build of layout.core.py as it is joins R_EN.2, U1.5; this commit's build leaves them apart in 2 groups (R_EN.2 | U1.5), on KiCad's fill (new); the commit's one group of lines: the locks of call t{call}, layout.core.py:{com['first_line']} ({r['h']}) as the commit writes them"], com["facts"]
 
 
+@pytest.mark.kicad
 def test_a_reservation_past_a_fixed_side_is_refused_and_past_a_free_side_shows_the_outline(buck_built, tmp_path):
     """Round-4 checker, buckC/buckE/buckF: a spot past the right side J_OUT fixes was accepted and refused only at preview;
     a spot past the free bottom side grew Edge.Cuts, and the preview gave the routing box's change (0.8 mm for 2.28) or
@@ -1256,6 +1265,7 @@ def c3_built(tmp_path_factory):
     return board, res
 
 
+@pytest.mark.kicad
 def test_commit_names_the_omit_that_opens_nets_and_worsens_the_usb_pair(c3_built, tmp_path):
     """Round-4 checker, c3A: four groups of locks (an Omit of U1.50's tap, C_VBUS.2's here; an Omit of J1.B5's hop; a GND
     via from C_3V3.2; three reservations). The commit's build left CC2 open and put R-X4 on USB_DP; commit wrote it, the
@@ -1318,6 +1328,7 @@ def _thermal(board):
     return sorted(((round(e.piece.a[0], 4), round(e.piece.a[1], 4)), e.h) for e in _session(board).entries if e.origin == "g" and e.piece.reason == "thermal")
 
 
+@pytest.mark.kicad
 def test_a_thermal_via_is_omitted_or_moved_and_the_array_stays(c3_built, tmp_path, monkeypatch):
     """Round-4 checker, nodeA/nodeC (the ESP32-C3-MINI's land, U1.49, on c3_usb here): a thermal via could not be omitted
     (`omit g93` and `omit thermal:U1.49` refused), and a GND via locked at its site re-arranged the array (the pad took its
@@ -1480,6 +1491,7 @@ def test_judge_ranks_the_board_growing_and_excuses_only_a_moves():
     assert excused_outline_rows(rows, base, grown, None) == [], "no move: nothing is excused"
 
 
+@pytest.mark.kicad
 def test_a_move_grows_the_board_as_far_as_the_moves_alone_and_a_lock_no_further(tmp_path):
     """r5: with the board's rect ranked, a Place line may still grow a derived outline on purpose, as far as the build of
     the commit's moves alone does, and a lock no further. blinky: D1 moved 2 mm south grows the bottom 2.7 mm (measured,
@@ -1770,6 +1782,7 @@ def test_verdict_profile_is_the_builds_verdict_and_reads_kicads_unconnected_line
     assert p["parts"] == {} and p["area_mm2"] == {"GND B.Cu": 470.33} and p["unrouted"] == ["VIN"]
 
 
+@pytest.mark.kicad
 def test_a_waypoint_layer_change_lays_its_via_and_routed_means_joined(buck_built, tmp_path, monkeypatch):
     """Round-6 checker, S1buck-try1: `route EN --waypoints "17.088,5.844@B.Cu;17.088,8.638@B.Cu"` said routed, with an
     F.Cu segment ending at the first waypoint and a B.Cu segment starting there and no via (open_after 1); the build then
@@ -1896,6 +1909,7 @@ def test_judge_compares_drc_items_by_identity_and_every_ledger_field():
     assert judge(base, better)["worse"] == [], "fewer, more carried, a smaller board: not worse"
 
 
+@pytest.mark.kicad
 def test_every_field_the_build_reports_is_ranked_must_not_change_or_reported(buck_built):
     """Round-6 checker: fields the build reports were never read by the judge (the worst, via-in-pad blockers, which fab
     refuses). `tool.FIELDS` states for every field of the build's record, its stages' and fab's whether a commit ranks

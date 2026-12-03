@@ -334,9 +334,13 @@ def _vrml_box(path: Path, lo: tuple[float, float, float], hi: tuple[float, float
 
 
 XH_STEP = Path(__file__).resolve().parent.parent / "examples" / "buck" / "components" / "JST" / "B2B-XH-A" / "CONN-TH_B2B-XH-A-LF-SN.step"
+NEEDS_XH_STEP = pytest.mark.skipif(
+    not XH_STEP.exists(), reason="the JST XH STEP is fetched (`pcbc fetch`), not in git: examples/**/*.step is ignored"
+)
 
 
 @pytest.mark.kicad
+@NEEDS_XH_STEP
 def test_the_model_offset_is_easyedas_placement_measured_by_kicad(tmp_path: Path):
     """easyeda2kicad writes `(offset (xyz 0 0 0))` and copies the STEP as EasyEDA serves it; the JST XH
     STEP's own box is centred at (1.25, 2.2505) with its pin tips at z -4.3, and EasyEDA places that
@@ -365,6 +369,7 @@ def test_the_model_offset_is_easyedas_placement_measured_by_kicad(tmp_path: Path
 
 
 @pytest.mark.kicad
+@NEEDS_XH_STEP
 def test_fetch_writes_the_measured_model_offset(tmp_path: Path):
     """`pcbc fetch` keeps the STEP and writes the offset KiCad measured against easyeda2kicad's `.wrl`,
     not easyeda2kicad's (0 0 0)."""

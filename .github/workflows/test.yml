@@ -18,7 +18,45 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ngspice
           ngspice -v
       - run: pip install -e ".[dev]"
-      - run: pytest -q -m "not kicad"
+      - run: pytest -q -m "not kicad" --durations=25
+
+  # The whole suite with KiCad 10 present, as blinky-fab's "Unit tests including kicad" step ran it (`pytest -q`,
+  # PCBC_REQUIRE_KICAD=1: every test, the `kicad` ones included, and every unmarked one that does more when it finds
+  # kicad-cli), spread over eight runners by the tests' measured time (tests/conftest.py --shard,
+  # tests/shard_durations.json). In one step it took more than GitHub's six-hour job limit on main at 666e91d and
+  # 5646bbb, which kills a job with no summary. pytest-timeout fails a test that hangs with its stack instead, after
+  # three hours, half the job limit (the slowest test, in test_tool, took 1 h to 1 h 46 min on the runner).
+  suite-with-kicad:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install KiCad 10 CLI
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends software-properties-common
+          sudo add-apt-repository -y ppa:kicad/kicad-10.0-releases
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends kicad librsvg2-bin ngspice
+          kicad-cli version
+          kicad-cli version | grep -q '^10\.' || { echo "need KiCad 10.x"; exit 1; }
+      - run: pip install -e ".[dev]" pytest-timeout
+      - name: Unit tests including kicad, shard ${{ matrix.shard }} of 8
+        run: pytest -q --tb=short --shard ${{ matrix.shard }}/8 --durations=25 --timeout=10800
+        env:
+          PCBC_REQUIRE_KICAD: "1"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: schematic-pictures-${{ matrix.shard }}
+          path: tests/benchmarks/schematics/out
+          if-no-files-found: ignore
 
   blinky-fab:
     # 24.04: the KiCad 10 PPA builds amd64 only, and a 26.04 runner's apt takes the amd64v3 variant, which only
@@ -39,10 +77,6 @@ jobs:
           kicad-cli version
           kicad-cli version | grep -q '^10\.' || { echo "need KiCad 10.x"; exit 1; }
       - run: pip install -e ".[dev]"
-      - name: Unit tests including kicad
-        run: pytest -q --tb=short
-        env:
-          PCBC_REQUIRE_KICAD: "1"
       - name: Produce blinky KiCad project + JLC package
         run: |
           pcbc check examples/blinky/blinky.py --constraints
@@ -53,40 +87,40 @@ jobs:
           test -f examples/blinky/layout/blinky/fab/bom.csv
           test -d examples/blinky/layout/blinky/fab/gerbers
           grep -q C21190 examples/blinky/layout/blinky/fab/bom.csv
-      - name: c3_usb check + place + review + route (N0 native router leaves VBUS open at J1)
+      - name: c3_usb check + schematic + place + review + route (N0 stops the build short of fab)
         run: |
           pcbc check examples/c3_usb/c3_usb.py --constraints
+          pcbc sch examples/c3_usb/c3_usb.py
           pcbc pcb examples/c3_usb/c3_usb.py
           test -f examples/c3_usb/layout/c3_usb/placed/layout.kicad_pcb
           test -f examples/c3_usb/layout/c3_usb/schematic.kicad_sch
           grep -q USB_DP examples/c3_usb/layout/c3_usb/schematic.kicad_sch
           pcbc review examples/c3_usb/c3_usb.py --no-open
           test -f examples/c3_usb/layout/c3_usb/review/index.html
-          # N0: the build emits and gates the board, then stops on the unrouted net with its problem
-          # files and writes no fab package. When it finishes, this step fails and must be updated.
+          # N0: the build emits and gates the board, then stops short of fab (on an open net or a gate; which one,
+          # and its problem files, test_examples_fab pins) and writes no fab package. When it finishes, this step
+          # fails and must be updated.
           if pcbc build examples/c3_usb/c3_usb.py --force; then echo "c3_usb now routes: restore the fab checks"; exit 1; fi
           test -f examples/c3_usb/layout/c3_usb/routed/layout.kicad_pcb
-          test -f examples/c3_usb/layout/c3_usb/routed/unrouted/VBUS-1.json
           test ! -e examples/c3_usb/layout/c3_usb/fab/bom.csv
-      - name: buck schematic + copper (2 layers, switch node on one layer)
+      - name: buck schematic + copper (2 layers, switch node on one layer; the build stops short of fab)
         run: |
           pcbc check examples/buck/buck.py --constraints
           pcbc sch examples/buck/buck.py
-          pcbc build examples/buck/buck.py --force
-          test -f examples/buck/layout/buck/fab/bom.csv
-      - name: node schematic + copper (31 parts, 4 layers, planes; N0 leaves VBUS open at J1)
+          # The shipped buck's 5V feedback Path routes at about 32.6 mm against its length_mm=15, so the build refuses
+          # before fab (test_tool pins it: "the build of layout.core.py as it is has: a path is longer than its
+          # length_mm"). When it finishes, this step fails and must be updated.
+          if pcbc build examples/buck/buck.py --force; then echo "buck now reaches fab: restore the fab check"; exit 1; fi
+          test -f examples/buck/layout/buck/routed/layout.kicad_pcb
+          test ! -e examples/buck/layout/buck/fab/bom.csv
+      - name: node schematic + copper (31 parts, 4 layers, planes; N0 stops the build short of fab)
         run: |
           pcbc check examples/node/node.py --constraints
           pcbc sch examples/node/node.py
           pcbc pcb examples/node/node.py
           if pcbc build examples/node/node.py --force; then echo "node now routes: restore the fab check"; exit 1; fi
           test -f examples/node/layout/node/routed/layout.kicad_pcb
-          test -f examples/node/layout/node/routed/unrouted/VBUS-1.json
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: schematic-pictures
-          path: tests/benchmarks/schematics/out
+          test ! -e examples/node/layout/node/fab/bom.csv
       - uses: actions/upload-artifact@v4
         with:
           name: blinky-fab

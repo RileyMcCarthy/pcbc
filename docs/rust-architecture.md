@@ -8236,6 +8236,11 @@ The fields come from the physics statement table, which carries what a form need
 - `circuit`: the record's state (`equal`, `changed` or `absent`, ra §32.8), so a changed circuit shows **"The circuit
   changed: Accept"**, which runs `pcbc spec record`;
 - `unbound`: the errors about no statement (above);
+- `parts`: every part a statement of the file names (each row's `names.parts`, in every row, whatever the scope), by
+  reference: its `value`, the Value field, and its `description`, the Description field or null when it is empty or
+  `~`, as KiCad's export of the saved sheet reads them. A reference the circuit does not hold is absent. The window
+  says each part by its value (docs/window-redesign.md §2), so "U1.SW → L1.1" reads "U1.SW (TPS54202DDCR) → L1.1
+  (15uH)";
 - `reads`: every file the answer reads, the paths the window polls (below).
 
 The window shows **"unsaved edits: pcbc reads the saved files"** while the sheet or the board has edits pcbc would not see:
@@ -8367,9 +8372,11 @@ The model's required path stays the CLI's JSON (§34.0, §34.6); the window's su
 owner while the window is open (docs/window-redesign.md §5, as built in §37.17).
 - **Read** `.pcbc/window/state.json` (`pcbc.window.state/1`): written atomically at every change, `seq` rising. It is
   what the window draws: the scope, the record behind the verdicts and whether it still holds (`record.fresh`), the
-  counts, the attention list, every requirement with its checks (pcbc's status, its word, reason, checker and
-  evidence) and inputs (state, value, source, what it owes, whether it may be written), the findings with their keys,
-  the run in progress (`busy`), the question waiting for the owner, the last run and Activity.
+  counts, the attention list, the parts the physics file names with their KiCad values (`parts`), every requirement
+  with its subject in the row's words, its checks (pcbc's status, its word, reason, checker and evidence) and inputs
+  (state, value, source, what it owes, whether it may be written), the findings with their keys and their
+  requirement's words, the run in progress (`busy`), the question waiting for the owner, the last run with each change
+  in words, and Activity.
 - **Change physics**: write `.pcbc/window.request/<name>.json` holding
   `{"schema": "pcbc.window.request/1", "id": "<id>", "action": "set", "key": "Rail(VIN).ripple_mv", "value": "50",
   "cite": "<source>", "expect": "<state.json's closure>"}` (or `add` with statement, positionals, fields, source and
@@ -11130,3 +11137,128 @@ version 2 → 3, `rule_severities` entries for checks the file did not name (KiC
 list had read as `warning`), teardrop and BOM defaults. Its net classes
 (`Default`, `Analog`, `Power`, `Switch`), patterns, `drc_exclusions` and every severity it held were as before, so
 nothing of the declined Sync landed. owner/buck was restored byte-identical afterwards (56 files).
+
+### 37.20 The window names each part by its value
+
+The owner, on 2026-12-02: "U1->l1 isnt clear". A row read "Path on SW: U1.SW → L1.1", which does not say that U1 is
+the TPS54202 buck regulator and L1 its 15 µH inductor. The owner decided that the window names each part by its KiCad
+value. Nobody types anything new: the values come from the schematic pcbc already reads.
+
+**What was built**
+- **pcbc.** `spec show --json` gives `parts` (§34.3.3): every part any statement of the file names, whatever the
+  scope, by reference, with its Value and its Description (null when empty or `~`), as KiCad's export of the saved
+  sheet reads them. The references are the rows' own `names.parts` (`spec::parts`); no key is parsed again. A
+  reference the circuit does not hold is absent. The text output gives no parts.
+- **The window.**
+  - `shim.subject_words(key, parts)` puts each part's value in parentheses after its first mention: "Path on SW:
+    U1.SW (TPS54202DDCR) → L1.1 (15uH)", "Under U1 (TPS54202DDCR)". `shim.part_value` says a part bare when its value
+    is empty, `~` or its reference, or when `parts` does not hold it. A second statement on the same subject, which
+    pcbc numbers (`Path(SW:U1.SW>L1.1)#2`), keeps its number at the end: "… → L1.1 (15uH) #2".
+  - Only the statements whose subject names parts get values (`shim.PART_SUBJECTS`: Path, Loop, Thermal and Under,
+    as pcbc spells their ids). A net never reads as a part: a mains line L1 beside an inductor L1 reads "Rail L1".
+  - Every requirement is worded once, in the document, and every place reads those words:
+    - each requirement's `subject`, which the tree and the detail pane's heads show;
+    - each finding's `subject`, which Findings' Requirement column and the Finding page show. The Finding page gives
+      "requirement: Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH)", then the key and its place on a line of their
+      own, as the Statement page does;
+    - each change's `text` (`shim.changes`, by `shim.change_text`), which the done line and Activity's Check row
+      show. A change is worded when the Check lands, by the parts of the documents before and after it, so a check
+      gone with the last statement naming a part still says the part's value.
+  - Both Requirement columns end a cell too long for them in "…" (`ELLIPSIZE_END`), so a cut row keeps the kind, the
+    net and the first part with its value. wx's default cuts the middle of a cell, where the values sit.
+  - The Statement page's text starts with the statement's parts, one per line (`shim.part_lines`): "U1  TPS54202DDCR
+    — 4.5-28 V in, 2 A synchronous buck, 500 kHz, SOT-23-6".
+  - state.json carries the same `parts` at its top, each requirement's and each finding's `subject`, and each of
+    `last.changes` with its `text` (docs/window-redesign.md §5).
+- **Docs.** §34.3.3 and §34.3.5; docs/window-redesign.md §1 C, E and Tabs and placement, §2 (Parts by their values)
+  and §5; CHECKLIST.md steps 17, 20 and 30.
+
+**Readings of the design**
+- A part is found by where pcbc's ids put parts, not by its name alone: by name, a net named like a part the file
+  names would read as that part.
+- The part lines go in the Statement page's read-only text, above pcbc's note, the source and the facts, rather than
+  in a control of their own. The text sits in its AXValue, as the rest of the pane's does.
+
+**The widths**
+
+The words are longer: "Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH)" is 316 pt wide, 157 pt without its values.
+On the owner's 1372 pt display the tree's earlier widths cut it to "Path on SW: U1.SW (TPS54202DD…". The owner, on
+2026-12-03: "widen the column". A row that names at most two stations shows whole by default, and a longer chain
+ends in "…".
+- The tree's widths are Requirement 336, Required 110, Measured 90, Status 200 and By 110 pt (`TREE_COLUMNS`). The
+  sash starts at 68 % of the window's width (`SASH`).
+- At 1372 pt (`NARROWEST`) the sash stands at 932 pt and the detail pane is 417 pt wide; at 1500 pt, 1020 and 457.
+  By, the last column, takes the room left: 73 pt at 1372, 161 at 1500.
+- The room came from the sash, and 10 pt from Required and Measured. Status gave none: the owner's EdgeBoard needs
+  more than it had (below).
+- What a cell needs, measured in screenshots of the shown window: its words' width and 4 pt; in a top-level row of
+  Requirement, 13 pt, for the disclosure triangle. A point less ends the words in "…". AppKit draws each column 17 pt
+  wider than its width.
+- The longest words, from copies of buck and the EdgeBoard after a Check, in the tree's font:
+  - Requirement: buck's SW Path 316 pt, so 329 needed; buck's Path from C_OUT1.1 to R_FB_TOP.1 309; the EdgeBoard's
+    "Path on +5V: L1.2 (68uH/3A) → C8.1 (0.1uF)" 263; its "Net /MaD_Edge_Sheet3/SC_SRDY" 208; "Under U1
+    (TPS54202DDCR)" 171.
+  - Status: the EdgeBoard's "1 not checked, 4 owed, 2 GAP", bold, 191 pt, so 195 needed. At 180 pt it read "1 not
+    checke…owed, 2 GAP". buck's longest is "1 not checked, 4 owed", 136 pt.
+  - Required: "≥ 0.459063 mm", 98 pt. An Under's lists (its routes 223 pt, its body 301 pt) are cut at any width the
+    pane can give; the input's page in the detail pane gives them.
+  - Measured: "5.64665 mm", 78 pt. By: "statement", italic, 62 pt.
+- Still cut, ending in "…": every chain of three or more stations. buck's are its VIN Path (579 pt), its 5V Path from
+  L1.2 (406) and its Loop (425). The detail pane's head gives their whole words.
+- Findings' Requirement column stays 140 pt: widened, it would push the findings' text off the pane. On buck it
+  reads "Path on SW: U1.SW (…" and "Under U1 (TPS5420…"; on the EdgeBoard, "MaD_Edge.physics.s…", and each Rail's
+  words (186 to 202 pt) are cut the same way. Its Text column starts about 600 pt into the pane, so the wider pane
+  shows about 300 pt of each finding's text at 1372.
+- The narrower detail pane still lays out: at 1372 the Statement page's head fits on one line, U1's part line wraps
+  once, the Check page's text wraps, and the Add page's Path form fits whole.
+
+**Tests**
+- pcbc-cli: `show_gives_each_part_the_file_names_its_value_and_description`. On buck kicad-r1 with §32.A.2, under a
+  scope of FB alone, it gives the eight parts the file names: U1 TPS54202DDCR, L1 15uH, and the connectors'
+  description null. An Under on X9, which the sheet does not hold, leaves `parts` as it was. With the stand-in
+  kicad-cli answering the recorded export with L1's Description made `~` (`common::Project::answering`), L1's
+  description is null; without the `~` rule it is "~", and the test fails.
+- test_shim.py:
+  - `test_a_requirement_in_words`: Path, Loop, Thermal, Under, Rail and Net, each part's value at its first mention,
+    and a numbered second statement.
+  - `test_a_part_with_no_value_to_give_is_said_bare`: an empty value, `~`, the reference, a part `parts` lacks, a
+    net named L1, and the part lines.
+  - `test_every_requirement_is_said_by_its_parts_values`: state.json's `parts`, and the subjects of its requirements
+    and findings.
+  - `test_what_changed_between_two_documents` and `test_a_change_reads_as_its_row_read`: each change's text, a
+    removed Path naming R_FB_TOP still "(100k)", and a numbered requirement's change.
+- test_window.py:
+  - `test_each_part_a_requirement_names_is_said_by_its_value`: the tree row, the Statement page's head and part
+    lines, Findings' column, the Finding page's text, the done line, and the end ellipsis of both Requirement
+    columns.
+  - `test_activity_says_what_a_check_changed_in_the_rows_words` (TheEngine).
+  - `test_a_statement_of_two_stations_shows_whole_on_the_narrowest_display`: at 1372 pt, with the sash where the
+    window puts it, each column holds what the measurements above say its words need. Requirement holds buck's
+    statements of at most two stations and the EdgeBoard's +5V Path and longest net; Status every count and the
+    EdgeBoard's, bold; Required and Measured every limit and measure; By "statement". It fails on the first widths
+    (Requirement 240 pt, 329 needed), and with Status 190, the sash at 60 %, Measured 80 or Required 95, each in a
+    scratch copy.
+- Nine mutations of the plugin's side, each in a scratch copy, are all caught.
+- `fixtures/buck_kicad_r1.show.json` and `buck_kicad_r1.verify_live.json` are recorded again, in one `record.py` run
+  (`PCBC_LIVE=1`, the pin, this branch's pcbc), so the show's verdicts and the record's are one pcbc's. The show's
+  diff is the added `parts`, and what pcbc has given since the fixtures were first recorded:
+  - each verdict's `by`, `checker` and `evidence`, and the record's `at` and `timing_ms` (§37.17, stage 2);
+  - no clearance verdict, and Net(BOOT)'s statement verdict (§37.18).
+
+  The record's diff is the same drift: each verdict's `by`, no clearance verdict (13 verdicts, not 16), Net(BOOT)'s
+  statement verdict, 3 unchecked and `summary.not_checked` 3, and its build stamp and timing. Its facts and open
+  items are unchanged. Three tests read those by hand and match them. The Path's `current` FAIL is by "pcbc", not
+  "—". `test_kicads_spacing_checks_are_not_the_windows` makes an older pcbc's clearance and separation verdicts by
+  hand, and reads Net(BOOT)'s statement verdict from the recording. The other fixtures stay as they were: `record.py`
+  moved them only by KiCad's fresh uuids, §37.18's canary words and clearance verdicts, and pcbc's build stamp, and
+  the tests of this change read none of them.
+
+Under `heavy.py`, one run at a time:
+- `cargo test -p pcbc-cli`: 67 pass, 2 ignored. `cargo clippy -p pcbc-cli --all-targets -- -D warnings`: clean.
+- The plugin's suite with `PCBC_LIVE=1`, on this branch's pcbc: 172 tests, all pass but one skipped (protoc's
+  version, `test_package`).
+- ruff is clean on every changed Python file.
+
+**Open**
+- The GUI pass in KiCad: CHECKLIST.md step 17 checks a row's values against U1's and L1's Symbol Properties, and that
+  the SW Path's row shows whole on the 1372 pt display.

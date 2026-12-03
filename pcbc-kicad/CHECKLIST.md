@@ -162,13 +162,20 @@ the log of every press is `$TMPDIR/pcbc-kicad/<action>-<editor>.log`.
        project"). Close MaD_Edge without saving.
 17. **Selecting SW's copper, and what is confirmed.** (Item 3.) Back on `OWNER/flat/buck` in the PCB editor, press
     **Check**. Select one SW track and the SW via (shift-click), press **Physics window**.
-    **Record:** the rows (expected Net SW, Path on SW: U1.SW → L1.1, Under U1, with no file or line on any row), each
-    statement's counts (e.g. "1 FAIL · 1 pass"), and the run strip's first line (expected "Verdicts: Check · live
-    board, saved sheet and project · <time> · current"). The Path's `current` row reads Required "≥ 0.781437 mm",
-    Measured "0.5 mm", Status FAIL. Select it: the detail pane gives "required ≥ 0.781437 mm · measured 0.5 mm", pcbc's
-    reason word for word, its checker and evidence, and last "Path(SW:U1.SW>L1.1), stated at buck.physics.star:28".
-    Whether the words and colours match (FAIL red and bold, pass green, not checked grey). No row is a clearance or a
-    separation: KiCad's DRC decides those, and its findings are under Findings (§37.17 item 11).
+    **Record:** the rows (expected Net SW, Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH), Under U1 (TPS54202DDCR),
+    with no file or line on any row), each statement's counts (e.g. "1 FAIL · 1 pass"), and the run strip's first line
+    (expected "Verdicts: Check · live board, saved sheet and project · <time> · current"). At the window's first widths
+    the Path's row shows its whole words, with no "…", even on the 1372 pt display: **Record** whether it does, and
+    that the detail pane's head gives the same words when the row is selected. The Path's `current` row reads Required
+    "≥ 0.781437 mm", Measured "0.5 mm", Status FAIL. Select it: the detail pane gives "required ≥ 0.781437 mm ·
+    measured 0.5 mm", pcbc's reason word for word, its checker and evidence, and last "Path(SW:U1.SW>L1.1), stated at
+    buck.physics.star:28". Whether the words and colours match (FAIL red and bold, pass green, not checked grey). No
+    row is a clearance or a separation: KiCad's DRC decides those, and its findings are under Findings (§37.17 item
+    11). Select the Path's own row: the detail pane's text starts with "U1  TPS54202DDCR — 4.5-28 V in, 2 A synchronous
+    buck, 500 kHz, SOT-23-6" and "L1  15uH — 15uH 20% shielded power inductor 7x6.6 mm". In the schematic editor, open
+    U1's and L1's Symbol Properties (E). **Record:** whether each Value and Description there is the one the row and
+    the detail pane give (§37.20). Under Findings, select the `judge.width` FAIL: expected "requirement: Path on SW:
+    U1.SW (TPS54202DDCR) → L1.1 (15uH)", then "Path(SW:U1.SW>L1.1), stated at buck.physics.star:28".
 18. **Pick pads in order.** (Item 4.) Press **Add requirement…**, pick Path, then **Pick pads in order** in the detail
     pane. In the PCB editor click, one at a time, pad 2 of J_IN, pad 2 of C_IN2, pad 1 of U1 (each click selecting
     that pad alone). Press **Pick pads in order** again.
@@ -181,8 +188,11 @@ the log of every press is `$TMPDIR/pcbc-kicad/<action>-<editor>.log`.
 20. **A box and a footprint.** (Item 6.) Drag a box over a 5V track and C_OUT1's two pads, press **Physics
     window**: expected scope "nets 5V, GND; pads C_OUT1:1, C_OUT1:2" (a box over a footprint's pads and its body
     selects the footprint, §34.3.2; if so, record that instead) and rows Ground GND, Rail 5V, the two Paths on 5V and
-    Loop C_IN1.1 → U1.VIN → U1.GND → C_IN1.2. Select L1's footprint alone: expected "nets 5V, SW; parts L1". **Record** both
-    scopes and the first one's rows.
+    Loop C_IN1.1 (22uF) → U1.VIN (TPS54202DDCR) → U1.GND → C_IN1.2. The Path on 5V from C_OUT1.1 to R_FB_TOP.1 names
+    two stations and shows whole. The Loop and the Path from L1.2 name three or more and end in "…" (on the 1372 pt
+    display, "Loop C_IN1.1 (22uF) → U1.VIN (TPS54202DDCR) →…"); select the Loop: the detail pane's head gives its
+    whole words. Select L1's footprint alone: expected "nets 5V, SW; parts L1". **Record** both scopes, the first
+    one's rows, and which rows end in "…".
 21. **A model edit shows within a second.** (Item 7.) With the window open on the whole file, in Terminal append a
     comment to `OWNER/flat/buck/buck.physics.star`, then to `OWNER/flat/buck/h2h_2026_11.star`.
     **Record:** whether the window redraws within about a second each time (state.json's `closure` changes), that the
@@ -247,7 +257,7 @@ the log of every press is `$TMPDIR/pcbc-kicad/<action>-<editor>.log`.
     **Record:** `OWNER/flat/buck/.pcbc/window/response/a-1.json` going from queued or running to done, the Activity
     row "by a-1", and the Check that follows. Then write a-2 with `"action": "remove", "key": "Net(EN)"` and the new
     closure: **Record** that a-2's answer is `awaiting_owner` and the detail pane asks "A request asks: Remove
-    Net(EN) …?"; press **Keep**: a-2 is `declined`.
+    Net EN, stated at buck.physics.star:N? …"; press **Keep**: a-2 is `declined`.
 31. **Sync rules' Apply is yours.** Press **Sync rules**. **Record:** the detail pane's list under "Sync rules will make
     these changes in KiCad's open project:", the warning below it that Ctrl+Z does not undo these changes and closing
     without saving does not discard them, naming the project's `.kicad_pro` (§37.19), and that nothing is pushed until

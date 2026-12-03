@@ -69,16 +69,16 @@ impl Project {
         for ext in ["kicad_pro", "kicad_sch"] {
             std::fs::copy(from.join(format!("{stem}.{ext}")), dir.join(format!("{stem}.{ext}"))).unwrap();
         }
-        let calls = tools.join("calls");
-        let script = format!(
-            "#!/bin/sh\necho call >> '{}'\nwhile [ $# -gt 0 ]; do if [ \"$1\" = -o ]; then out=$2; fi; shift; done\ncat '{}' > \"$out\"\n",
-            calls.display(),
-            answer.display()
-        );
-        std::fs::create_dir_all(tools.join("MacOS")).unwrap();
-        std::fs::write(tools.join("MacOS/kicad-cli"), script).unwrap();
-        std::fs::set_permissions(tools.join("MacOS/kicad-cli"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        stand_in(&tools, answer);
         Project { dir, tools, stem }
+    }
+
+    /// The stand-in kicad-cli answering with `export` in place of the recorded export.
+    pub fn answering(self, export: &str) -> Project {
+        let answer = self.tools.join("export.net");
+        std::fs::write(&answer, export).unwrap();
+        stand_in(&self.tools, &answer);
+        self
     }
 
     /// The corpus's part library, as `components/` beside the physics file.
@@ -126,6 +126,18 @@ impl Project {
         let (code, out, err) = self.run(&all);
         (code, serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}{err}")))
     }
+}
+
+/// The stand-in kicad-cli in `tools`: it counts its calls and writes `answer` where it is told to write the export.
+fn stand_in(tools: &Path, answer: &Path) {
+    let script = format!(
+        "#!/bin/sh\necho call >> '{}'\nwhile [ $# -gt 0 ]; do if [ \"$1\" = -o ]; then out=$2; fi; shift; done\ncat '{}' > \"$out\"\n",
+        tools.join("calls").display(),
+        answer.display()
+    );
+    std::fs::create_dir_all(tools.join("MacOS")).unwrap();
+    std::fs::write(tools.join("MacOS/kicad-cli"), script).unwrap();
+    std::fs::set_permissions(tools.join("MacOS/kicad-cli"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
 }
 
 impl Drop for Project {

@@ -859,8 +859,8 @@ class Session:
                     self.scope = shim.empty_scope()
                     self.refresh()
                     self.note(by, "Physics window", f"{shim.scope_line(self.scope)}, to show {key}")
-                self.question = {"kind": "remove", "key": key, "at": entry["at"], "expect": request["expect"], "requests": [rid],
-                                 "text": f"Remove {key} ({entry['at']})? The commit gate reports baseline.requirement_removed (W)."}
+                self.question = {"kind": "remove", "key": key, "subject": entry["subject"], "at": entry["at"], "expect": request["expect"],
+                                 "requests": [rid], "text": shim.remove_text(entry)}
                 self.note(by, "Remove", f"{key}: waiting for the owner's Remove or Keep")
                 self.answer(rid, "awaiting_owner", f"Remove {key} waits for the owner")
                 self.ui.update(tab="requirements", selected=key)
@@ -868,7 +868,7 @@ class Session:
                 return
 
             def verb():
-                return f"Remove {key} ({entry['at']})", shim.remove_command(self.pcbc, self.project, key, request["expect"]), "spec remove", None
+                return f"Remove {entry['subject']}, stated at {entry['at']}", shim.remove_command(self.pcbc, self.project, key, request["expect"]), "spec remove", None
 
             self._write(verb, rid, by)
 
@@ -911,7 +911,7 @@ class Session:
                 key = q["key"]
 
                 def verb():
-                    return f"Remove {key} ({q['at']})", shim.remove_command(self.pcbc, self.project, key, q["expect"]), "spec remove", None
+                    return f"Remove {q['subject']}, stated at {q['at']}", shim.remove_command(self.pcbc, self.project, key, q["expect"]), "spec remove", None
 
                 self._write(verb, q["requests"][0], by)
             else:
@@ -1043,7 +1043,7 @@ class Session:
         said = shim.counts_line(c)
         self.last = {"action": "check", "request": self.busy.get("request"), "ended": _now(), "ok": bool((r.doc or {}).get("ok")), "timing_ms": timing,
                      "changes": changes, "said": said, "took_ms": round(took * 1e3)}
-        self.note(item["by"], "Check", said + ("; " + "; ".join(shim.change_text(x) for x in changes) if changes else ""), _took(took))
+        self.note(item["by"], "Check", said + ("; " + "; ".join(x["text"] for x in changes) if changes else ""), _took(took))
         for rq in item["requests"]:
             self.answer(rq, "done", said)
 

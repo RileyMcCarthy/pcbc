@@ -534,7 +534,7 @@ class TheWxWindow(unittest.TestCase):
         self.assertEqual(self.node(w, "Net(SW)"), ["Net SW", "", "", "1 pass", ""])
         self.assertEqual(self.node(w, "Net(SW)!0")[::3], ["switch.no_input", "warning"])
         self.assertEqual(self.node(w, "Net(SW).volts"), ["volts", "12 V", "", "", "own"])
-        self.assertEqual(self.node(w, "Path(SW:U1.SW>L1.1)#current"), ["current", "≥ 0.781437 mm", "0.5 mm", "FAIL", "—"])
+        self.assertEqual(self.node(w, "Path(SW:U1.SW>L1.1)#current"), ["current", "≥ 0.781437 mm", "0.5 mm", "FAIL", "pcbc"])
         self.assertEqual([w.tree.GetColumn(i).GetTitle() for i in range(5)], ["Requirement", "Required", "Measured", "Status", "By"])
         self.assertTrue(w.tree.IsExpanded(w.model.item("Net(SW)")))
         self.assertFalse(w.tree.IsExpanded(w.model.item("Net(SW).~")), "the inputs not stated stay closed")
@@ -610,6 +610,52 @@ class TheWxWindow(unittest.TestCase):
         self.assertIn("done 18:13:57 in 4.2 s (pcbc verify 4.1 s)", w.run_counts.GetValue(), "a pcbc that names no phase: its run is one step")
         w.Destroy()
 
+    def test_each_part_a_requirement_names_is_said_by_its_value(self):
+        """The owner, 2026-12-02: "U1->l1 isnt clear". The same requirement reads the same in its tree row, the detail
+        pane's head, Findings' Requirement column, the Finding page and the done line: each part followed by its KiCad
+        value at its first mention. A Requirement cell too long for its column ends in "…", keeping the kind, the net and
+        the first part with its value. The Statement page lists the statement's parts, one line each, with the
+        Description where KiCad has one (buck kicad-r1's connectors have none); a statement naming no part lists none."""
+        import window
+
+        w = self.window()
+        requirement = [w.tree.GetColumn(0), w.findings.GetColumn([name for name, _ in window.FINDING_COLUMNS].index("Requirement"))]
+        self.assertEqual([c.GetTitle() for c in requirement], ["Requirement", "Requirement"])
+        self.assertEqual([c.GetRenderer().GetEllipsizeMode() for c in requirement], [self.wx.ELLIPSIZE_END] * 2)
+        path, words = "Path(SW:U1.SW>L1.1)", "Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH)"
+        self.assertEqual(self.node(w, path)[0], words)
+        w.apply_move({"tab": "requirements", "selected": path})
+        self.assertEqual((w.page, w.st_head.GetLabel().replace("\n", " ")), ("statement", words))
+        self.assertEqual(w.st_body.GetValue().split("\n")[:2], [
+            "U1  TPS54202DDCR — 4.5-28 V in, 2 A synchronous buck, 500 kHz, SOT-23-6",
+            "L1  15uH — 15uH 20% shielded power inductor 7x6.6 mm",
+        ])
+        self.assertTrue(w.st_body.GetValue().split("\n")[2].startswith("source: SPEC-buck item 7 (line 46)"))
+        w.apply_move({"tab": "requirements", "selected": "Path(5V:L1.2>C_OUT1.1>J_OUT.1)"})
+        self.assertEqual(w.st_body.GetValue().split("\n")[:3], ["L1  15uH — 15uH 20% shielded power inductor 7x6.6 mm", "C_OUT1  22uF — 22uF 25V X5R 0805", "J_OUT  B2B-XH-A"])
+        w.apply_move({"tab": "requirements", "selected": "Net(SW)"})
+        self.assertTrue(w.st_body.GetValue().startswith("source: SPEC-buck item 5 (line 43)"), w.st_body.GetValue())
+        rows = [f["req"] for f in w.finding_rows]
+        self.assertEqual(w.findings.GetTextValue(rows.index(path), 3), words)
+        self.assertEqual(w.findings.GetTextValue(rows.index("Under(U1)"), 3), "Under U1 (TPS54202DDCR)")
+        self.assertEqual(w.findings.GetTextValue(rows.index("Rail(VIN)"), 3), "Rail VIN")
+        width = next(f for f in w.finding_rows if f["req"] == path and f["code"] == "judge.width")
+        w.apply_move({"tab": "findings", "selected": width["key"]})
+        # The place is the record's: `verify_live` is the corpus arm's own Check, whose physics file loads buck_reqs.star.
+        self.assertEqual((w.page, w.fi_body.GetValue()), ("finding", "\n".join([
+            "U1.2->L1.1 fail: 0.5 mm narrowest against 0.781437 mm",
+            "",
+            "measured: 0.5 mm against 0.781437 mm",
+            f"requirement: {words}",
+            "Path(SW:U1.SW>L1.1), stated at buck_reqs.star:47",
+            "place: Segment 4b45e822-76ff-4cf4-8b32-7f3ae30630c4",
+        ])))
+        after = json.loads(json.dumps(w.doc))
+        next(c for r in after["requirements"] if r["key"] == path for c in r["checks"] if c["property"] == "current")["status"] = "pass"
+        w.render(w.s.doc(last={"action": "check", "ok": True, "ended": "18:13:57", "timing_ms": {"total": 4210}, "changes": shim.changes(w.doc, after)}))
+        self.assertTrue(w.run_counts.GetValue().endswith(f" · since the previous Check: {words} · current FAIL → pass"), w.run_counts.GetValue())
+        w.Destroy()
+
     def test_the_run_strip_stays_in_the_window_and_leaves_the_rows_their_height(self):
         """Bug 6's notes, now E: its lines are read-only texts of fixed height, as wide as the window, so a long line
         neither runs off the window nor takes the rows' height."""
@@ -639,7 +685,7 @@ class TheWxWindow(unittest.TestCase):
         with NoModal():
             w.apply_move({"tab": "requirements", "selected": "Net(EN)"})
             w.on_remove_ask()
-            self.assertEqual(w.st_confirm.GetLabel().replace("\n", " "), "Remove Net(EN) (buck.physics.star:26)? The commit gate reports baseline.requirement_removed (W).")
+            self.assertEqual(w.st_confirm.GetLabel().replace("\n", " "), "Remove Net EN, stated at buck.physics.star:26? The commit gate reports baseline.requirement_removed (W).")
             self.assertTrue(w.st_yes.IsShown() and w.st_no.IsShown())
             w.on_remove_answer(False)
             self.assertEqual(w.s.requests, [], "Keep removes nothing")
@@ -672,8 +718,9 @@ class TheWxWindow(unittest.TestCase):
         over its value and button, the stale edit's line over Set). After each change no two shown widgets of the page
         overlap, with no Layout called here; a heading wraps to the pane, not to the width it first had, Sync's warning
         too, though it is set only when its question comes."""
-        w = self.window(question={"kind": "remove", "key": "Net(EN)", "at": "buck.physics.star:26", "expect": "x", "requests": ["a-2"],
-                                  "text": "Remove Net(EN) (buck.physics.star:26)? The commit gate reports baseline.requirement_removed (W)."})
+        w = self.window(question={"kind": "remove", "key": "Net(EN)", "subject": "Net EN", "at": "buck.physics.star:26", "expect": "x",
+                                  "requests": ["a-2"],
+                                  "text": "Remove Net EN, stated at buck.physics.star:26? The commit gate reports baseline.requirement_removed (W)."})
         w.SetSize((1500, 860))
         w.SendSizeEvent()
 
@@ -730,7 +777,7 @@ class TheWxWindow(unittest.TestCase):
         self.assertEqual(w.page, "check")
         w.show_page("sync")
         w.on_sync_answer(False)
-        self.assertEqual((w.page, w.check_head.GetLabel()), ("check", "Path on SW: U1.SW → L1.1 · current"))
+        self.assertEqual((w.page, w.check_head.GetLabel().replace("\n", " ")), ("check", "Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH) · current"))
         self.assertEqual(w.s.requests[-1]["action"], "answer")
         w.on_add()
         w.on_add_cancel()
@@ -756,6 +803,40 @@ class TheWxWindow(unittest.TestCase):
         # (AppKit's intercell spacing, 3 pt, and the cell's own inset): about 6 pt a column.
         need = w.tree.GetTextExtent("statement").width + self.wx.SystemSettings.GetMetric(self.wx.SYS_VSCROLL_X) + 6 * len(window.TREE_COLUMNS)
         self.assertGreater(left, need, (w.tree.GetClientSize(), [w.tree.GetColumn(i).GetWidth() for i in range(5)]))
+        w.Destroy()
+
+    def test_a_statement_of_two_stations_shows_whole_on_the_narrowest_display(self):
+        """The owner, 2026-12-03, on the 1372 pt display where buck's SW Path read "Path on SW: U1.SW (TPS54202DD…":
+        "widen the column". With the window that wide and the sash where the window puts it, Requirement shows whole
+        every statement that names at most two stations, buck's and the owner's EdgeBoard's; Status every count the two
+        boards give, bold where it is drawn bold; Required and Measured every limit and measure (a list, such as an
+        Under's body, is the detail pane's); By its longest word. Screenshots of the shown window measured what a cell
+        needs: its words' width and 4 pt, and 13 pt in a top-level row of Requirement, for its disclosure triangle; a
+        point less ends the words in "…"."""
+        import window
+
+        w = self.window()
+        w.SetSize((window.NARROWEST, 860))
+        w.split.SetSashPosition(int(window.NARROWEST * window.SASH))
+        w.SendSizeEvent()
+        widths = [w.tree.GetColumn(i).GetWidth() for i in range(len(window.TREE_COLUMNS))]
+
+        def need(words, look=shim.PLAIN, inset=4):
+            font = w.tree.GetFont()
+            font = font.Bold() if look["bold"] else font
+            font = font.Italic() if look["italic"] else font
+            return w.tree.GetFullTextExtent(words, font)[0] + inset
+
+        two = [n["cols"][0] for n in w.model.order if n["kind"] == "statement" and n["cols"][0].count("→") <= 1]
+        self.assertIn("Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH)", two)
+        # The owner's EdgeBoard (Hardware/EdgeBoard/KiCad, 2026-12-03): its two-station Path, its longest net, its
+        # longest counts.
+        for words in [*two, "Path on +5V: L1.2 (68uH/3A) → C8.1 (0.1uF)", "Net /MaD_Edge_Sheet3/SC_SRDY"]:
+            self.assertGreaterEqual(widths[0], need(words, inset=13), (words, widths))
+        cells = [(col, n["cols"][col], n["looks"][col]) for n in w.model.order for col in (1, 2, 3) if not n["cols"][col].startswith("[")]
+        for col, words, look in [*cells, (3, "1 not checked, 4 owed, 2 GAP", shim.look("red", bold=True))]:
+            self.assertGreaterEqual(widths[col], need(words, look), (words, widths))
+        self.assertGreaterEqual(widths[4], need("statement", shim.look(italic=True)), widths)
         w.Destroy()
 
     def test_pick_pads_in_order_says_how_while_it_picks_and_no_more(self):
@@ -1242,6 +1323,23 @@ class TheEngine(unittest.TestCase):
         self.s.flags = ("x", "y")
         self.s.ipc.submit(lambda _c: self.s._look_job())
         self.until(lambda: self.s.doc["record"]["fresh"] == "board_edited", "the edited board was not seen")
+
+    def test_activity_says_what_a_check_changed_in_the_rows_words(self):
+        """§4 After a run: a Check's Activity row names each check whose status changed since the Check before, its
+        requirement in the words its row shows, each part with its value."""
+        self.s.dispatch({"action": "check", "id": "c-1"})
+        self.idle()
+        show = fixture("show")
+        path = next(s for s in show["statements"] if s["ids"] == ["Path(SW:U1.SW>L1.1)"])
+        next(v for v in path["verdicts"]["of"] if v["property"] == "current")["status"] = "pass"
+        self.env["FAKE_SHOW"] = os.path.join(self.project, "show.json")
+        with open(self.env["FAKE_SHOW"], "w", encoding="utf-8") as f:
+            json.dump(show, f)
+        self.s.dispatch({"action": "check", "id": "c-2"})
+        self.until(lambda: (self.answer("c-2") or {}).get("state") == "done", "the second check was not answered")
+        self.idle()
+        said = shim.counts_line(self.s.doc["counts"])
+        self.assertEqual(self.s.activity[-1]["result"], f"{said}; Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH) · current FAIL → pass")
 
     def test_cancel_ends_pcbcs_process_group_and_the_record_before_stays(self):
         self.s.dispatch({"action": "check", "id": "c-1"})

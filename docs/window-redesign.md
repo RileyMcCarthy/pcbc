@@ -6,7 +6,8 @@ Built 2026-11-29 (stages 1, 2, 3 and 5, and the headless halves of 4 and 6): doc
 what was built and what differs. Open: pcbc's fast mode (decision 1) and the GUI pass in KiCad. At the owner's word,
 the tree's columns in §1 C became Requirement | Required | Measured | Status | By, with no `:line` on a row (§37.17
 item 10), and the window shows no check KiCad's DRC decides, such as a clearance (item 11). pcbc itself gives those no
-verdict now (§37.18).
+verdict now (§37.18). Each row names its parts by their KiCad values, and the tree's Requirement column shows a
+statement of two stations whole on the owner's narrowest display (§2 Parts by their values, §37.20).
 
 The owner's goal: "make the interface more user and AI friendly. Set physical parameters, view what has actually been
 confirmed, and some context on its running progress. A good user interface that feels straightforward to use."
@@ -115,8 +116,8 @@ While a Check runs, E becomes:
   - The statement row carries `:line`, plus "read-only" when that applies. The reason appears once, in D and in the
     tooltip, never in every cell.
 - **Findings:** a native list.
-  - Columns: Severity | From (pcbc / KiCad DRC / KiCad ERC) | Code | Requirement (file:line) | Measured vs limit |
-    Text | Place.
+  - Columns: Severity | From (pcbc / KiCad DRC / KiCad ERC) | Code | Requirement (its row's words, §2) | Measured vs
+    limit | Text | Place.
   - A From filter. Double-click or Return jumps.
   - Every row comes from the one Check record, so its header names the record's time and nothing else.
 - **Activity:** one row per press, request, write, refusal or stop.
@@ -130,14 +131,17 @@ While a Check runs, E becomes:
 **E. Run strip**
 - Line 1 names the record behind the verdicts, or shows progress while a Check runs.
 - Line 2 gives labelled counts. After a run it reads, e.g., "done 18:13:57 in 4.2 s (circuit 0.9 s · KiCad ERC 0.9 s
-  · KiCad DRC 1.2 s · judge 0.1 s) · since the previous Check: Path(SW:U1.SW>L1.1)#current pass → FAIL".
+  · KiCad DRC 1.2 s · judge 0.1 s) · since the previous Check: Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH) · current
+  pass → FAIL".
 - E replaces `wx.StatusBar`, which draws itself on macOS.
 
 **Tabs and placement**
 - Tabs never switch by themselves. A Physics window press selects Requirements and the first row in scope.
 - The window shows at once on the first press, with E running, rather than staying hidden until the check ends.
 - It is placed on the screen of the pointer, inside that screen's visible area. Dialogs open over the window.
-- The splitter sash starts at wx's default, and the owner's drag is kept for the session.
+- The splitter sash starts at 68 % of the window's width (`SASH`), and the owner's drag is kept for the session.
+- The tree's widths are set for the owner's narrowest display, 1372 pt wide (§2 Parts by their values). Every column
+  can be widened.
 
 ## 2. Status vocabulary
 
@@ -165,6 +169,27 @@ with `wx.SystemSettings.GetAppearance().IsDark()`.
 
 **Statement rows** show counts, never one verdict: "1 FAIL · 1 pass", ", 4 owed", ", 1 GAP", coloured by the worst
 item. "nothing to check" (grey italic) when `verdicts.of` is empty. "not checked yet" when no record exists.
+
+**Parts by their values.** A statement row says its requirement in words, and each part it names carries its KiCad
+value in parentheses at its first mention:
+- "Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH)";
+- "Loop C_IN1.1 (22uF) → U1.VIN (TPS54202DDCR) → U1.GND → C_IN1.2";
+- "Under U1 (TPS54202DDCR)".
+
+A statement that names only nets has no values: "Rail VIN", "Net SW". A part is said bare when its value is empty, `~`
+or its own reference, or when the saved sheet's circuit does not hold it. A second statement on the same subject keeps
+pcbc's number at the end: "Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH) #2". The values are `spec show`'s `parts`,
+read from the KiCad schematic, so nobody types them (§34.3.3).
+
+The same requirement says the same words everywhere: its row, the detail pane's heads, Findings' Requirement column,
+the Finding page ("requirement: Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH)", then its key and place), the done
+line and Activity. A change is worded when the Check lands, by the parts of the documents before and after it, so a
+removed statement still names its parts' values. On a 1372 pt display the tree's Requirement column shows whole every
+statement that names at most two stations, such as the Path on SW above (the owner, 2026-12-03). A longer chain, such
+as the Loop above, ends in "…": it keeps the kind, the net and the first part with its value, and the detail pane's
+head gives the whole words. Findings' Requirement column is narrower and cuts sooner, the same way. The Statement page
+lists the statement's parts, one per line, the description only when the symbol has one: "U1  TPS54202DDCR — 4.5-28 V
+in, 2 A synchronous buck, 500 kHz, SOT-23-6".
 
 **Input rows**
 
@@ -221,7 +246,7 @@ write and then a queued Check (decision 3).
   not sent.
 - Source, then [Add] [Cancel].
 
-**Remove requirement** (Statement page): an inline confirm, "Remove Path(SW:U1.SW>L1.1) (buck.physics.star:28)? The
+**Remove requirement** (Statement page): an inline confirm, "Remove Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH), stated at buck.physics.star:28? The
 commit gate reports baseline.requirement_removed (W)." [Remove] [Keep].
 
 **Sync review** (D page):
@@ -267,7 +292,7 @@ FileDialog, opened through `CallAfter` so that AXPress returns. It is the only m
   previous record survives, because the record is written to a staging folder and renamed into place under an flock.
   Activity logs "cancelled at step i of n".
 - **After a run:** each check whose status changed carries a "changed" marker until the next run. `shim.changes`
-  compares (key → status) between two documents.
+  compares (key → status) between two documents and words each change, its requirement as §2 says it.
 
 ## 5. AI surface
 
@@ -284,16 +309,22 @@ the owner.
  "record":{"file":".pcbc/verify/live/record.json","at":"2026-11-29T18:13:56","fresh":"current|stale_physics|board_edited"},
  "counts":{"requirements":10,"checks":16,"pass":10,"verified":6,"fail":4,"not_checked":2,"owed":8,"gap":0,"no_source":0,"errors":18,"warnings":60},
  "attention":[{"key":"rules.absent","text":"KiCad has no pcbc rules yet","action":"sync"}],
- "requirements":[{"key":"Path(SW:U1.SW>L1.1)","at":"buck.physics.star:28","editable":true,"read_only":null,"rollup":"1 FAIL · 1 pass","facts":[],
+ "parts":{"L1":{"value":"15uH","description":"15uH 20% shielded power inductor 7x6.6 mm"},"U1":{"value":"TPS54202DDCR","description":"4.5-28 V in, 2 A synchronous buck, 500 kHz, SOT-23-6"},…},
+ "requirements":[{"key":"Path(SW:U1.SW>L1.1)","subject":"Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH)","at":"buck.physics.star:28","editable":true,"read_only":null,"rollup":"1 FAIL · 1 pass","facts":[],
    "checks":[{"key":"Path(SW:U1.SW>L1.1)#current","status":"fail","word":"FAIL","by":["pcbc"],"reason":"U1.2->L1.1 fail: 0.5 mm narrowest against 0.781437 mm","measured":{"value":0.5,"unit":"mm"},"limit":{"value":0.781437,"unit":"mm"},"fresh":"current","findings":["p:3c9a1f"]}],
    "inputs":[{"key":"Path(SW:U1.SW>L1.1).amps","state":"set","text":"2","value":2,"unit":"A","source":{"text":"SPEC-buck item 7 …","from":"statement"},"owes":null,"cite_required":true,"gap_allowed":false,"editable":true}]}],
- "findings":[{"key":"p:3c9a1f","from":"pcbc","severity":"fail","code":"judge.width","req":"Path(SW:U1.SW>L1.1)","property":"current","measure":"0.5 mm against 0.781437 mm","physics":"buck.physics.star:28","jump":["4b45e822-…"]}],
+ "findings":[{"key":"p:3c9a1f","from":"pcbc","severity":"fail","code":"judge.width","req":"Path(SW:U1.SW>L1.1)","subject":"Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH)","property":"current","measure":"0.5 mm against 0.781437 mm","physics":"buck.physics.star:28","jump":["4b45e822-…"]}],
  "busy":{"request":"k-17","action":"check","step":5,"of":6,"name":"KiCad DRC on pcbc's copy","elapsed_ms":620,"last_ms":1170,"cancellable":true,"queued":["check"]},
  "question":null,
- "last":{"action":"check","request":"k-16","ended":"…","ok":false,"timing_ms":{"board":30,"circuit":893,"kicad.erc":876,"kicad.drc":1171,"total":4210},"changes":[{"key":"Path(SW:U1.SW>L1.1)#current","was":"pass","now":"fail"}]},
+ "last":{"action":"check","request":"k-16","ended":"…","ok":false,"timing_ms":{"board":30,"circuit":893,"kicad.erc":876,"kicad.drc":1171,"total":4210},"changes":[{"key":"Path(SW:U1.SW>L1.1)#current","was":"pass","now":"fail","text":"Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH) · current pass → FAIL"}]},
  "activity":[{"at":"…","by":"owner","action":"Check","result":"…"}],
  "accepts":["window","select","check","sync","cancel","jump","set","add","remove","accept","init"]}
 ```
+
+`parts` is `spec show`'s: every part the physics file names, by reference, with its KiCad value and description. A
+requirement's `subject` is its row's words, each part with its value (§2 Parts by their values); a finding's `subject`
+is its requirement's words (null when it names none), and each of `last.changes` carries its `text`, the words the
+done line and Activity say. An agent reads what the owner reads.
 
 **Stable keys**
 

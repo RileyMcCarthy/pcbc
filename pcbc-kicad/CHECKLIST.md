@@ -53,7 +53,8 @@ Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-
    1. With `OWNER/MaD_Edge/MaD_Edge.kicad_pro` open in the PCB editor, open File > Board Setup and note (screenshot)
       Net Classes (`Power`, `Default` and the 23 patterns), Constraints, and Violation Severity. Close it with Cancel.
    2. Press **Sync rules**. A window "pcbc: Sync rules" lists the changes. **Record:** that it appeared before anything
-      changed, and its text (copy it).
+      changed, and its text (copy it). Its first line, seen without scrolling, should say that Ctrl+Z does not undo
+      these changes and closing without saving does not discard them, naming `MaD_Edge.kicad_pro` (bug 3, §37.19).
    3. Press **Cancel**. Open Board Setup: **Record** that nothing changed (the physics window's Findings tab says "the
       live changes were not applied").
    4. Press **Sync rules** again, then **Apply**. Open Board Setup. **Record:** each listed change is there (the

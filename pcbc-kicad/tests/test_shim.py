@@ -300,11 +300,23 @@ class TheSync(unittest.TestCase):
         self.assertEqual(plan["lines"], ["pattern ^OLD$ removed"])
         self.assertEqual(len(plan["kept"]), 2)
         self.assertEqual(plan["kept"][1], "severity of via_stitch_overlap: KiCad's API names no check for it")
-        listed = shim.sync_list(plan)
-        self.assertEqual(listed[0], "pattern ^OLD$ removed")
-        self.assertTrue(listed[1].startswith("not pushed: net class pcbc:OLD is no longer compiled"))
-        self.assertEqual(listed[-1], shim.APPLY_WARNING)
-        self.assertEqual(shim.sync_list({"lines": [], "kept": []}), [])
+        listed = shim.sync_list(plan, "buck")
+        self.assertEqual(listed[2], "pattern ^OLD$ removed")
+        self.assertTrue(listed[3].startswith("not pushed: net class pcbc:OLD is no longer compiled"))
+        self.assertEqual(shim.sync_list({"lines": [], "kept": []}, "buck"), [])
+        # With nothing to change nothing is asked, so the notes alone are listed, and no warning.
+        self.assertEqual(shim.sync_list({"lines": [], "kept": ["x"]}, "buck"), ["not pushed: x"])
+
+    def test_the_apply_list_opens_with_what_discard_changes_does_not_take_back(self):
+        """Bug 3 of the GUI pass (§37.19): KiCad saves the project's settings as the PCB editor closes, Discard
+        Changes included, so the owner reads that before Apply, at the top of the list, with the file named."""
+        listed = shim.sync_list({"lines": ["pattern ^SW$ -> pcbc:SW"], "kept": []}, "MaD_Edge")
+        self.assertEqual(listed, [
+            "Ctrl+Z does not undo these changes, and closing without saving does not discard them: KiCad writes them to "
+            "MaD_Edge.kicad_pro at its next save, or as the PCB editor closes, Discard Changes included.",
+            "",
+            "pattern ^SW$ -> pcbc:SW",
+        ])
         # The project file holding it as the policy does, there is nothing to say: KiCad loaded it from there.
         self.assertEqual(shim.sync_plan(compiled(severities={"via_stitch_overlap": "error"}), live_rules(), {}, {}, {})["kept"], [])
 

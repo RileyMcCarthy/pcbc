@@ -464,16 +464,19 @@ def board_rules(live, plan):
     return out
 
 
-APPLY_WARNING = "These change Board Setup in KiCad's open project; Ctrl+Z does not undo them. KiCad writes them at its next project save."
+def apply_warning(stem):
+    """What Apply cannot take back: KiCad saves the project's settings as the PCB editor closes, whatever the owner
+    answers to its save prompt, so Discard Changes keeps a Sync's Board Setup changes (§34.5 step 2, §37.19)."""
+    return (f"Ctrl+Z does not undo these changes, and closing without saving does not discard them: KiCad writes them to "
+            f"{stem}.kicad_pro at its next save, or as the PCB editor closes, Discard Changes included.")
 
 
-def sync_list(plan):
-    """What the owner reads before Apply: each change, then what is left as it is and why, then the warning."""
-    lines = list(plan["lines"])
-    lines.extend(f"not pushed: {k}" for k in plan["kept"])
-    if plan["lines"]:
-        lines.append(APPLY_WARNING)
-    return lines
+def sync_list(plan, stem):
+    """What the owner reads before Apply: the warning first, where the dialog shows it unscrolled, then each change,
+    then what is left as it is and why."""
+    if not plan["lines"]:
+        return [f"not pushed: {k}" for k in plan["kept"]]
+    return [apply_warning(stem), "", *plan["lines"], *(f"not pushed: {k}" for k in plan["kept"])]
 
 
 def rules_status(stem, status, error_text):

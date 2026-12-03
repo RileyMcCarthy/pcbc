@@ -311,7 +311,7 @@ def sync_rules(client, pcbc, project, approve, env=None):
     r.timed("compile", t0)
     if shim.open_in_kicad(r.doc):
         live = _plan(client, path, stem, board, r)
-        lines = shim.sync_list(r.plan)
+        lines = shim.sync_list(r.plan, stem)
         if r.plan["lines"] and not approve(lines):
             r.notes.append("the live changes were not applied")
         elif r.plan["lines"]:

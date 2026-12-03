@@ -179,3 +179,38 @@ fn spec_show_gives_each_row_the_last_records_verdicts() {
     assert_eq!(row(&doc, req)["verdicts"]["stale"], true);
     assert_eq!(in_row(row(&doc, req)), want, "a stale record's verdicts are still shown");
 }
+
+/// Stage 2 of docs/window-redesign.md (§34.3.3, §37.17): `verify --progress` says each phase on stderr as it starts,
+/// numbered in its mode's list (fast here: no KiCad but the circuit's export); `spec show` passes through each verdict's
+/// `by`, checker and evidence as the record has them, and the record's time and timing.
+#[test]
+fn verify_says_its_phases_and_spec_show_says_who_judged_each_verdict() {
+    let p = Project::arm("buck", "kicad-r1").with_parts().with_physics("buck.gate-h2h.physics.star");
+    std::fs::create_dir_all(p.dir.join(".pcbc/live")).unwrap();
+    std::fs::copy(p.dir.join("buck.kicad_pcb"), p.dir.join(".pcbc/live/buck.kicad_pcb")).unwrap();
+    let dir = p.dir.display().to_string();
+    let (_, out, err) = p.run(&["verify", &dir, "--fast", "--board", ".pcbc/live/buck.kicad_pcb", "--record-dir", ".pcbc/verify/live", "--progress", "--json"]);
+    let said: Vec<&str> = err.lines().filter(|l| l.starts_with("pcbc verify: phase ")).collect();
+    let want: Vec<String> = pcbc_verify::PHASES_FAST.iter().enumerate().map(|(i, name)| format!("pcbc verify: phase {} of 5: {name}", i + 1)).collect();
+    assert_eq!(said, want, "{err}");
+    let record: Value = serde_json::from_str(&out).unwrap();
+    let doc = show(&p);
+    let v = &doc["verdicts"];
+    let written = std::fs::metadata(p.dir.join(".pcbc/verify/live/fast.json")).unwrap().modified().unwrap();
+    assert_eq!(v["at"].as_u64(), Some(written.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()));
+    assert!(v["timing_ms"]["total"].is_number());
+    let mut judged = 0;
+    for row in doc["statements"].as_array().unwrap() {
+        for x in row["verdicts"]["of"].as_array().unwrap() {
+            let mine = record["verdicts"].as_array().unwrap().iter().find(|r| r["req"] == x["req"] && r["property"] == x["property"]).unwrap();
+            assert_eq!((&x["checker"], &x["evidence"]), (&mine["checker"], &mine["evidence"]), "{x}");
+            if x["status"] == "not_checked" {
+                assert_eq!(x["by"], serde_json::json!([]), "{x}");
+            } else {
+                judged += 1;
+                assert_eq!(x["by"], serde_json::json!(["pcbc"]), "fast mode runs no KiCad DRC: {x}");
+            }
+        }
+    }
+    assert!(judged > 0);
+}

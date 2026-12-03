@@ -26,6 +26,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.dirname(HERE)
 sys.path.insert(0, PLUGIN)
 import entry  # noqa: E402
+import flows  # noqa: E402
 import session  # noqa: E402
 import shim  # noqa: E402
 from kiapi.client import PB, Client, Refused, Unanswered, envelope_pb2  # noqa: E402
@@ -111,13 +112,14 @@ class TheHandOver(unittest.TestCase):
         held = session.take_lock(self.project)
         try:
             owner = Owner()
-            for action in ("window", "verify"):
+            for action in ("window", "check"):
                 code, said = entry.run(action, "pcb", lambda: Headless(self.project), owner.open_window, owner.message)
                 self.assertEqual((code, said), (0, "handed to the project's physics window"))
             self.assertEqual(owner.opened, [])
             self.assertIsNone(session.take_lock(self.project), "the running window holds the lock")
             taken = session.take_requests(self.project)
-            self.assertEqual([(r["action"], r["editor"]) for r in taken], [("window", "pcb"), ("verify", "pcb")])
+            self.assertEqual([(r["action"], r.get("editor"), why) for r, why in taken], [("window", "pcb", None), ("check", None, None)])
+            self.assertTrue(all(r["id"].startswith("kicad-") for r, _ in taken), "a press writes the one request format, with an id")
             self.assertEqual(session.take_requests(self.project), [], "each request is taken once")
         finally:
             held.close()
@@ -165,21 +167,39 @@ class TheHandOver(unittest.TestCase):
             found, why = session.find_pcbc(kicad)
         s = session.Session(kicad, self.project, "buck", found, why=why)
         self.assertIsNone(s.refresh())
-        self.assertEqual(s.banners(), [(f"{why}: Locate pcbc", "locate")])
-        for press in (s.verify, s.full, lambda: s.sync(lambda lines: True), s.init, s.accept, s.expect):
-            with self.assertRaises(shim.Stop) as e:
-                press()
-            self.assertEqual(str(e.exception), f"{why}: Locate pcbc")
+        self.assertEqual(s.banners(), [("pcbc.missing", why, "locate")])
+        doc = s.document()
+        self.assertEqual(doc["attention"], [{"key": "pcbc.missing", "text": why, "action": "locate"}])
+        for action, fields in (("check", {}), ("sync", {}), ("init", {}), ("accept", {}), ("set", {"key": "Net(SW).volts", "value": "13", "cite": "c", "expect": "e"}),
+                               ("remove", {"key": "Net(SW)", "expect": "e"}), ("jump", {"key": "Net(SW)"})):
+            s.dispatch({"action": action, "id": f"agent-{action}", **fields})
+            self.assertEqual(s.activity[-1]["result"], f"{why}: Locate pcbc", action)
+            with open(os.path.join(self.project, shim.WINDOW_RESPONSES, f"agent-{action}.json"), encoding="utf-8") as f:
+                self.assertEqual(json.load(f)["state"], "refused", action)
+        with self.assertRaises(shim.Stop) as e:
+            s.expect()
+        self.assertEqual(str(e.exception), f"{why}: Locate pcbc")
         self.assertEqual(kicad.calls, ["GetPluginSettingsPath"], "nothing reached KiCad or pcbc")
 
-    def test_requests_are_taken_in_order_and_a_bad_one_dropped(self):
+    def test_requests_are_taken_in_order_and_a_bad_one_answered(self):
+        """Requests are taken oldest first; one that is no request is taken all the same and answered refused under
+        its file's name, so nothing is dropped silently (docs/window-redesign.md §5)."""
         for scope_net in ("A", "B"):
-            session.hand_over(self.project, {"action": "window", "editor": "sch", "scope": {**shim.empty_scope(), "nets": [scope_net]}})
+            session.hand_over(self.project, {"id": f"r-{scope_net}", "action": "window", "editor": "sch", "scope": {**shim.empty_scope(), "nets": [scope_net]}})
         with open(os.path.join(self.project, shim.WINDOW_REQUESTS, "00000000000000000000-0.json"), "w", encoding="utf-8") as f:
             f.write("not a request")
         taken = session.take_requests(self.project)
-        self.assertEqual([r["scope"]["nets"] for r in taken], [["A"], ["B"]])
+        self.assertEqual([(r["id"], why[:8] if why else None) for r, why in taken], [("00000000000000000000-0", "not JSON"), ("r-A", None), ("r-B", None)])
+        self.assertEqual([r["scope"]["nets"] for r, why in taken if not why], [["A"], ["B"]])
         self.assertEqual(os.listdir(os.path.join(self.project, shim.WINDOW_REQUESTS)), [])
+        s = session.Session(Headless(self.project), self.project, "buck", None, why="no pcbc")
+        with open(os.path.join(self.project, shim.WINDOW_REQUESTS, "00000000000000000001-0.json"), "w", encoding="utf-8") as f:
+            f.write('{"schema": "pcbc.window.request/1", "id": "bad-1", "action": "verify"}')
+        s.look_pending = True
+        s.tick()
+        with open(os.path.join(self.project, shim.WINDOW_RESPONSES, "bad-1.json"), encoding="utf-8") as f:
+            answer = json.load(f)
+        self.assertEqual((answer["state"], answer["said"][:24]), ("refused", "action 'verify' is none "))
 
 
 class TheLog(unittest.TestCase):
@@ -287,9 +307,9 @@ print(json.dumps({"ok": True, "written": [], "facts": [{"code": "project.open_in
 class AWindowWhoseProjectKiCadDoesNotHold(unittest.TestCase):
     """§34.3.1, the GUI pass's bug: owner/buck's window left open while KiCad holds owner/flat/buck, whose board is
     also `buck.kicad_pcb`. Every action in the window stops before it asks KiCad anything but its open documents, in
-    words naming both projects; pcbc does not run and neither project gains or changes a file. Above its rows the
-    window says KiCad holds another project, and it judges none of that project's edits. A write's rules write leaves
-    KiCad's open project alone."""
+    words naming both projects; pcbc does not run, and neither project gains or changes a file but the window's own
+    document (`.pcbc/window/`, docs/window-redesign.md §8). Above its rows the window says KiCad holds another project,
+    and it judges none of that project's edits. A write's rules write leaves KiCad's open project alone."""
 
     def setUp(self):
         self.work = tempfile.mkdtemp(prefix="pcbc-kicad-elsewhere-", dir=os.environ.get("PCBC_SCRATCH"))
@@ -320,57 +340,67 @@ class AWindowWhoseProjectKiCadDoesNotHold(unittest.TestCase):
 
     def test_every_action_stops_naming_both_projects_and_touches_neither(self):
         sheet_stop = f"KiCad's open schematic is another project's ({self.other}), not this window's ({self.owner}): nothing was done in either project"
-        names = {"nets": ["SW"], "pads": ["U1.SW", "L1.1"], "parts": []}
-        asked = []
+        self.s.show, self.s.lang = fixture("show"), {"physics": {"gap": [], "statements": []}}
+        self.s.record = {"open": [{"kind": "verdict", "req": "Under(U1)", "property": "under", "fact": "under U1", "facts": [], "numbers": {},
+                                   "places": [{"file": "buck.kicad_pcb", "item": "Footprint U1", "uuid": "0f0e0d0c-0000-0000-0000-000000000000"}], "physics": None}], "facts": []}
+        finding = shim.findings(self.s.record)[0]["key"]
         before = tree(self.owner), tree(self.other)
+        picked = []
+
+        def press(action, **fields):
+            return lambda: self.s.dispatch({"action": action, "id": self.s.owner_id(), **fields})
 
         def jump_in(editor):
             self.s.editor = editor
-            return self.s.jump(names)
+            return press("jump", key="Path(SW:U1.SW>L1.1)")()
 
-        for what, press, said in (
-            ("Verify physics", self.s.verify, self.board_stop),
-            ("Full check", self.s.full, self.board_stop),
-            ("Sync rules", lambda: self.s.sync(asked.append), self.board_stop),
-            ("Jump in the PCB editor", lambda: jump_in("pcb"), self.board_stop),
-            ("Jump in the schematic editor", lambda: jump_in("sch"), sheet_stop),
-            ("a finding's Jump", lambda: self.s.jump_finding({"jump": ["0f0e0d0c-0000-0000-0000-000000000000"]}), self.board_stop),
-            ("Pick in order", lambda: self.s.pick([]), self.board_stop),
+        for what, act, said in (
+            ("Check", press("check"), f"stopped: {self.board_stop}"),
+            ("Sync rules", press("sync"), f"stopped: {self.board_stop}"),
+            ("Jump in the PCB editor", lambda: jump_in("pcb"), f"Path(SW:U1.SW>L1.1): {self.board_stop}"),
+            ("Jump in the schematic editor", lambda: jump_in("sch"), f"Path(SW:U1.SW>L1.1): {sheet_stop}"),
+            ("a finding's Jump", press("jump", key=finding), f"{finding}: {self.board_stop}"),
         ):
             with self.subTest(what):
                 self.kicad.calls.clear()
-                with self.assertRaises(shim.Stop) as e:
-                    press()
-                self.assertEqual(str(e.exception), said)
+                act()
+                self.assertEqual(self.s.activity[-1]["result"], said)
                 self.assertEqual(self.kicad.calls, ["GetOpenDocuments"], "KiCad was asked nothing else")
-        self.assertEqual(asked, [], "Sync listed nothing to approve")
+        self.kicad.calls.clear()
+        self.s.pick([], lambda order, nets, refused: picked.append(refused))
+        self.assertEqual((picked, self.kicad.calls), ([self.board_stop], ["GetOpenDocuments"]), "Pick pads in order")
+        self.assertIsNone(self.s.question, "Sync listed nothing to approve")
         self.assertEqual(self.pcbc_runs(), [], "pcbc never ran")
-        self.assertEqual((tree(self.owner), tree(self.other)), before, "neither project gained or changed a file")
+        after = tree(self.owner)
+        self.assertEqual(sorted(set(after) - set(before[0])), [".pcbc/.gitignore", ".pcbc/window/state.json"], "the window's own document alone")
+        self.assertEqual({k: v for k, v in after.items() if not k.startswith(".pcbc/")}, before[0])
+        self.assertEqual(tree(self.other), before[1], "the other project gained or changed no file")
 
     def test_the_window_says_kicad_holds_another_project_and_judges_none_of_its_edits(self):
         self.s.show, self.s.lang = fixture("show"), {"physics": {"gap": [], "statements": []}}
-        self.assertEqual(self.s.check_unsaved(), {"sheet": False, "board": False})
+        self.assertEqual(self.s.judge_kicad(), {"sheet": False, "live_sha": None})
         self.assertEqual(self.kicad.calls, ["GetOpenDocuments", "GetOpenDocuments"], "no modified flag and no live board of the other project's")
-        self.assertEqual(self.s.banners()[0], (f"KiCad has another project open ({self.other}), not this window's: the checks, Jump and Pick in order stop until this one is open in KiCad", None))
-        self.assertFalse(self.s.edits_changed(), "KiCad holds the same as at the last look")
+        self.assertEqual(self.s.banners()[0], ("kicad.project", f"KiCad has another project open ({self.other}), not this window's: the checks, Jump and Pick in order stop until this one is open in KiCad", None))
+        self.assertFalse(self.s.kicad_changed(), "KiCad holds the same as at the last look")
         self.kicad.other = None
-        self.assertTrue(self.s.edits_changed(), "KiCad closed the other project: the window draws again")
-        self.s.check_unsaved()
-        self.assertEqual(self.s.banners()[0], ("No KiCad editor has this window's project open: the checks, Jump and Pick in order stop until one does", None))
-        with self.assertRaises(shim.Stop) as e:
-            self.s.verify()
-        self.assertEqual(str(e.exception), f"KiCad has no board open (this window's project is {self.owner}): nothing was done")
+        self.assertTrue(self.s.kicad_changed(), "KiCad closed the other project: the window draws again")
+        self.s.judge_kicad()
+        self.assertEqual(self.s.banners()[0], ("kicad.project", "No KiCad editor has this window's project open: the checks, Jump and Pick in order stop until one does", None))
+        self.s.dispatch({"action": "check", "id": "owner-1"})
+        self.assertEqual(self.s.activity[-1]["result"], f"stopped: KiCad has no board open (this window's project is {self.owner}): nothing was done")
         self.assertEqual(self.pcbc_runs(), [])
 
     def test_a_writes_rules_write_leaves_kicads_open_project_alone(self):
         """A Set, Add or Remove writes the window's own files (pcbc's verb, then compile); the rules write's live steps,
         whose calls act on whatever project KiCad holds, wait, and its note names both projects."""
-        r = self.s.rules_write()
+        r = flows.rules_write(self.s.ipc, self.s.pcbc, self.s.project, self.s.stem)
         self.assertEqual(self.pcbc_runs(), [f"compile {self.owner} --write-rules --json"])
         self.assertIn(f"pcbc's classes go to KiCad at the next Sync rules in the PCB editor: KiCad's open board is another project's ({self.other}/buck.kicad_pcb), not this window's ({self.owner})", r.notes)
         self.assertEqual(self.kicad.calls, ["GetOpenDocuments"], "no class, pattern or rules call reached KiCad's open project")
 
-    def test_the_wx_window_says_the_stop_on_its_status_line(self):
+    def test_the_wx_window_says_the_stop_in_its_run_strip_and_activity(self):
+        """E replaces the status bar (docs/window-redesign.md §1 E): a Check that stops says so there and in
+        Activity."""
         import wx
 
         import window
@@ -378,9 +408,12 @@ class AWindowWhoseProjectKiCadDoesNotHold(unittest.TestCase):
         made = wx.GetApp() is None
         app = wx.App(False) if made else wx.GetApp()
         w = window.PhysicsWindow(self.s)
+        self.s.publish_to = w.render
         try:
-            w.guarded(w.on_verify)
-            self.assertEqual(w.status.GetStatusText(), self.board_stop)
+            w.press("check")
+            self.assertIn(f"check: {self.board_stop}", w.run_counts.GetValue())
+            last = w.activity.GetItemCount() - 1
+            self.assertEqual((w.activity.GetTextValue(last, 2), w.activity.GetTextValue(last, 3)), ("Check", f"stopped: {self.board_stop}"))
             self.assertEqual(self.pcbc_runs(), [])
         finally:
             w.Destroy()
@@ -388,61 +421,89 @@ class AWindowWhoseProjectKiCadDoesNotHold(unittest.TestCase):
                 app.Destroy()
 
 
+def lang():
+    """`pcbc lang --json`'s statements as the window reads them for Add requirement… (a cut of the pin's)."""
+    return {"physics": {"gap": [{"statement": "Net", "field": "kind"}], "statements": [
+        {"statement": "Ground", "role": "net", "doc": "States nets of the sheet as grounds.", "positional": [], "variadic": {"name": "nets"}, "named": [{"name": "source", "schema": {"kind": "string"}}]},
+        {"statement": "Net", "role": "net", "doc": "A net's kind and voltage.", "positional": [{"name": "net"}], "named": [
+            {"name": "kind", "required": False, "absent": None, "schema": {"kind": "string", "enum": ["signal", "switch", "analog"]}, "type": "one of signal, switch, analog", "doc": "what kind of net"},
+            {"name": "volts", "required": False, "absent": None, "schema": {"kind": "number", "unit": "V"}, "type": "number (V)", "doc": "its voltage"},
+            {"name": "source", "schema": {"kind": "string"}}]},
+        {"statement": "Under", "role": "requirement", "doc": "A part whose copper under it must hold a net or keep clear of one. " * 7, "positional": [{"name": "part"}],
+         "named": [{"name": "nets", "required": True, "schema": {"kind": "list", "of": {"kind": "net"}}, "type": "list of nets", "doc": "the nets"}, {"name": "source", "schema": {"kind": "string"}}]},
+    ]}}
+
+
 class FakeSession:
-    """A session holding what pcbc and KiCad answered for buck kicad-r1 with appendix A.2 (`fixtures/`)."""
+    """The window's session, standing in for `session.Session` (docs/window-redesign.md §1): documents built by
+    `shim.state_doc` from what pcbc and KiCad answered for buck kicad-r1 with appendix A.2 (`fixtures/`); every
+    press recorded, none reaching pcbc or KiCad."""
 
     def __init__(self):
         self.project = "<work>/flat/buck"
         self.stem = "buck"
-        self.pcbc = "/pcbc"
-        self.editor = "pcb"
-        self.scope = {**shim.empty_scope(), "nets": ["SW"]}
+        self.lang = lang()
+        self.gone = None
+        self.requests = []
+        self.ui = {}
+        self.n = 0
         self.show = fixture("show")
-        self.lang = {"physics": {"gap": [{"statement": "Net", "field": "kind"}], "statements": []}}
-        self.findings = None
-        self.missing = False
-        self.unsaved = {"sheet": False, "board": True}
-        self.removed = []
+        self.scope = {**shim.empty_scope(), "nets": ["SW"]}
 
-    def rows(self):
-        return shim.physics_rows(self.show, shim.gap_fields(self.lang))
+    def doc(self, show=None, **raw):
+        show = self.show if show is None else show
+        extra = {k: raw.pop(k) for k in ("changed", "queued") if k in raw}
+        d = shim.state_doc({"seq": 1, "pid": 1, "project": self.project, "show": show, "gaps": shim.gap_fields(self.lang), "record": fixture("verify_live"),
+                            "record_at": "2026-11-29 18:13:56", "scope": self.scope, "attention": shim.banners(show, "pcb", False),
+                            "offers": shim.add_offers(self.scope, show.get("statements", []), None), **raw})
+        d["changed"] = extra.get("changed", [])
+        d["queued"] = extra.get("queued", [])
+        return d
 
-    def banners(self):
-        return shim.banners(self.show, self.editor, self.unsaved)
+    def owner_id(self):
+        self.n += 1
+        return f"owner-{self.n}"
 
-    # What the window calls for a request, a check or a write; nothing reaches pcbc or KiCad.
+    def dispatch(self, request):
+        self.requests.append(request)
 
-    def apply(self, request):
-        if request["action"] == "window":
-            self.editor, self.scope = request["editor"], request["scope"]
+    def set_ui(self, **ui):
+        self.ui.update(ui)
 
-    def refresh(self):
+    def tick(self):
         pass
 
-    def check_unsaved(self):
+    def stop(self):
         pass
 
-    def verify(self):
-        import flows
+    def pick(self, order, done):
+        done(order + [["L1", "2"]], {"L1:2": "5V"}, None)
 
-        self.findings = flows.Result("Verify physics", self.project, "buck.kicad_pcb")
-        self.findings.summary = "Verify physics: 2 findings (0 errors, 2 warnings)"
-        self.findings.notes = ["project.open_in_kicad: " + "the sheet and the board are open in KiCad, so pcbc judged the saved sheet and the live board; " * 4]
-
-    def expect(self):
-        return self.show["closure"]["sha"]
-
-    def remove(self, row_id, expect):
-        self.removed.append(row_id)
-        return {"ok": True, "at": "buck.physics.star"}, None
+    def locate(self, chosen):
+        self.requests.append({"action": "locate", "chosen": chosen})
 
 
-def banner_texts(w, wx):
-    return [c.GetWindow().GetLabel() for line in w.banner_box.GetChildren() for c in line.GetSizer().GetChildren() if isinstance(c.GetWindow(), wx.StaticText)]
+def attention_texts(w, wx):
+    return [c.GetWindow().GetLabel() for line in w.attention_box.GetChildren() for c in line.GetSizer().GetChildren() if isinstance(c.GetWindow(), wx.StaticText)]
+
+
+class NoModal:
+    """While held, a modal dialog fails the test: no button handler opens one (docs/window-redesign.md §5)."""
+
+    def __enter__(self):
+        import wx
+
+        self.patch = mock.patch.object(wx.Dialog, "ShowModal", side_effect=AssertionError("a modal dialog was opened"))
+        self.patch.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.patch.stop()
+        return False
 
 
 class TheWxWindow(unittest.TestCase):
-    """The window's widgets, made and drawn but never shown."""
+    """The window's widgets, made and drawn from documents, never shown."""
 
     @classmethod
     def setUpClass(cls):
@@ -451,37 +512,43 @@ class TheWxWindow(unittest.TestCase):
         cls.wx = wx
         cls.app = wx.App(False)
 
-    def window(self, show=None):
+    def window(self, **raw):
         import window
 
         s = FakeSession()
-        if show is not None:
-            s.show = show
         w = window.PhysicsWindow(s)
-        w.draw()
+        w.render(s.doc(**raw))
         return w
 
-    def test_it_draws_a_row_per_statement_per_fact_and_per_field(self):
+    def node(self, w, key):
+        item = w.model.item(key)
+        return [w.model.GetValue(item, col) for col in range(w.model.GetColumnCount())]
+
+    def test_it_draws_a_row_per_statement_check_fact_and_input(self):
         w = self.window()
-        rows = shim.physics_rows(fixture("show"), set())
-        self.assertEqual(w.physics.GetItemCount(), len(rows) + sum(len(r["facts"]) + len(r["fields"]) for r in rows))
-        net_sw = [i for i, (r, f) in enumerate(w.entries) if r["id"] == "Net(SW)" and f is None][0]
-        self.assertTrue(w.physics.GetItemText(net_sw + 1, 1).startswith("switch.no_input (warning) at buck.physics.star:16: "))
-        self.assertEqual(w.physics.GetItemText(0, 0), "Board")
-        net_sw = [i for i, (r, f) in enumerate(w.entries) if r["id"] == "Net(SW)" and f is None][0]
-        self.assertEqual(w.physics.GetItemText(net_sw, 3), "buck.physics.star:16")
-        self.assertIn("clearance not_checked; span pass (live fast)", w.physics.GetItemText(net_sw, 4))
-        volts = [i for i, (r, f) in enumerate(w.entries) if r["id"] == "Net(SW)" and f and f["name"] == "volts"][0]
-        self.assertEqual(w.physics.GetItemText(volts, 1), "volts = 12")
-        self.assertTrue(w.physics.GetItemText(volts, 2).startswith("a synchronous buck's switch node"))
-        self.assertEqual(w.scope_text.GetLabel(), "Scope: nets SW. A Path's pads come by shift-click or Pick in order.")
-        e = fixture("show")["editable"]
-        self.assertEqual(w.status.GetStatusText(), f"{e['fields']} of {e['of']} field(s) editable; closure {fixture('show')['closure']['sha'][:12]}")
+        top = self.wx.dataview.DataViewItemArray()
+        w.model.GetChildren(self.wx.dataview.NullDataViewItem, top)
+        self.assertEqual([w.model.key(i) for i in top][:3], ["Board", "Ground(GND)", "Rail(VIN)"])
+        self.assertEqual(len(top), 14)
+        self.assertEqual(len(w.model.nodes), len(shim.tree_nodes(w.doc)))
+        self.assertEqual(self.node(w, "Net(SW)"), ["Net SW", "", "", "1 pass", ""])
+        self.assertEqual(self.node(w, "Net(SW)!0")[::3], ["switch.no_input", "warning"])
+        self.assertEqual(self.node(w, "Net(SW).volts"), ["volts", "12 V", "", "", "own"])
+        self.assertEqual(self.node(w, "Path(SW:U1.SW>L1.1)#current"), ["current", "≥ 0.781437 mm", "0.5 mm", "FAIL", "—"])
+        self.assertEqual([w.tree.GetColumn(i).GetTitle() for i in range(5)], ["Requirement", "Required", "Measured", "Status", "By"])
+        self.assertTrue(w.tree.IsExpanded(w.model.item("Net(SW)")))
+        self.assertFalse(w.tree.IsExpanded(w.model.item("Net(SW).~")), "the inputs not stated stay closed")
+        self.assertEqual(w.scope_text.GetLabel(), "Scope: nets SW")
+        self.assertEqual(w.scope_text.GetToolTipText(), shim.SCOPE_HINT)
+        self.assertEqual(w.run_line.GetValue(), "Verdicts: Check · live board, saved sheet and project (fast) · 2026-11-29 18:13:56 · current")
+        self.assertEqual(w.run_counts.GetValue(), "12 checks on 9 requirements: 6 pass · 4 FAIL · 2 not checked · 8 owed · 18 errors, 59 warnings")
+        self.assertEqual((w.book.GetPageText(1), w.findings.GetItemCount()), ("Findings 18 E · 59 W", 80))
+        self.assertEqual(w.findings_head.GetLabel(), "From the Check record of 2026-11-29 18:13:56")
         w.Destroy()
 
-    def test_it_says_its_banners_and_never_shows_itself(self):
+    def test_it_says_its_attention_list_and_never_shows_itself(self):
         w = self.window()
-        self.assertEqual(banner_texts(w, self.wx), ["KiCad has no pcbc rules yet", "unsaved edits (board): pcbc reads the saved files"])
+        self.assertEqual(attention_texts(w, self.wx), ["KiCad has no pcbc rules yet"])
         self.assertFalse(w.IsShown())
         w.Destroy()
 
@@ -489,92 +556,79 @@ class TheWxWindow(unittest.TestCase):
         """`spec show` on a file that does not parse answers ok, with no rows and its error unbound (as pcbc answered
         for A.2 with a line of text appended): the window says the error first and draws no row."""
         error = {"code": "load.syntax", "severity": "error", "message": "Parse error: unexpected new line", "at": {"file": "buck.physics.star", "line": 75, "col": 6}}
-        w = self.window({**fixture("show"), "statements": [], "unbound": [error], "facts": [error]})
-        self.assertEqual(banner_texts(w, self.wx)[0], "The physics file has an error: load.syntax (error) at buck.physics.star:75: Parse error: unexpected new line")
-        self.assertEqual(w.physics.GetItemCount(), 0)
+        w = self.window(show={**fixture("show"), "statements": [], "unbound": [error], "facts": [error]})
+        self.assertEqual(attention_texts(w, self.wx)[0], "The physics file has an error: load.syntax (error) at buck.physics.star:75: Parse error: unexpected new line")
+        self.assertEqual(w.model.nodes, {})
         w.Destroy()
 
-    def test_a_stop_is_said_in_the_window_and_on_its_status_line(self):
+    def test_a_stop_is_said_in_the_window(self):
         w = self.window()
 
         def refuse():
             raise shim.Stop("Net(SW) volts: the window writes a number only with its source (§34.3.4): fill in Source")
 
         w.guarded(refuse)
-        self.assertEqual(w.status.GetStatusText(), "Net(SW) volts: the window writes a number only with its source (§34.3.4): fill in Source")
-        self.assertEqual(w.notes.GetValue(), w.status.GetStatusText())
+        self.assertEqual(w.notice.GetValue(), "Net(SW) volts: the window writes a number only with its source (§34.3.4): fill in Source")
         w.guarded(lambda: {}["missing"])
-        self.assertEqual(w.status.GetStatusText(), "the plugin failed: KeyError: 'missing'")
+        self.assertEqual(w.notice.GetValue(), "the plugin failed: KeyError: 'missing' (traceback in the log)")
         w.Destroy()
 
-    def test_many_errors_say_the_first_few_and_a_button_lists_them_all(self):
-        """CHECKLIST.results.md bug 4: MaD_Edge's physics file has 168 `part.unbound` errors, and a banner each
-        squeezed every button and both tabs to nothing. The banners say the first three and how many more, whose
-        button lists every one; the buttons and the rows keep their size."""
-        from unittest import mock
-
-        import window
-
+    def test_many_errors_say_the_first_few_and_show_all_lists_them_in_the_detail_pane(self):
+        """CHECKLIST.results.md bug 4: MaD_Edge's physics file has 168 `part.unbound` errors. The attention list says
+        the first three and how many more, whose Show all lists every one in the detail pane (no dialog); the buttons
+        and the rows keep their size."""
         errors = [{"code": "part.unbound", "severity": "error", "message": f"U{i} binds no part", "at": {"file": "MaD_Edge.physics.star", "line": i, "col": 1}} for i in range(1, 169)]
-        w = self.window({**fixture("show"), "unbound": errors})
+        w = self.window(show={**fixture("show"), "unbound": errors})
         w.SendSizeEvent()
-        texts = banner_texts(w, self.wx)
-        self.assertEqual(texts[:4], [f"The physics file has an error: part.unbound (error) at MaD_Edge.physics.star:{i}: U{i} binds no part" for i in (1, 2, 3)] + ["and 165 more error(s) in the physics file: Show all errors"])
-        self.assertEqual(len(texts), 6, texts)
+        texts = attention_texts(w, self.wx)
+        self.assertEqual(texts[:4], [f"The physics file has an error: part.unbound (error) at MaD_Edge.physics.star:{i}: U{i} binds no part" for i in (1, 2, 3)] + ["and 165 more error(s) in the physics file: Show all"])
+        self.assertEqual(len(texts), 5, texts)
         for b in w.buttons.values():
             self.assertEqual(b.GetSize().height, b.GetBestSize().height, b.GetLabel())
-        self.assertGreater(w.book.GetSize().height, w.GetClientSize().height // 2)
-        button, = [c.GetWindow() for line in w.banner_box.GetChildren() for c in line.GetSizer().GetChildren() if c.GetWindow() and c.GetWindow().GetLabel() == "Show all errors"]
-        listed = []
-
-        def shown(d):
-            listed.extend(c.GetValue() for c in d.GetChildren() if isinstance(c, self.wx.TextCtrl))
-            return self.wx.ID_CANCEL
-
-        with mock.patch.object(window, "modal", shown):
+        self.assertGreater(w.split.GetSize().height, w.GetClientSize().height // 2)
+        button, = [c.GetWindow() for line in w.attention_box.GetChildren() for c in line.GetSizer().GetChildren() if c.GetWindow() and c.GetWindow().GetLabel() == "Show all"]
+        with NoModal():
             button.GetEventHandler().ProcessEvent(self.wx.CommandEvent(self.wx.wxEVT_BUTTON, button.GetId()))
-        self.assertEqual(listed, ["\n".join(shim.fact_line(e) for e in errors)])
+        self.assertEqual(w.page, "errors")
+        self.assertEqual(w.er_head.GetLabel(), "The physics file has 168 error(s) no row shows:")
+        self.assertEqual(w.er_body.GetValue(), "\n".join(shim.fact_line(e) for e in errors))
         w.Destroy()
 
-    def test_a_window_request_shows_the_physics_tab_and_a_check_the_findings(self):
-        """Bug 5: after a check the window is on the Findings tab, and a Physics window press (a request "window")
-        left it there; it shows the Physics tab, with its scope's rows, and a check the Findings tab."""
-        from unittest import mock
-
-        import window
-
+    def test_a_physics_window_press_selects_requirements_and_its_first_row_and_nothing_else_switches_a_tab(self):
+        """docs/window-redesign.md §1: tabs never switch by themselves; a Physics window press (a `move` the session
+        sends with its document) selects Requirements and the first row in scope. A Check's document leaves the tab."""
         w = self.window()
-        w.book.SetSelection(window.FINDINGS_TAB)
-        with mock.patch.object(window, "bring_to_front"):
-            w.handle({"action": "window", "editor": "pcb", "scope": {**shim.empty_scope(), "nets": ["SW"]}})
-            self.assertEqual(w.book.GetSelection(), window.PHYSICS_TAB)
-            w.handle({"action": "verify", "editor": "pcb", "scope": shim.empty_scope()})
-            self.assertEqual(w.book.GetSelection(), window.FINDINGS_TAB)
+        w.book.SetSelection(1)
+        w.render(w.s.doc(), {"tab": "requirements", "selected": "Net(SW)"})
+        self.assertEqual(w.book.GetSelection(), 0)
+        self.assertEqual(w.model.key(w.tree.GetSelection()), "Net(SW)")
+        self.assertEqual((w.page, w.st_head.GetLabel()), ("statement", "Net SW"))
+        self.assertEqual(w.st_lock.GetLabel().replace("\n", " "), "Net(SW), stated at buck.physics.star:16")
+        w.book.SetSelection(2)
+        w.render(w.s.doc(last={"action": "check", "ok": True, "ended": "18:13:57", "timing_ms": {"board": 30, "verify": 4100, "total": 4210}, "changes": []}))
+        self.assertEqual(w.book.GetSelection(), 2, "a Check switches no tab")
+        self.assertIn("done 18:13:57 in 4.2 s (pcbc verify 4.1 s)", w.run_counts.GetValue(), "a pcbc that names no phase: its run is one step")
         w.Destroy()
 
-    def test_a_long_note_stays_above_the_status_bar_and_leaves_the_rows_their_height(self):
-        """Bug 6: the notes were a label laid out before a check's summary came, so its second line ran under the
-        status bar, unwrapped. They are a text `NOTES_LINES` tall, as wide as the window (it wraps a long line, which
-        the GUI shows, and scrolls past its height), and the rows keep their height."""
+    def test_the_run_strip_stays_in_the_window_and_leaves_the_rows_their_height(self):
+        """Bug 6's notes, now E: its lines are read-only texts of fixed height, as wide as the window, so a long line
+        neither runs off the window nor takes the rows' height."""
         w = self.window()
         w.SendSizeEvent()
-        book = w.book.GetRect()
-        w.on_verify()
-        self.assertEqual(w.notes.GetValue().splitlines(), [w.s.findings.summary] + w.s.findings.notes + ["Verdicts: live board, saved sheet and project. Verify physics re-runs KiCad's DRC."])
-        notes, panel = w.notes.GetRect(), w.panel.GetClientRect()
-        self.assertTrue(panel.Contains(notes), (panel, notes))
-        self.assertGreater(notes.GetTop(), book.GetBottom())
-        self.assertEqual(w.book.GetRect(), book)
+        rows = w.split.GetRect()
+        w.render(w.s.doc(last={"action": "check", "ok": False, "said": "project.open_in_kicad: " + "the sheet and the board are open in KiCad; " * 8, "ended": "18:13:57", "timing_ms": {}, "changes": []}))
+        w.panel.Layout()
+        panel = w.panel.GetClientRect()
+        for t in (w.run_line, w.run_counts, w.notice):
+            self.assertTrue(panel.Contains(t.GetRect()), (panel, t.GetRect()))
+            self.assertGreater(t.GetRect().GetTop(), rows.GetBottom())
+        self.assertEqual(w.split.GetRect(), rows)
         w.Destroy()
 
-    def test_the_window_opens_inside_a_display_and_asks_over_itself(self):
-        """Bug 6: the window opened at x = -21, partly off its display, and Remove's question on the other display.
-        The window fits the work area of the display the pointer is on (where the owner pressed the button), centred
-        in it; its dialogs open centred over it, its questions among them (wx's own message dialog, which can be
-        placed, not the native alert). wx gives a dialog no parent while the window is hidden, as here, so the
-        centring is checked on a dialog of the window's and the question's way to it apart."""
-        from unittest import mock
-
+    def test_the_window_opens_inside_a_display_and_nothing_opens_a_modal(self):
+        """Bug 6: the window opened partly off its display, and Remove's question on the other display. The window
+        fits the work area of the display the pointer is on, centred in it; Remove asks inline in the detail pane,
+        with no dialog at all (docs/window-redesign.md §3)."""
         import window
 
         self.assertEqual(window.fit((1500, 760), (0, 33, 1413, 923)), ((0, 114), (1413, 760)))
@@ -582,69 +636,308 @@ class TheWxWindow(unittest.TestCase):
         w = self.window()
         area = self.wx.Rect(*window.pointer_area())
         self.assertTrue(area.Contains(w.GetRect()), (area, w.GetRect()))
-        with self.wx.Dialog(w, size=(400, 200)) as d, mock.patch.object(self.wx.Dialog, "ShowModal", lambda _d: self.wx.ID_OK):
-            self.assertEqual(window.modal(d), self.wx.ID_OK)
-            rect, mine = d.GetRect(), w.GetRect()
-        off = (rect.GetPosition() + rect.GetSize() / 2) - (mine.GetPosition() + mine.GetSize() / 2)
-        self.assertLessEqual(max(abs(off.x), abs(off.y)), 1, (rect, mine))
-        asked = []
-
-        def no(d):
-            asked.append(type(d))
-            return self.wx.ID_NO
-
-        w.physics.Select(0)
-        with mock.patch.object(window, "modal", no):
-            w.on_remove()
-        self.assertEqual(asked, [self.wx.GenericMessageDialog])
-        self.assertEqual(w.s.removed, [], "No removes nothing")
+        with NoModal():
+            w.apply_move({"tab": "requirements", "selected": "Net(EN)"})
+            w.on_remove_ask()
+            self.assertEqual(w.st_confirm.GetLabel().replace("\n", " "), "Remove Net(EN) (buck.physics.star:26)? The commit gate reports baseline.requirement_removed (W).")
+            self.assertTrue(w.st_yes.IsShown() and w.st_no.IsShown())
+            w.on_remove_answer(False)
+            self.assertEqual(w.s.requests, [], "Keep removes nothing")
+            self.assertFalse(w.st_yes.IsShown())
+            w.on_remove_ask()
+            w.on_remove_answer(True)
+        self.assertEqual(w.s.requests, [{"action": "remove", "id": "owner-1", "key": "Net(EN)", "expect": fixture("show")["closure"]["sha"]}])
         w.Destroy()
 
-    def test_the_add_dialogs_description_wraps_to_its_width(self):
-        """Bug 6: the picked kind's description was set after the dialog took its size, and cut off at its width. It
-        wraps to the dialog's width, which the description does not change, and the dialog grows in height to hold
-        it."""
-        import window
-
-        kinds = {
-            "Ground": {"doc": "The ground net.", "positional": [{"name": "net"}], "named": []},
-            "Under": {"doc": "A part whose copper under it must hold a net or keep clear of one. " * 7, "positional": [{"name": "part"}], "named": [{"name": "nets"}, {"name": "source"}]},
-        }
-        d = window.AddDialog(None, [], kinds)
-        width = d.GetSize().width
-        for at in (1, 0):
-            d.choice.SetSelection(at)
-            d.pick(at)
-            doc, inside, text = d.doc.GetRect(), d.GetClientRect(), d.doc.GetBestSize()
+    def test_the_add_pages_description_wraps_to_the_pane(self):
+        """Bug 6: a kind's description was cut at its width. On the Add page it wraps to the pane's width and the
+        stations come below it."""
+        w = self.window()
+        w.SetSize((1500, 860))
+        w.SendSizeEvent()
+        w.on_add()
+        for at in (w.add_kind.FindString("Under"), w.add_kind.FindString("Ground")):
+            w.add_kind.SetSelection(at)
+            w.on_add_kind()
+            w.add_page.Layout()
+            doc, inside, text = w.add_doc.GetRect(), w.add_page.GetClientRect(), w.add_doc.GetBestSize()
             self.assertTrue(inside.Contains(doc), (at, inside, doc))
             self.assertTrue(text.width <= doc.width and text.height <= doc.height, (at, "the text is cut off", text, doc))
-            self.assertGreater(d.positionals.GetPosition().y, doc.GetBottom(), at)
-            self.assertEqual(d.GetSize().width, width, at)
-        d.Destroy()
+            self.assertGreater(w.add_stations.GetPosition().y, doc.GetBottom(), at)
+        w.Destroy()
 
-    def test_the_add_dialogs_entry_shows_its_whole_hint(self):
-        """§37.15: the entry beside Up and Down took wx's default width, which cut its hint at "REF:NUMBE". It is as
-        wide as wx says a field must be to show the whole hint, inside the dialog."""
+    def test_the_detail_pane_lays_itself_out_after_each_change(self):
+        """The GUI pass of f2e1661 (2026-11-30): rows a page added or showed kept their first place until something else
+        laid the frame out (Path's fields stacked at the top of the pane, Remove and Keep over the title, a field's words
+        over its value and button, the stale edit's line over Set). After each change no two shown widgets of the page
+        overlap, with no Layout called here; a fixed heading wraps to the pane, not to the width it first had."""
+        w = self.window(question={"kind": "remove", "key": "Net(EN)", "at": "buck.physics.star:26", "expect": "x", "requests": ["a-2"],
+                                  "text": "Remove Net(EN) (buck.physics.star:26)? The commit gate reports baseline.requirement_removed (W)."})
+        w.SetSize((1500, 860))
+        w.SendSizeEvent()
+
+        def clash():
+            page = w.pages.GetCurrentPage()
+            shown = [c for c in page.GetChildren() if c.IsShown() and c.GetSize().height > 0]
+            return [(a.GetClassName(), a.GetLabel()[:30], tuple(a.GetRect()), b.GetClassName(), b.GetLabel()[:30], tuple(b.GetRect()))
+                    for i, a in enumerate(shown) for b in shown[i + 1:] if a.GetRect().Intersects(b.GetRect())]
+
+        # Path as pcbc states it: eleven named fields, each a row of the Add page's grid.
+        named = [{"name": n, "required": False, "absent": None, "schema": {"kind": "number", "unit": "A"}, "type": "number (A)", "doc": "x"}
+                 for n in ("amps", "temp_rise_c", "z_se_ohm", "z_tol_pct", "length_mm", "vias", "vias_max", "rise_ps", "reference", "pour", "sense")]
+        w.s.lang["physics"]["statements"].append({"statement": "Path", "role": "requirement", "doc": "A current's route.", "positional": [{"name": "net"}],
+                                                   "variadic": {"name": "stations"}, "named": [*named, {"name": "source", "schema": {"kind": "string"}}]})
+        w.on_add()
+        w.add_kind.SetSelection(w.add_kind.FindString("Path"))
+        w.on_add_kind()
+        self.assertEqual(len(w.add_fields), 11)
+        self.assertEqual(clash(), [], "Path's fields")
+        self.assertEqual(len({t.GetPosition().y for _, t in w.add_fields}), len(w.add_fields), "a row per field")
+        w.on_add_cancel()
+        w.apply_move({"tab": "requirements", "selected": "Net(EN)"})
+        self.assertTrue(w.st_yes.IsShown() and w.st_no.IsShown(), "the request's Remove asks")
+        self.assertEqual(clash(), [], "Remove and Keep under the question")
+        self.assertGreater(w.st_yes.GetPosition().y, w.st_confirm.GetRect().GetBottom())
+        for key in ("Net(SW).volts", "Board.coated"):
+            w.apply_move({"tab": "requirements", "selected": key})
+            self.assertEqual((w.page, clash()), ("input", []), key)
+        w.apply_move({"tab": "requirements", "selected": "Net(SW).volts"})
+        w.in_value.SetValue("13")
+        changed = {**fixture("show"), "closure": {**fixture("show")["closure"], "sha": "1f2e" + "0" * 60}}
+        w.render(w.s.doc(show=changed, question=None))
+        self.assertTrue(w.in_again.IsShown(), "the stale edit says so")
+        self.assertEqual(clash(), [], "the stale edit's line and Start again")
+        w.on_revert()
+        self.assertEqual(clash(), [], "after Start again")
+        w.show_page("sync")
+        pane = w.detail.GetClientSize().width
+        self.assertGreater(pane, 400)
+        self.assertGreater(max(w.GetTextExtent(line).width for line in w.sy_warning.GetLabel().split("\n")), pane // 2,
+                           "Sync's warning wraps to the pane")
+        w.Destroy()
+
+    def test_leaving_add_or_syncs_review_shows_the_selected_rows_detail_again(self):
+        """The GUI re-check of 00d2c21 (2026-12-01): after Sync's Discard or Apply the pane said "Select a row" beside a
+        row still selected, and clicking it again did nothing. Leaving Add or Sync's review shows that row's detail."""
+        w = self.window()
+        w.apply_move({"tab": "requirements", "selected": "Path(SW:U1.SW>L1.1)#current"})
+        self.assertEqual(w.page, "check")
+        w.show_page("sync")
+        w.on_sync_answer(False)
+        self.assertEqual((w.page, w.check_head.GetLabel()), ("check", "Path on SW: U1.SW → L1.1 · current"))
+        self.assertEqual(w.s.requests[-1]["action"], "answer")
+        w.on_add()
+        w.on_add_cancel()
+        self.assertEqual(w.page, "check")
+        w.selected = None
+        w.on_add()
+        w.on_add_cancel()
+        self.assertEqual(w.page, "empty", "with no row selected the pane says to select one")
+        w.Destroy()
+
+    def test_by_keeps_its_longest_word_on_the_narrowest_display(self):
+        """The GUI pass of f2e1661 (2026-11-30): on a 1372 pt display By, the outline's last column, which takes only the
+        room left, was cut to one letter. With the sash where the window puts it, the columns before By leave it the
+        width of its longest word."""
         import window
 
-        d = window.AddDialog(None, [], {"Ground": {"doc": "The ground net.", "positional": [{"name": "net"}], "named": []}})
-        hint = d.extra.GetHint()
+        w = self.window()
+        w.SetSize((window.NARROWEST, 860))
+        w.split.SetSashPosition(int(window.NARROWEST * window.SASH))
+        w.SendSizeEvent()
+        left = w.tree.GetClientSize().width - sum(w.tree.GetColumn(i).GetWidth() for i in range(4))
+        # What By shows is what is left less the outline's vertical scroller and each column's spacing and padding
+        # (AppKit's intercell spacing, 3 pt, and the cell's own inset): about 6 pt a column.
+        need = w.tree.GetTextExtent("statement").width + self.wx.SystemSettings.GetMetric(self.wx.SYS_VSCROLL_X) + 6 * len(window.TREE_COLUMNS)
+        self.assertGreater(left, need, (w.tree.GetClientSize(), [w.tree.GetColumn(i).GetWidth() for i in range(5)]))
+        w.Destroy()
+
+    def test_pick_pads_in_order_says_how_while_it_picks_and_no_more(self):
+        """The GUI pass of f2e1661: Pick's instruction was E's red notice, the error line, and stayed after picking
+        stopped. It is a plain line under the button while it picks, and gone when it stops or the page is left."""
+        import window
+
+        w = self.window()
+        w.on_add()
+        w.pick_toggle.SetValue(True)
+        w.on_pick()
+        self.assertEqual(w.add_pick_hint.GetLabel().replace("\n", " "), window.PICK_HINT)
+        self.assertEqual(w.notice.GetValue(), "", "no error is said")
+        w.pick_toggle.SetValue(False)
+        w.on_pick()
+        self.assertEqual(w.add_pick_hint.GetLabel(), "")
+        w.pick_toggle.SetValue(True)
+        w.on_pick()
+        w.on_add_cancel()
+        self.assertEqual((w.add_pick_hint.GetLabel(), w.pick_timer.IsRunning()), ("", False))
+        w.Destroy()
+
+    def test_the_add_pages_entry_shows_its_whole_hint(self):
+        """§37.15: the entry beside the stations is as wide as wx says a field must be to show its whole hint."""
+        w = self.window()
+        w.on_add()
+        hint = w.add_entry.GetHint()
         self.assertEqual(hint, "net, REF:NUMBER or part, Enter")
-        self.assertGreaterEqual(d.extra.GetSize().width, d.extra.GetSizeFromTextSize(d.extra.GetTextExtent(hint).x).x)
-        self.assertLessEqual(d.extra.GetRect().GetRight(), d.GetClientRect().GetRight())
-        d.Destroy()
+        self.assertGreaterEqual(w.add_entry.GetMinSize().x, w.add_entry.GetSizeFromTextSize(w.add_entry.GetTextExtent(hint).x).x)
+        w.Destroy()
 
-    def test_the_set_dialog_offers_gap_only_where_it_may_stand(self):
+    def test_the_add_page_offers_the_scope_first_and_sends_what_is_filled(self):
+        """§3 Add requirement…: the scope's offers first, then every kind; the fields from `pcbc lang`, required first,
+        each with its unit; an empty field is not sent; Pick pads in order appends the pads, a Path's net first."""
+        w = self.window()
+        w.s.scope = {**shim.empty_scope(), "nets": ["EN2"]}
+        w.render(w.s.doc())
+        w.on_add()
+        self.assertEqual([w.add_kind.GetString(i) for i in range(w.add_kind.GetCount())][:3], ["Net(EN2)", "Rail(EN2)", "Ground(EN2)"])
+        w.add_kind.SetSelection(w.add_kind.FindString("Net(EN2)"))
+        w.on_add_kind()
+        self.assertEqual(w.add_stations.GetItems(), ["EN2"])
+        self.assertEqual([name for name, _ in w.add_fields], ["kind", "volts"])
+        dict(w.add_fields)["volts"].SetValue("3.3")
+        w.add_source.SetValue("the owner")
+        w.on_add_send()
+        self.assertEqual(w.s.requests[-1], {"action": "add", "id": "owner-1", "statement": "Net", "positionals": ["EN2"], "fields": [("volts", "3.3")], "source": "the owner", "expect": fixture("show")["closure"]["sha"]})
+        w.add_offers = [("Path", [])]
+        w.add_kind.Set(["Path"])
+        w.add_kind.SetSelection(0)
+        w.add_stations.Set([])
+        w.order = []
+        w.on_pick_poll()
+        self.app.ProcessPendingEvents()
+        self.assertEqual(w.add_stations.GetItems(), ["5V", "L1:2"])
+        w.Destroy()
+
+    def test_the_input_page_offers_gap_only_where_it_may_stand(self):
+        w = self.window()
+        for key, gap in (("Net(SW).kind", True), ("Net(SW).volts", False)):
+            w.apply_move({"tab": "requirements", "selected": key})
+            self.assertEqual((w.page, w.in_gap.IsShown()), ("input", gap), key)
+        self.assertTrue(w.in_remove.IsShown(), "a stated field can be removed")
+        w.apply_move({"tab": "requirements", "selected": "Net(SW).rise_ps"})
+        self.assertFalse(w.in_remove.IsShown(), "a field not stated cannot")
+        w.Destroy()
+
+    def test_the_set_form(self):
+        """§3: Source is never prefilled; Set waits for a source where the field holds a number; Use the source now
+        copies it as a deliberate act; Set writes against the closure the form bound; a refusal shows inline with the
+        text kept; a new closure under unsent text is said, and a clean form binds again."""
+        w = self.window()
+        closure = fixture("show")["closure"]["sha"]
+        w.apply_move({"tab": "requirements", "selected": "Net(SW).volts"})
+        self.assertEqual((w.in_value.GetValue(), w.in_source.GetValue(), w.in_unit.GetLabel()), ("12", "", "V"))
+        self.assertEqual(w.in_required.GetLabel(), "required: the value is a number")
+        self.assertTrue(w.in_now.GetLabel().replace("\n", " ").startswith("Source now (own): a synchronous buck's switch node"))
+        self.assertFalse(w.in_set.IsEnabled(), "a number is not written without a source")
+        w.in_value.SetValue("13")
+        w.on_use_source()
+        self.assertTrue(w.in_source.GetValue().startswith("a synchronous buck's switch node"))
+        self.assertTrue(w.in_set.IsEnabled())
+        w.in_source.SetValue("TI SLVSD26C §7.3")
+        w.on_set()
+        self.assertEqual(w.s.requests[-1], {"action": "set", "id": "owner-1", "key": "Net(SW).volts", "value": "13", "cite": "TI SLVSD26C §7.3", "expect": closure})
+        w.render(w.s.doc(last={"action": "write", "request": "owner-1", "ok": False, "said": "edit.conflict: the file changed", "facts": ["edit.conflict: the file changed"], "key": "Net(SW).volts"}))
+        self.assertEqual(w.in_refused.GetValue(), "edit.conflict: the file changed")
+        self.assertEqual((w.in_value.GetValue(), w.in_source.GetValue()), ("13", "TI SLVSD26C §7.3"), "the text is kept")
+        changed = {**fixture("show"), "closure": {**fixture("show")["closure"], "sha": "1f2e" + "0" * 60}}
+        w.render(w.s.doc(show=changed))
+        self.assertEqual(w.in_conflict.GetLabel().replace("\n", " "), "the physics file changed since this edit began (ad03… → 1f2e…): Set will be refused as edit.conflict")
+        self.assertEqual(w.in_value.GetValue(), "13")
+        w.on_revert()
+        self.assertEqual((w.in_value.GetValue(), w.in_conflict.GetLabel(), w.bound["closure"]), ("12", "", "1f2e" + "0" * 60))
+        # An answer that comes back inside the press (a session publishing at once) still reaches the form.
+        w.s.dispatch = lambda r: w.render(w.s.doc(show=changed, last={"action": "write", "request": r["id"], "ok": False, "said": "edit.invalid: no", "facts": ["edit.invalid: no"], "key": r["key"]}))
+        w.in_value.SetValue("-3")
+        w.in_source.SetValue("a source")
+        w.on_set()
+        self.assertEqual((w.in_refused.GetValue(), w.in_value.GetValue()), ("edit.invalid: no", "-3"))
+        w.apply_move({"tab": "requirements", "selected": "Net(SW).kind"})
+        self.assertTrue(w.in_choice.IsShown())
+        self.assertEqual(w.in_choice.GetStringSelection(), '"switch"')
+        self.assertTrue(w.in_set.IsEnabled(), "a word needs no source")
+        w.Destroy()
+
+    def test_while_a_check_runs(self):
+        """§1 E and §4: the step, its time and the same step's time in the run before, a gauge by whole steps, the
+        spinner and Cancel; what is queued, and that the verdicts stay. Check and Sync wait; writes, reading and Jump
+        do not."""
+        w = self.window()
+        busy = {"request": "owner-9", "action": "check", "step": 2, "of": 3, "name": "pcbc verify: the circuit", "elapsed_ms": 620, "last_ms": 4100, "cancellable": True}
+        w.render(w.s.doc(busy=busy, queued=[{"action": "check", "why": "after the write: Set Rail(VIN).ripple_mv = 50 mV"}]))
+        self.assertTrue(w.run_line.GetValue().startswith("Check · step 2 of 3: pcbc verify: the circuit · 0."), w.run_line.GetValue())
+        self.assertTrue(w.run_line.GetValue().endswith(" s (last run 4.1 s)"))
+        self.assertEqual(w.run_counts.GetValue(), "queued: Check (after the write: Set Rail(VIN).ripple_mv = 50 mV) · the previous verdicts stay until it lands")
+        self.assertEqual((w.gauge.GetRange(), w.gauge.GetValue()), (3, 1))
+        self.assertTrue(w.spinner.IsShown() and w.cancel.IsShown() and w.cancel.IsEnabled())
+        self.assertEqual([w.buttons[k].IsEnabled() for k in ("check", "sync", "add")], [False, False, True])
+        w.cancel.GetEventHandler().ProcessEvent(self.wx.CommandEvent(self.wx.wxEVT_BUTTON, w.cancel.GetId()))
+        self.assertEqual(w.s.requests[-1], {"action": "cancel", "id": "owner-1"})
+        w.render(w.s.doc())
+        self.assertFalse(w.spinner.IsShown() or w.cancel.IsShown())
+        self.assertEqual([w.buttons[k].IsEnabled() for k in ("check", "sync")], [True, True])
+        w.Destroy()
+
+    def test_the_tree_updates_in_place(self):
+        """§3 Refusals and results: the tree updates in place and keeps selection and expansion."""
+        w = self.window()
+        w.apply_move({"tab": "requirements", "selected": "Net(SW).volts"})
+        w.tree.Collapse(w.model.item("Rail(VIN)"))
+        show = json.loads(json.dumps(fixture("show")))
+        volts = next(f for f in show["statements"][4]["fields"] if f["name"] == "volts")
+        volts["text"], volts["value"]["value"] = "13", 13.0
+        w.render(w.s.doc(show=show))
+        self.assertEqual(self.node(w, "Net(SW).volts")[1], "13 V")
+        self.assertEqual(w.model.key(w.tree.GetSelection()), "Net(SW).volts")
+        self.assertFalse(w.tree.IsExpanded(w.model.item("Rail(VIN)")))
+        # Needs attention takes most rows out from under each statement; those the owner left open stay open, those he
+        # closed stay closed (the screenshot of 2026-11-29 found them all closed).
+        w.filter.SetSelection(1)
+        w.on_filter()
+        self.assertTrue(w.tree.IsExpanded(w.model.item("Path(SW:U1.SW>L1.1)")))
+        self.assertFalse(w.tree.IsExpanded(w.model.item("Rail(VIN)")))
+        w.filter.SetSelection(0)
+        w.on_filter()
+        self.assertTrue(w.tree.IsExpanded(w.model.item("Net(SW)")))
+        self.assertEqual(w.in_value.GetValue(), "13", "a clean form binds the new value")
+        w.Destroy()
+
+    def test_the_sync_review_waits_for_apply_in_the_detail_pane(self):
+        q = {"kind": "sync", "intro": shim.SYNC_INTRO, "lines": ["net class pcbc:SW: track width 1.09 mm, priority -1", shim.APPLY_WARNING], "warning": shim.APPLY_WARNING, "requests": [], "notes": []}
+        w = self.window(question=q)
+        self.assertEqual(w.page, "sync")
+        self.assertEqual(w.sy_list.GetValue(), "net class pcbc:SW: track width 1.09 mm, priority -1")
+        self.assertEqual(w.sy_warning.GetLabel().replace("\n", " "), shim.APPLY_WARNING)
+        with NoModal():
+            w.on_sync_answer(True)
+        self.assertEqual(w.s.requests[-1], {"action": "answer", "id": "owner-1", "kind": "sync", "yes": True})
+        w.Destroy()
+
+    def test_every_control_an_agent_drives_is_named_for_accessibility(self):
+        """§5 Accessibility: each id on its control's native view and on the element AX clients see for it (a
+        button's or a text field's cell; read back through the Objective-C runtime on macOS), and its label as the
+        tooltip, which macOS gives as AXHelp."""
+        import ctypes
+
         import window
 
-        rows = {r["id"]: r for r in shim.physics_rows(fixture("show"), {("Net", "kind")})}
-        sw = {f["name"]: f for f in rows["Net(SW)"]["fields"]}
-        for name, gap in (("kind", True), ("volts", False)):
-            d = window.SetDialog(None, rows["Net(SW)"], sw[name])
-            labels = [c.GetLabel() for c in d.GetChildren() if isinstance(c, self.wx.Button)]
-            self.assertEqual("GAP" in labels, gap, name)
-            self.assertEqual(labels[0], "Set")
-            d.Destroy()
+        w = self.window()
+        named = {
+            "pcbc.action.check": w.buttons["check"], "pcbc.action.sync": w.buttons["sync"], "pcbc.action.add": w.buttons["add"], "pcbc.scope.whole": w.buttons["whole"],
+            "pcbc.filter": w.filter, "pcbc.requirements": w.tree, "pcbc.findings": w.findings, "pcbc.findings.from": w.finding_from, "pcbc.activity": w.activity,
+            "pcbc.detail.value": w.in_value, "pcbc.detail.source": w.in_source, "pcbc.detail.use_source": w.in_use, "pcbc.detail.set": w.in_set, "pcbc.detail.gap": w.in_gap,
+            "pcbc.detail.remove_field": w.in_remove, "pcbc.run": w.run_line, "pcbc.run.cancel": w.cancel,
+        }
+        for ident, control in named.items():
+            self.assertTrue(control.GetToolTipText(), ident)
+            if sys.platform == "darwin":
+                objc = window._objc()
+                msg = ctypes.cast(objc.objc_msgSend, ctypes.c_void_p).value
+                get = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(msg)
+                utf8 = ctypes.CFUNCTYPE(ctypes.c_char_p, ctypes.c_void_p, ctypes.c_void_p)(msg)
+                for where in (control.GetHandle(), window.ax_element(control.GetHandle())):
+                    got = get(where, objc.sel_registerName(b"accessibilityIdentifier"))
+                    self.assertEqual(utf8(got, objc.sel_registerName(b"UTF8String")).decode(), ident)
+        self.assertEqual(attention_texts(w, self.wx), ["KiCad has no pcbc rules yet"])
+        w.Destroy()
 
     def test_a_timers_failure_is_said_once_while_it_holds(self):
         """The poll's failure is said when it begins, not at each tick while it holds; its end is said once, and the
@@ -738,6 +1031,368 @@ class KiCadOnASocket:
             self.serving = False
             self.thread.join()
             self.sock.close()
+
+
+# A pcbc that answers as pcbc does, from a project of its own (docs/window-redesign.md §4): `spec show` gives buck
+# kicad-r1's recorded rows under the closure held in `closure` beside the physics file, and the verdicts of the
+# record a Check wrote; `verify` names its eight phases on stderr with `--progress` (and `verify --help` lists it),
+# and at the phase of KiCad's ERC starts a child that sleeps FAKE_SLEEP seconds (KiCad's CLI, which Cancel must end
+# with it) before it writes its record; with FAKE_OLD it is a pcbc from before `--progress`, which refuses the flag;
+# `spec set` writes against `--expect`, refusing a stale one as pcbc does
+# (edit.conflict); `compile` states one pcbc class, so a Sync has one live change to approve. Every run is logged.
+ENGINE_PCBC = """import json, os, subprocess, sys, time
+args = sys.argv[1:]
+with open(sys.argv[0] + ".log", "a", encoding="utf-8") as f:
+    f.write(" ".join(args) + "\\n")
+def closure(p):
+    with open(os.path.join(p, "closure"), encoding="utf-8") as f:
+        return f.read().strip()
+if args[0] == "lang":
+    print(json.dumps({"physics": {"gap": [], "statements": []}}))
+elif args[:2] == ["spec", "show"]:
+    p = args[2]
+    with open(os.environ["FAKE_SHOW"], encoding="utf-8") as f:
+        show = json.load(f)
+    show["closure"]["sha"] = closure(p)
+    show["reads"] = [os.path.join(p, "closure"), os.path.join(p, ".pcbc/verify/live/full.json")]
+    if "--nets" in args:
+        nets = set(args[args.index("--nets") + 1].split(","))
+        show["statements"] = [s for s in show["statements"] if nets & set(s["names"]["nets"])]
+    rec = os.path.join(p, ".pcbc/verify/live/full.json")
+    if os.path.exists(rec):
+        with open(rec, encoding="utf-8") as f:
+            r = json.load(f)
+        show["verdicts"] = {"file": ".pcbc/verify/live/full.json", "record": "live", "mode": "full", "closure": r["closure"], "stale": r["closure"] != closure(p), "board": r["board"]}
+    else:
+        show["verdicts"] = None
+        for s in show["statements"]:
+            s["verdicts"] = None
+    print(json.dumps(show))
+elif args[0] == "verify" and "--help" in args:
+    print("Usage: pcbc verify [OPTIONS] <PROJECT>")
+    if not os.environ.get("FAKE_OLD"):
+        print("      --progress  Name each phase on stderr")
+elif args[0] == "verify":
+    p = args[1]
+    if "--progress" in args and os.environ.get("FAKE_OLD"):
+        print("error: unexpected argument '--progress' found", file=sys.stderr)
+        sys.exit(2)
+    phases = ["circuit", "load", "read", "fast", "copy", "kicad.erc", "kicad.drc", "full"]
+    def said(i):
+        if "--progress" in args:
+            print(f"pcbc verify: phase {i + 1} of 8: {phases[i]}", file=sys.stderr, flush=True)
+    for i in range(6):
+        said(i)
+    sleep = float(os.environ.get("FAKE_SLEEP", "0"))
+    if sleep:
+        child = subprocess.Popen([sys.executable, "-c", f"import time; time.sleep({sleep})"])
+        with open(os.path.join(p, "child.pid"), "w", encoding="utf-8") as f:
+            f.write(str(child.pid))
+        time.sleep(sleep)
+    said(6)
+    said(7)
+    with open(os.environ["FAKE_RECORD"], encoding="utf-8") as f:
+        r = json.load(f)
+    r["closure"], r["mode"] = closure(p), "full"
+    import hashlib
+    with open(os.path.join(p, args[3]), "rb") as f:
+        r["board"] = {"file": args[3], "sha": hashlib.sha256(f.read()).hexdigest()}
+    os.makedirs(os.path.join(p, ".pcbc/verify/live"), exist_ok=True)
+    with open(os.path.join(p, ".pcbc/verify/live/full.json"), "w", encoding="utf-8") as f:
+        json.dump(r, f)
+    print(json.dumps(r))
+elif args[0] == "compile":
+    print(json.dumps({"ok": True, "written": ["buck.kicad_dru"], "block": {"sha": "0" * 64},
+                      "facts": [{"code": "project.open_in_kicad", "severity": "warning", "message": "KiCad holds ~buck.kicad_pro.lck"}],
+                      "namespace": {"classes": [{"name": "pcbc:SW", "track_width": "1.09", "priority": -1}], "patterns": [], "minimums": {}, "severities": {}}}))
+elif args[:2] == ["spec", "set"]:
+    p, expect = args[2], args[args.index("--expect") + 1]
+    if expect != closure(p):
+        print(json.dumps({"ok": False, "facts": [{"code": "edit.conflict", "severity": "error", "message": "the physics file changed since " + expect[:8]}]}))
+    else:
+        with open(os.path.join(p, "closure"), "w", encoding="utf-8") as f:
+            f.write(str(time.time_ns()))
+        print(json.dumps({"ok": True, "at": "buck.physics.star:14", "facts": []}))
+elif args[:2] == ["spec", "remove"]:
+    p = args[2]
+    with open(os.path.join(p, "closure"), "w", encoding="utf-8") as f:
+        f.write(str(time.time_ns()))
+    print(json.dumps({"ok": True, "facts": []}))
+else:
+    print(json.dumps({"ok": False, "facts": []}))
+"""
+
+
+class NoKiCad:
+    """A client no call may reach: every KiCad call the engine makes is one of `actions`, stood in for by the test."""
+
+    def call(self, command):
+        raise AssertionError(f"KiCad was called: {command.DESCRIPTOR.name}")
+
+    def close(self):
+        pass
+
+
+class TheEngine(unittest.TestCase):
+    """The window's engine, threaded as it runs (docs/window-redesign.md §4, §5): one dispatcher, Check in its steps
+    on the work thread, Cancel ending pcbc's whole process group, presses and writes merged into one queued Check,
+    owner-only Apply and Remove, KiCad's client owned by the IPC thread, and every request answered at each
+    transition, with the document written to state.json. pcbc is `ENGINE_PCBC`; KiCad is `actions` stood in for."""
+
+    def setUp(self):
+        self.project = tempfile.mkdtemp(prefix="pcbc-kicad-engine-", dir=os.environ.get("PCBC_SCRATCH"))
+        for name, text in (("buck.kicad_pcb", "(kicad_pcb)\n"), ("buck.physics.star", "Board()\n"), ("closure", "c0\n")):
+            with open(os.path.join(self.project, name), "w", encoding="utf-8") as f:
+                f.write(text)
+        self.pcbc = os.path.join(self.project, "bin", "pcbc")
+        os.makedirs(os.path.dirname(self.pcbc))
+        with open(self.pcbc, "w", encoding="utf-8") as f:
+            f.write(f"#!{sys.executable}\n{ENGINE_PCBC}")
+        os.chmod(self.pcbc, 0o755)
+        self.env = {**os.environ, "FAKE_SHOW": os.path.join(HERE, "fixtures", "buck_kicad_r1.show.json"), "FAKE_RECORD": os.path.join(HERE, "fixtures", "buck_kicad_r1.verify_live.json")}
+        self.board = "(kicad_pcb live)\n"
+        self.pushed = []
+        board = {"board_filename": "buck.kicad_pcb", "project": {"name": "buck", "path": self.project}}
+        stand_ins = {
+            "open_documents": lambda c, kind="pcb": [board] if kind == "pcb" else [],
+            "board_text": lambda c, name: self.board,
+            "ping": lambda c: None,
+            "modified": lambda c, name=None, doc=None: "DMS_UNMODIFIED",
+            "kicad_binary_path": lambda c, name: shim.KICAD_CLI,
+            "custom_rules": lambda c, name: ("CRS_VALID", ""),
+            "board_rules": lambda c, name: {"constraints": {}, "severities": []},
+            "net_classes": lambda c: [],
+            "net_class_assignments": lambda c, project: {"pattern_assignments": []},
+            "net_classes_for_nets": lambda c, nets: {},
+            "merge_net_classes": lambda c, classes: self.pushed.append(("classes", classes)),
+            "merge_patterns": lambda c, project, patterns: self.pushed.append(("patterns", patterns)),
+            "set_board_rules": lambda c, name, rules: self.pushed.append(("rules", rules)),
+        }
+        import actions
+
+        self.patches = [mock.patch.object(actions, k, v) for k, v in stand_ins.items()]
+        for p in self.patches:
+            p.start()
+        self.docs = []
+        self.s = session.Session(NoKiCad(), self.project, "buck", self.pcbc, env=self.env)
+        self.s.watch_kicad = lambda: None
+        self.s.start(lambda doc, move: self.docs.append(doc))
+
+    def tearDown(self):
+        self.s.stop()
+        for p in self.patches:
+            p.stop()
+        shutil.rmtree(self.project, ignore_errors=True)
+
+    def until(self, test, what, limit=30):
+        deadline = time.monotonic() + limit
+        while not test():
+            self.assertLess(time.monotonic(), deadline, what)
+            time.sleep(0.02)
+
+    def idle(self):
+        self.until(self.s.idle, "the engine never went idle")
+
+    def answer(self, rid):
+        path = os.path.join(self.project, shim.WINDOW_RESPONSES, f"{rid}.json")
+        if not os.path.exists(path):
+            return None
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+
+    def runs(self, verb):
+        with open(self.pcbc + ".log", encoding="utf-8") as f:
+            return [line for line in f.read().splitlines() if line.startswith(verb)]
+
+    def verifies(self):
+        """The verify runs, not the `verify --help` that asks once whether pcbc names its phases."""
+        return [line for line in self.runs("verify") if "--help" not in line]
+
+    def test_a_check_runs_its_steps_in_order_and_answers_its_request(self):
+        self.s.dispatch({"action": "window", "id": "w-1", "editor": "pcb", "scope": shim.empty_scope()})
+        self.until(lambda: (self.answer("w-1") or {}).get("state") == "done", "the window request was not answered")
+        self.s.dispatch({"action": "check", "id": "c-1"})
+        self.until(lambda: (self.answer("c-1") or {}).get("state") == "done", "the check request was not answered")
+        self.idle()
+        steps = [(d["busy"]["step"], d["busy"]["of"], d["busy"]["name"]) for d in self.docs if d["busy"] and d["busy"]["step"]]
+        phases = ["circuit", "load", "read", "fast", "copy", "kicad.erc", "kicad.drc", "full"]
+        want = [(1, flows.BOARD_STEP)] + [(i + 2, shim.PHASE_WORDS[p]) for i, p in enumerate(phases)] + [(10, flows.ROWS_STEP)]
+        self.assertEqual(list(dict.fromkeys(steps)), [(i, 10, name) for i, name in want], "a step per phase pcbc names (verify --progress)")
+        self.assertEqual(self.runs("verify"), ["verify --help", f"verify {self.project} --board .pcbc/live/buck.kicad_pcb --record-dir .pcbc/verify/live --json --progress"])
+        with open(os.path.join(self.project, ".pcbc/live/buck.kicad_pcb"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), self.board, "the live board as KiCad holds it")
+        doc = self.s.doc
+        self.assertEqual((doc["record"]["fresh"], doc["record"]["mode"], doc["counts"]["checks"]), ("current", "full", 12))
+        self.assertEqual(self.answer("c-1")["said"], shim.counts_line(doc["counts"]))
+        self.assertEqual([a["action"] for a in doc["activity"]], ["Physics window", "Check"])
+        with open(os.path.join(self.project, shim.WINDOW_STATE), encoding="utf-8") as f:
+            state = json.load(f)
+        self.assertEqual((state["schema"], state["seq"]), ("pcbc.window.state/1", doc["seq"]))
+        self.assertEqual([d["seq"] for d in self.docs], sorted(d["seq"] for d in self.docs), "seq rises")
+        # The board edited in KiCad after the record: every check says so (§2 Stale).
+        self.board = "(kicad_pcb edited)\n"
+        self.s.flags = ("x", "y")
+        self.s.ipc.submit(lambda _c: self.s._look_job())
+        self.until(lambda: self.s.doc["record"]["fresh"] == "board_edited", "the edited board was not seen")
+
+    def test_cancel_ends_pcbcs_process_group_and_the_record_before_stays(self):
+        self.s.dispatch({"action": "check", "id": "c-1"})
+        self.idle()
+        with open(os.path.join(self.project, ".pcbc/verify/live/full.json"), "rb") as f:
+            before = f.read()
+        self.env["FAKE_SLEEP"] = "30"
+        self.s.dispatch({"action": "check", "id": "c-2"})
+        self.until(lambda: os.path.exists(os.path.join(self.project, "child.pid")), "pcbc never started its child")
+        with open(os.path.join(self.project, "child.pid"), encoding="utf-8") as f:
+            child = int(f.read())
+        t0 = time.monotonic()
+        self.s.dispatch({"action": "cancel", "id": "x-1"})
+        self.until(lambda: (self.answer("c-2") or {}).get("state") == "cancelled", "the check was not cancelled")
+        self.assertLess(time.monotonic() - t0, 5)
+        self.until(lambda: not alive(child), "pcbc's child outlived Cancel", limit=10)
+        self.assertEqual(self.answer("c-2")["said"], "cancelled at step 7 of 10", "at KiCad's ERC, the sixth phase")
+        self.assertEqual(self.s.activity[-1]["result"], "cancelled at step 7 of 10")
+        self.assertEqual(self.answer("x-1")["state"], "done")
+        with open(os.path.join(self.project, ".pcbc/verify/live/full.json"), "rb") as f:
+            self.assertEqual(f.read(), before, "the record before survives")
+        self.idle()
+        self.s.dispatch({"action": "cancel", "id": "x-2"})
+        self.assertEqual(self.answer("x-2")["state"], "refused")
+
+    def test_a_pcbc_that_names_no_phase_is_one_step(self):
+        """A pcbc built before `verify --progress` (its `verify --help` lists no such flag): the Check runs as before,
+        its pcbc run one step, and nothing is refused."""
+        self.env["FAKE_OLD"] = "1"
+        self.s.dispatch({"action": "check", "id": "c-1"})
+        self.until(lambda: (self.answer("c-1") or {}).get("state") == "done", "the check request was not answered")
+        steps = [(d["busy"]["step"], d["busy"]["of"], d["busy"]["name"]) for d in self.docs if d["busy"] and d["busy"]["step"]]
+        # pcbc is asked only once the window's board is read, so the first Check's board read counts the ten steps of
+        # a pcbc that names its phases; every later Check knows.
+        self.assertEqual(list(dict.fromkeys(steps)), [(1, 10, flows.BOARD_STEP), (2, 3, flows.VERIFY_STEP), (3, 3, flows.ROWS_STEP)])
+        self.assertEqual(self.runs("verify")[-1], f"verify {self.project} --board .pcbc/live/buck.kicad_pcb --record-dir .pcbc/verify/live --json")
+        self.docs.clear()
+        self.s.dispatch({"action": "check", "id": "c-2"})
+        self.until(lambda: (self.answer("c-2") or {}).get("state") == "done", "the second check was not answered")
+        steps = [(d["busy"]["step"], d["busy"]["of"]) for d in self.docs if d["busy"] and d["busy"]["step"]]
+        self.assertEqual(list(dict.fromkeys(steps)), [(1, 3), (2, 3), (3, 3)])
+        self.assertEqual(len(self.runs("verify --help")), 1, "asked once")
+
+    def test_presses_and_writes_merge_into_one_queued_check(self):
+        self.s.dispatch({"action": "window", "id": "w-1", "editor": "pcb", "scope": shim.empty_scope()})
+        self.idle()
+        self.env["FAKE_SLEEP"] = "1.5"
+        self.s.dispatch({"action": "check", "id": "c-1"})
+        self.until(lambda: self.s.busy is not None and self.s.busy["step"] >= 2, "the check never reached pcbc")
+        for rid in ("c-2", "c-3"):
+            self.s.dispatch({"action": "check", "id": rid})
+        expect = self.s.doc["closure"]
+        self.s.dispatch({"action": "set", "id": "s-1", "key": "Net(SW).kind", "value": '"analog"', "cite": "", "expect": expect})
+        self.until(lambda: (self.answer("s-1") or {}).get("state") == "done", "the write was not answered while the check ran")
+        self.assertIsNotNone(self.s.busy, "the write was done while the check still ran")
+        self.assertEqual([(q["action"], q["requests"]) for q in self.s.queued], [("check", ["c-2", "c-3"])])
+        self.assertEqual([a["result"] for a in self.s.activity if a["action"].startswith("Set ")][0].split("; ")[-1], "Check queued")
+        self.env["FAKE_SLEEP"] = "0"
+        self.until(lambda: (self.answer("c-3") or {}).get("state") == "done", "the queued check never ran")
+        self.idle()
+        self.assertEqual(len(self.verifies()), 2, "one queued check for two presses and a write")
+        self.assertEqual(self.answer("c-2")["state"], "done")
+
+    def test_a_request_writes_straight_away_and_a_stale_closure_is_refused(self):
+        """Decision 2: a request's set writes at once, under the owner's rules, with its Activity row `by` the
+        request; one against a closure the file no longer has is pcbc's edit.conflict, answered refused."""
+        self.s.dispatch({"action": "window", "id": "w-1", "editor": "pcb", "scope": shim.empty_scope()})
+        self.idle()
+        stale = self.s.doc["closure"]
+        self.s.dispatch({"action": "set", "id": "a-1", "key": "Net(SW).volts", "value": "13", "cite": "TI §7.3", "expect": stale})
+        self.until(lambda: (self.answer("a-1") or {}).get("state") == "done", "the request's write was not answered")
+        row = next(a for a in self.s.activity if a["action"].startswith("Set "))
+        self.assertEqual((row["by"], row["action"]), ("a-1", "Set Net(SW).volts = 13 V"))
+        self.assertIn(f"spec set {self.project} Net(SW) volts=13 --expect {stale} --json --cite TI §7.3", self.runs("spec set"))
+        self.assertTrue(self.runs("compile"), "the rules write follows the write")
+        self.assertIn(("classes", [{"name": "pcbc:SW", "priority": -1, "track_width_nm": 1090000}]), self.pushed, "pcbc:* pushed with no prompt")
+        self.idle()
+        self.assertEqual(len(self.verifies()), 1, "decision 3: the write is checked, with no press")
+        self.assertEqual(self.s.doc["record"]["fresh"], "current")
+        self.s.dispatch({"action": "set", "id": "a-2", "key": "Net(SW).volts", "value": "14", "cite": "TI §7.3", "expect": stale})
+        self.until(lambda: (self.answer("a-2") or {}).get("state") == "refused", "the stale write was not refused")
+        self.assertTrue(self.answer("a-2")["said"].startswith("edit.conflict: "))
+        self.s.dispatch({"action": "set", "id": "a-3", "key": "Net(SW).volts", "value": "14", "cite": "", "expect": self.s.doc["closure"]})
+        self.until(lambda: (self.answer("a-3") or {}).get("state") == "refused", "a number with no source was written")
+        self.assertEqual(self.answer("a-3")["said"], "Net(SW) volts: the window writes a number only with its source (§34.3.4): fill in Source")
+
+    def test_a_requests_key_is_found_in_the_whole_file_whatever_the_scope(self):
+        """A request acts on the physics file, not on the owner's view (the GUI pass of f2e1661, 2026-11-30: a set of
+        Net(EN).volts was refused under the scope "nets SW" and done under the whole file). Its set writes; its remove
+        waits for the owner with the window widened to the whole file, so the statement is there to answer."""
+        self.s.dispatch({"action": "window", "id": "w-1", "editor": "pcb", "scope": {**shim.empty_scope(), "nets": ["SW"]}})
+        self.idle()
+        self.assertNotIn("Net(EN)", [r["key"] for r in self.s.doc["requirements"]], "the scope shows SW's statements only")
+        self.s.dispatch({"action": "set", "id": "a-1", "key": "Net(EN).volts", "value": "3.3", "cite": "TI §7.3", "expect": self.s.doc["closure"]})
+        self.until(lambda: (self.answer("a-1") or {}).get("state") in ("done", "refused"), "the request was not answered")
+        self.assertEqual(self.answer("a-1")["state"], "done", self.answer("a-1"))
+        self.assertIn(f"spec set {self.project} Net(EN) volts=3.3", self.runs("spec set")[-1])
+        self.assertEqual(self.s.scope["nets"], ["SW"], "a set leaves the owner's scope")
+        self.idle()
+        self.s.dispatch({"action": "remove", "id": "r-1", "key": "Net(EN)", "expect": self.s.doc["closure"]})
+        self.until(lambda: (self.answer("r-1") or {}).get("state") == "awaiting_owner", "the remove did not wait for the owner")
+        self.assertTrue(shim.whole_file(self.s.scope), "the window shows the statement the owner is asked about")
+        self.assertIn("Net(EN)", [r["key"] for r in self.s.doc["requirements"]])
+        self.assertEqual(self.s.ui["selected"], "Net(EN)")
+        self.s.dispatch({"action": "remove", "id": "r-2", "key": "Net(NOPE)", "expect": self.s.doc["closure"]})
+        self.until(lambda: (self.answer("r-2") or {}).get("state") == "refused", "a key in no file was not refused")
+
+    def test_sync_apply_and_a_requests_remove_wait_for_the_owner(self):
+        """Decision 2: Sync's Apply and Remove stay the owner's. A request's sync plans and asks (`question`, answered
+        `awaiting_owner`); nothing is pushed until the owner's Apply. A request's remove waits for his Remove or Keep;
+        an `answer` cannot come from a request file."""
+        self.s.dispatch({"action": "window", "id": "w-1", "editor": "pcb", "scope": shim.empty_scope()})
+        self.idle()
+        self.s.dispatch({"action": "sync", "id": "y-1"})
+        self.until(lambda: (self.answer("y-1") or {}).get("state") == "awaiting_owner", "the sync did not wait for the owner")
+        self.assertEqual((self.s.question["kind"], self.s.question["lines"][0]), ("sync", "net class pcbc:SW: track width 1.09 mm, priority -1"))
+        self.assertEqual(self.pushed, [], "nothing pushed before Apply")
+        hand = os.path.join(self.project, shim.WINDOW_REQUESTS)
+        session.hand_over(self.project, {"id": "z-1", "action": "answer", "kind": "sync", "yes": True})
+        self.s.look_pending = True
+        self.s.tick()
+        self.assertEqual(self.answer("z-1")["state"], "refused")
+        self.assertEqual(self.pushed, [], "a request file cannot Apply")
+        self.assertEqual(os.listdir(hand), [])
+        self.s.dispatch({"action": "answer", "id": "owner-1", "kind": "sync", "yes": True})
+        self.until(lambda: (self.answer("y-1") or {}).get("state") == "done", "Apply was not done")
+        self.assertEqual([k for k, _ in self.pushed], ["classes"])
+        expect = self.s.doc["closure"]
+        self.s.dispatch({"action": "remove", "id": "r-1", "key": "Net(EN)", "expect": expect})
+        self.until(lambda: (self.answer("r-1") or {}).get("state") == "awaiting_owner", "the remove did not wait for the owner")
+        self.assertEqual((self.s.question["kind"], self.s.question["key"]), ("remove", "Net(EN)"))
+        self.s.dispatch({"action": "answer", "id": "owner-2", "kind": "remove", "yes": False})
+        self.assertEqual(self.answer("r-1")["state"], "declined")
+        self.assertEqual(self.runs("spec remove"), [])
+        self.s.dispatch({"action": "remove", "id": "r-2", "key": "Net(EN)", "expect": expect})
+        self.until(lambda: (self.answer("r-2") or {}).get("state") == "awaiting_owner", "the second remove did not wait for the owner")
+        self.s.dispatch({"action": "answer", "id": "owner-3", "kind": "remove", "yes": True})
+        self.until(lambda: (self.answer("r-2") or {}).get("state") == "done", "the owner's Remove was not done")
+        self.assertEqual(self.runs("spec remove"), [f"spec remove {self.project} Net(EN) --expect {expect} --json"])
+
+    def test_kicads_client_is_called_from_the_ipc_thread_alone(self):
+        from kiapi.client import PB
+
+        with self.assertRaises(AssertionError) as e:
+            self.s.ipc.client.call(PB["common.commands.base_commands_pb2"].Ping())
+        self.assertIn("not the window's IPC thread", str(e.exception))
+        names = []
+        self.s.ipc(lambda c: names.append(threading.current_thread().name))
+        self.assertEqual(names, ["pcbc-ipc"])
+
+    def test_a_select_request_moves_the_window_and_an_unknown_key_is_refused(self):
+        self.s.dispatch({"action": "window", "id": "w-1", "editor": "pcb", "scope": shim.empty_scope()})
+        self.idle()
+        moved = []
+        self.s.publish_to = lambda doc, move: moved.append(move)
+        self.s.dispatch({"action": "select", "id": "q-1", "key": "Rail(VIN).ripple_mv"})
+        self.assertEqual((moved[-1], self.answer("q-1")["state"]), ({"tab": "requirements", "selected": "Rail(VIN).ripple_mv"}, "done"))
+        self.s.dispatch({"action": "select", "id": "q-2", "key": "Rail(NOPE).x"})
+        self.assertEqual((self.answer("q-2")["state"], self.answer("q-2")["said"]), ("refused", "no row has the key Rail(NOPE).x"))
 
 
 # A window as KiCad runs one (`entry.run`, the real wx window and its timer), in a process of its own: never shown,

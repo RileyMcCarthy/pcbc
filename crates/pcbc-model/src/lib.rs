@@ -39,7 +39,7 @@ pub use part::{
 pub use spec::{merged, PadRef, ReqBody, Requirement, Subject};
 pub use stamp::{sha256, uid, ReadLog, Stamp};
 pub use symbol::{Bounds, PinAlternate, PowerScope, SymbolDef, SymbolField, SymbolPin, SymbolUnit};
-pub use verdict::{Keep, Measure, Property, Stage, Status, Verdict};
+pub use verdict::{By, Keep, Measure, Property, Stage, Status, Verdict};
 
 use serde::{Deserialize, Serialize};
 use std::fmt;

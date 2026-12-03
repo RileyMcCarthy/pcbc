@@ -19,7 +19,7 @@ use pcbc_kicad::KicadBoard;
 use pcbc_model::layout::{mm, Nm};
 use pcbc_model::num::{round_to, Quantity};
 use pcbc_model::verdict::Measure;
-use pcbc_model::{Design, Fact, Keep, NetKind, Property, ReqBody, Stage, Status, Subject, Unit, Verdict};
+use pcbc_model::{By, Design, Fact, Keep, NetKind, Property, ReqBody, Stage, Status, Subject, Unit, Verdict};
 use std::collections::BTreeSet;
 
 const SPAN: &str = "pcbc_geom::span: the farthest two pad centres, exact on integer nm";
@@ -67,7 +67,7 @@ pub fn judge(design: &Design, verdicts: &[Verdict], j: &Judge, k: &KicadBoard, k
         return (out, Vec::new());
     }
     let mut refined = verdicts.to_vec();
-    pcbc_judge::verdicts::refine(&mut refined, design, j, kicad);
+    pcbc_judge::verdicts::refine(&mut refined, j, kicad);
     let mut facts = Vec::new();
     let mut out = Vec::new();
     let loops = crate::loops::Loops::new(design, j, k);
@@ -131,8 +131,10 @@ fn blocker(v: &Verdict) -> Option<&str> {
     (v.stage == Stage::Spec).then(|| v.reason.strip_prefix("not judged: [")?.split(']').next()).flatten()
 }
 
+/// A verdict judged by pcbc's own measure here: its `by` is pcbc once it passes or fails, and none while not checked.
 fn judged(v: &Verdict, status: Status, checker: &str, evidence: Vec<Measure>, reason: String) -> Verdict {
-    Verdict { status, stage: Stage::Verify, checker: Some(checker.into()), evidence, reason, ..v.clone() }
+    let by = if status == Status::NotChecked { Vec::new() } else { vec![By::Pcbc] };
+    Verdict { status, stage: Stage::Verify, checker: Some(checker.into()), by, evidence, reason, ..v.clone() }
 }
 
 /// V3: the farthest two pad centres of the net.

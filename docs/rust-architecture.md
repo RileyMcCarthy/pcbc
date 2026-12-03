@@ -8221,7 +8221,7 @@ The fields come from the physics statement table, which carries what a form need
 | the field's source | its citation by ra §32.2.5: its last own segment of the statement's evaluated `source=` (`from: own`), else the statement's part (`from: statement`), else none; its earlier segments listed as superseded. The statement's part also shows once for the row. A field with a value and no citation shows `spec.no_source` (W), as check reports it |
 | where it is stated | `file:line`; a requirement merged from several statements lists each (`Requirement.merges`, `spec.rs:345-356`) |
 | editable | per field, by §34.3.4's rule. A read-only field names why: the helper or loaded file (`Requirement.trace`), or the expression |
-| verdict | from the last verify record, marked **live** (the window's Verify physics on the unsaved board, `.pcbc/verify/live/`) or **saved** (the model's run, `.pcbc/verify/`). A verdict whose physics hash is not the current one is greyed as stale. Built at P1: `spec show` reads the last written of `.pcbc/verify/live/{fast,full}.json` and `.pcbc/verify/{fast,full}.json` that is a `pcbc.verify/2` record of the physics file's name, gives each row its requirements' verdicts (`req`, `property`, `status`, `reason`) with `record` (`live` or `saved`), `mode` and `stale` (the record's `closure` is not the current one), and names the record at the top (`verdicts`: its file, record, mode, closure, `stale` and `board`) |
+| verdict | from the last verify record, marked **live** (the window's Verify physics on the unsaved board, `.pcbc/verify/live/`) or **saved** (the model's run, `.pcbc/verify/`). A verdict whose physics hash is not the current one is greyed as stale. Built at P1: `spec show` reads the last written of `.pcbc/verify/live/{fast,full}.json` and `.pcbc/verify/{fast,full}.json` that is a `pcbc.verify/2` record of the physics file's name, gives each row its requirements' verdicts (`req`, `property`, `status`, `reason`) with `record` (`live` or `saved`), `mode` and `stale` (the record's `closure` is not the current one), and names the record at the top (`verdicts`: its file, record, mode, closure, `stale` and `board`). Since §37.17 each verdict also carries `by` (who judged it: `pcbc`, `kicad` for KiCad's DRC under the compiled rules, or both; `[]` while not checked), its `checker` and its `evidence` (each measure's name, measured value, limit, unit and the side it keeps), as the record has them; the top adds the record's time (`at`, seconds since the Unix epoch, its file's) and its `timing_ms`. The window says *verified* only for a pass `by` KiCad on a current record (docs/window-redesign.md §2) |
 
 `spec show` also returns:
 - `closure`: one sha256 over every file the physics file's load and its part library read (the top file, every file it
@@ -8361,6 +8361,28 @@ only as `baseline.requirement_removed` (W) and a changed value not at all. So th
 helpers and loaded files, and only after a fresh read; E tests that a verb with a stale `--expect` refuses after an owner
 window write.
 
+#### 34.3.5 The window for an agent beside the owner
+
+The model's required path stays the CLI's JSON (§34.0, §34.6); the window's surface is for an agent working beside the
+owner while the window is open (docs/window-redesign.md §5, as built in §37.17).
+- **Read** `.pcbc/window/state.json` (`pcbc.window.state/1`): written atomically at every change, `seq` rising. It is
+  what the window draws: the scope, the record behind the verdicts and whether it still holds (`record.fresh`), the
+  counts, the attention list, every requirement with its checks (pcbc's status, its word, reason, checker and
+  evidence) and inputs (state, value, source, what it owes, whether it may be written), the findings with their keys,
+  the run in progress (`busy`), the question waiting for the owner, the last run and Activity.
+- **Change physics**: write `.pcbc/window.request/<name>.json` holding
+  `{"schema": "pcbc.window.request/1", "id": "<id>", "action": "set", "key": "Rail(VIN).ripple_mv", "value": "50",
+  "cite": "<source>", "expect": "<state.json's closure>"}` (or `add` with statement, positionals, fields, source and
+  expect), then read `.pcbc/window/response/<id>.json` until its `state` is `done` or `refused`. The write is pcbc's,
+  under the owner's rules (a number with its citation, `--expect`), followed by the rules write and a Check.
+- **Check**: `{"action": "check"}`, and poll its response (`queued`, `running`, `done`, `cancelled`, `refused`).
+- **Owner-only**: a request's `remove`, and Sync's Apply after a request's `sync`, answer `awaiting_owner` and set
+  `question`; the owner's Remove or Keep, Apply or Discard answers them (`done` or `declined`). No request file can.
+- **Ids** (the accessibility identifiers, on the element AX clients see): pcbc.action.check, .sync, .add;
+  pcbc.scope.whole; pcbc.filter; pcbc.attention.N and .N.action; pcbc.requirements, pcbc.findings,
+  pcbc.findings.from, pcbc.activity; pcbc.detail.value, .source, .use_source, .set, .gap, .remove_field, .revert,
+  .jump, .remove, .keep, .apply, .discard, .add, .cancel; pcbc.run, pcbc.run.cancel.
+
 ### 34.4 Live checks in KiCad's DRC
 
 #### 34.4.1 What KiCad does live
@@ -8408,7 +8430,7 @@ every marker prints its rule's whole name, the longest 411 characters.
 **The canary states the blind spot.** compile writes a canary rule that KiCad reports on every run that read the file
 (ra §25.9.3, item 1). At R it is renamed:
 
-`pcbc canary: KiCad checks <k> of <n> physics requirements here (<g> are GAP[; Under not drawn: <REF>…]); <n-k>, and part proving, ratings and circuit needs, are judged only by Verify physics [physics <sha12>]`
+`pcbc canary: KiCad checks <k> of <n> physics requirements here (<g> are GAP[; Under not drawn: <REF>…]); <n-k>, and part proving, ratings and circuit needs, are judged only by pcbc's Check [physics <sha12>]` ("Verify physics" until §37.18)
 
 where `<n>` counts the physics file's requirements and `<k>` those KiCad holds whole: every verdict compile gives the
 requirement is of a property KiCad's DRC checks under the written rules (a Net's or Rail's clearance once compile
@@ -8727,7 +8749,8 @@ constraint compile cannot write as text.
 
 ### 34.6 What stays pcbc's, and how the owner sees it
 
-**Verify physics** (a PCB-editor action and a window button):
+**Check** (the window's button, and the PCB editor's Check action, P1's Verify physics, which runs it in the window;
+docs/window-redesign.md decision 1):
 1. `GetOpenDocuments` gives the project path (compared with any trailing `/` removed, §34.1).
 2. `SaveDocumentToString` returns the live board, touching no file and needing no idle editor. The window writes it
    atomically to `<project>/.pcbc/live/<stem>.kicad_pcb`. **No file of the owner's project is written.**
@@ -8735,35 +8758,23 @@ constraint compile cannot write as text.
    `SaveProjectLocalSettings` and `SaveProject` (`ki/store/src/10.0.6_pcbnew_files.cpp:1125`;
    `ki/refuter-owner-ai/src/10.0.6_pcbnew_pcbnew_config.cpp:191-192`), and the nightly's `rv/0ef_pcbnew_pcbnew_config.cpp:187` still
    calls `SaveProject()`.
-3. It runs `pcbc verify <project> --board .pcbc/live/<stem>.kicad_pcb --fast --record-dir .pcbc/verify/live --json`.
+3. It runs `pcbc verify <project> --board .pcbc/live/<stem>.kicad_pcb --record-dir .pcbc/verify/live --json`, verify's
+   full mode (docs/window-redesign.md decision 1): the circuit from KiCad's netlist export of the saved sheet, then
+   KiCad's ERC, DRC and parity on pcbc's isolated copy under the compiled rules.
    `--board` takes only the board from that file (relative to the project's directory); the project, the rules and
    the circuit come from the saved files. Places and facts name the board by the project's board name; their file
    lines are the string's, which are not the saved file's (§34.1), so a jump goes by uuid, never by line.
    `--record-dir` (default `.pcbc/verify/`) puts the record, stamped with the board's sha256 and the physics hash, where
    it never overwrites the model's `.pcbc/verify/{fast,full}.json` or `board.lines`, which the model may be using as a
-   `--baseline <file>` (ra §25.10).
-4. It runs `StartDrcTask` and reads `GetDrcTaskResult`, so KiCad's own violations come back structured, with their rule
-   names (§34.1; measured headless: 0.04-0.07 s on buck, the rule-driven markers equal to kicad-cli's). The task deletes every marker on the board first, as KiCad's DRC dialog does; the button says it
-   re-runs KiCad's DRC. While the owner routes, KiCad refuses the task (`AS_BUSY`, "KiCad is busy and cannot respond to
-   API requests right now"); while another API task runs, it refuses it too (`AS_BUSY`, "another task is already
-   running"); while his own DRC runs, it accepts the task and ends it `TS_FAILED` with "another DRC run is already in
-   progress" (`api_handler_pcb_tasks.cpp` 234-238 at the pin). The window lists pcbc's findings and says **"KiCad DRC
-   not run: finish the route"**, "…: KiCad is running another task" or "…: a DRC is already running". Headless,
-   `kicad-cli api-server` accepted a second `StartDrcTask` sent at once (5 of 5 on buck and MaD_Edge), so the busy
-   paths are the GUI's (P1 item 11).
-   **Only on a board that holds no DRC exclusion.** First `GetBoardDesignRules` (no busy check), then the task only if
-   its `exclusions` is empty. The task keeps only the exclusions whose violation it reports again, and the GUI writes
-   what it kept to `.kicad_pro` at the next save or close, unmodified board included (§34.1). So a task on a board
-   with exclusions could drop the owner's, and no API call puts one back. On such a board the window lists pcbc's
-   findings and says "KiCad DRC not run: the board holds N DRC exclusion(s), and KiCad's DRC task would drop each one
-   whose violation it does not report again; run DRC from Inspect > Design Rules Checker". The owner's own DRC still
-   revises his exclusions as KiCad does. The rule goes when KiCad lets an API client run DRC without revising
-   exclusions; that is proposed upstream (docs/kicad-drc-task-exclusions.md), and adopted at the re-pin that carries
-   it. Not taken, and why (§37.16): pushing the old list back with `SetBoardDesignRules` (it marks the board
-   modified, and the next save or close drops the pushed exclusions again), and kicad-cli on a copy of the live board
-   (5.3 s on MaD_Edge against the task's 0.05 s, and wrong library findings, since the copy's `${KIPRJMOD}` is not the
-   project's).
-5. The window lists both sets: each finding's code, measure against limit, source, and a jump. A pcbc finding's jump
+   `--baseline <file>` (ra §25.10). pcbc writes it through a staging directory renamed into place under its lock, so a
+   Check cancelled mid-run (its process group terminated, KiCad's CLI children included) leaves the record before.
+4. **No KiCad DRC runs in the owner's session** (§37.17). KiCad's DRC runs on pcbc's copy in step 3, so no
+   `StartDrcTask` is sent: no marker reaches the open board, no busy refusal stops the Check while the owner routes,
+   and no DRC exclusion of the owner's can be dropped (§37.16's rule, which ran the task only on a board with no
+   exclusion, has nothing left to guard). The owner's own DRC still revises his exclusions as KiCad does. Not taken,
+   from §37.16: pushing the old list back with `SetBoardDesignRules`.
+5. The window lists the one record's findings (its failing verdicts and errors, then its warnings; pcbc's own, KiCad
+   DRC's and KiCad ERC's on the copy): each finding's code, measure against limit, source, and a jump. A pcbc finding's jump
    calls `FocusOnItems` on its items (or `HighlightNets` for a net), in the board or the schematic as its place says.
    A physics row's jump focuses, in the editor the window's scope came from, the pads the row names (`names`), else
    its parts' footprints or symbols, else its nets' copper (`GetItemsByNet`) or netlist items, and highlights its nets;
@@ -8772,8 +8783,9 @@ constraint compile cannot write as text.
    which the window shows. A finding with no board place (on the sheet, the physics file or a part) is listed the same
    way.
 
-The window's verdict column says "live board, saved sheet and project". Unsaved schematic and Board Setup edits are not
-seen.
+The window's record line says "live board, saved sheet and project". Unsaved schematic and Board Setup edits are not
+seen. **Who starts a record** (docs/window-redesign.md decision 3): the buttons and the window, which runs a Check after
+every write (the owner's or a request's), merged into one queued Check while one runs.
 
 **No markers on the board** (question 9). A marker injected through the API is an undo step that clears the owner's
 redo list and marks the board modified, and the next DRC run, the one Verify physics starts included, frees it while
@@ -8784,13 +8796,12 @@ first (a KiCad merge request; *unverified* whether it would be taken), and adopt
 returns, any marking sequence retries `CMA_DROP` until it is accepted (`EndCommit` is busy-checked, and an open commit
 makes `BeginCommit` refuse the client, §34.1), and the window shows a pending commit while one is open.
 
-**Busy.** With no commits, the plugin's only refused calls are `StartDrcTask`, `FocusOnItems`, `HighlightNets` and the
-net-class pushes of §34.5; each refusal is shown in the window, and nothing is half-written. Verify physics itself works
-while the owner routes, since `SaveDocumentToString` has no busy check.
+**Busy.** With no commits, the plugin's only refused calls are `FocusOnItems`, `HighlightNets` and the net-class
+pushes of §34.5; each refusal is shown in the window, and nothing is half-written. The Check itself works while the
+owner routes, since `SaveDocumentToString` has no busy check.
 
-**Full check** is a PCB-editor action (from P1) and a window button (P2) that runs full `pcbc verify` on the saved
-project (ra §25.9) with `--record-dir .pcbc/verify/live`, so it too leaves the model's records alone. The commit gate and CI call the binary;
-nothing the model, the gate or CI needs is in the plugin.
+**Full check** went with the one Check (§37.17): its action, entry point and icons are removed. The commit gate and CI
+call the binary; nothing the model, the gate or CI needs is in the plugin.
 
 `verify --board` and `--record-dir` are new (stage P1, ra §32.10), and the record names the board it judged and the
 physics closure (ra §32.8).
@@ -8802,15 +8813,14 @@ physics closure (ra §32.8).
 | Editor | Action | Entrypoint | What it does |
 |---|---|---|---|
 | PCB | **Physics window** (`window-pcb`) | `window_pcb.py` | opens or raises the window, scoped to the board selection (§34.3.2) |
-| PCB | **Verify physics** | `verify.py` | §34.6, steps 1-5, in the window |
-| PCB | **Full check** | `full.py` | §34.6's Full check, in the window |
+| PCB | **Check** (`verify`, P1's Verify physics) | `verify.py` | §34.6's Check, steps 1-5, in the window |
 | PCB | **Sync rules** | `sync.py` | §34.5 |
 | Schematic | **Physics window** (`window-sch`) | `window_sch.py` | the same, scoped to the schematic selection |
 
 Every action has `show-button: true` and light and dark PNG icons, so it shows on the toolbar (§34.1). Each also shows in
 Tools > External Plugins of its editor. Every entrypoint hands its request to the project's window (§34.3.1) and
-exits, or becomes the window; a check's findings show in the window's Findings tab, its physics rows in the Physics
-tab. Any call answered `AS_BUSY` is shown in the window, never dropped; so is every other stop (no reply
+exits, or becomes the window; a Check's progress shows in the window's run strip, its verdicts on the Requirements tab
+and its findings on the Findings tab (§37.17; Full check went with the one Check). Any call answered `AS_BUSY` is shown in the window, never dropped; so is every other stop (no reply
 from KiCad's API, a pcbc that cannot be run, a live board that cannot be written, the plugin's own failure), each
 also the last line of the action's stderr, which KiCad's status bar shows.
 
@@ -10685,3 +10695,365 @@ violation it does not report again; run DRC from Inspect > Design Rules Checker"
 with Apply, and closing the PCB editor with Discard Changes. Afterwards `.kicad_pro`'s `drc_exclusions` line was equal
 to the one taken before. KiCad still wrote Sync's classes into `.kicad_pro` as it closed (CHECKLIST.results.md bug 3,
 not fixed). owner/buck was restored byte-identical afterwards.
+
+### 37.17 The physics window redesigned, as built
+
+docs/window-redesign.md (the owner's decisions of 2026-11-29) built on main after §37.13-§37.16, on branch
+`window-redesign`: its stages 1, 2, 3 and 5, and the headless halves of 4 and 6. The plugin's layering stays: `shim`
+pure, `flows` and `session` without wx, `window` wx only.
+
+**What was built**
+- **One document** (`shim.state_doc`, `pcbc.window.state/1`). The window draws it and nothing else, and the session
+  writes the same dict, atomically and `seq` rising, to `.pcbc/window/state.json`. Its parts are pure functions:
+  - `check_status`, `by_text`, `freshness`: §2's table, word for word.
+  - `input_status`, `rollup`, `counts` and `counts_line`, `record_line`.
+  - `findings` and `finding_key`, from the one record.
+  - `changes` and `change_text`; `tree_nodes` and `tree_diff`; `find`; keyed `banners`.
+  - Requests v1 (`request_text`, `read_request`, which says why a request cannot be read) and `response_doc`.
+- **One dispatcher** (`Session.dispatch`): every button and every request file, in the one format. entry.py writes it
+  too, with an id (`kicad-…`), and the three-key reader is gone. Threads:
+  - IPC: owns KiCad's client; `Owned` raises on a call from any other thread.
+  - work: Check, Sync rules and its Apply.
+  - read: `spec show` after a file change, and the writes (below, item 2).
+  - the UI's `tick`: takes requests and stats files, and hands the look at KiCad to the IPC thread.
+  Before `start` nothing is threaded, which is how the tests drive it.
+- **Queue and answers.** A Check or Sync arriving while one runs queues as one item, merged with its own kind, and its
+  requests are answered with it. A write queues a Check (decision 3), merged likewise. Each request's
+  `.pcbc/window/response/<id>.json` is rewritten at each transition: queued, running, done, refused, awaiting_owner,
+  declined, cancelled. A request left for a window that ended is answered refused by the next, never served. A
+  request's `remove` and the Apply after a request's `sync` set `question` and wait for the owner; `answer` is not a
+  request action, so no request file can give one.
+- **One Check** (`flows.check`, decision 1): KiCad's live board through `SaveDocumentToString`, then
+  `pcbc verify <project> --board .pcbc/live/<stem>.kicad_pcb --record-dir .pcbc/verify/live --json`. pcbc runs on
+  Popen in a process group of its own, with stderr read as it comes. Cancel terminates the group, KiCad's CLI children
+  included, and the record before survives (pcbc writes it through staging, under its lock). No `StartDrcTask` is sent.
+- **Sync** splits into `flows.sync_plan` and `flows.sync_apply`; the approve callback is gone. Apply plans again and
+  pushes only if the list is still the one the owner approved; otherwise it asks again with the new list.
+- **The window** (`window.py`), regions A-E:
+  - Requirements: `wx.dataview.DataViewCtrl` over a `PyDataViewModel` keyed by stable keys, told by `tree_diff`
+    (ItemDeleted, ItemAdded, ItemChanged; never cleared), so selection, expansion and scroll stay. Its columns are
+    Requirement | Required | Measured | Status | By (item 10).
+  - Findings (with its From filter) and Activity: `DataViewListCtrl`.
+  - The detail pane: a Simplebook in a ScrolledWindow, pages Check, Input (the Set form), Statement (inline Remove
+    confirm), Finding, Add, Sync review, All file errors.
+  - The run strip: Gauge by whole steps, ActivityIndicator, Cancel, and read-only lines in place of the status bar.
+  - `ax()` names each control for accessibility.
+  - No button opens a modal: Locate's FileDialog, through `CallAfter`, is the only one.
+  - A press in KiCad brings the window to the front, as before. Tabs never switch by themselves; a Physics window
+    press selects Requirements and the first row in scope.
+- **pcbc, stage 2** (asked for by the owner after the plugin side was built):
+  - Each verdict says who judged it: `Verdict.by` (`By::Kicad`, `By::Pcbc`, sorted), written only once it passed or
+    failed, so a record or check output of unjudged verdicts reads as before. The judge sets it where it decides
+    (`pcbc-judge` `refine`: a clearance KiCad's DRC found, or passed with KiCad run, is `kicad`, with `pcbc` when the
+    judge found it too or passed it; every other judged property `pcbc`); verify's own measures (`judged`) and place
+    say `pcbc`. Nothing derives it from the checker's words.
+  - `spec show` passes through each verdict's `by`, `checker` and `evidence`, and gives the record's time (`at`,
+    its file's, in seconds since the epoch) and its `timing_ms` (§34.3.3's table).
+  - `pcbc verify --progress` says each phase on stderr as it starts: "pcbc verify: phase i of n: name", numbered in
+    the mode's list (`PHASES_FULL`: circuit, load, read, fast, copy, kicad.erc, kicad.drc, full; `PHASES_FAST`: circuit,
+    load, read, fast, verdicts). KiCad's arbiter says ERC and DRC as each of its runs starts (`judge_saying`; a recorded
+    arbiter says both, then judges). The record is the same with it or without.
+  - The plugin asks `pcbc verify --help` once whether its pcbc has `--progress`: with it, a Check is ten steps (the
+    board read, the eight phases, the rows read again), each with the same phase's time in the record before; with an
+    older pcbc it is the three steps of before. The window's checks now say *verified* where pcbc's `by` names KiCad.
+    Since item 11, no check the window shows is one pcbc gives `kicad` today.
+- **The package.** Full check's action, entry point and icons are removed (it left with decision 1). P1's Verify
+  physics is the PCB editor's **Check** action, with a C tile, and runs the window's Check (`entry.main("check")`). Its
+  identifier (`verify`) and entry point (`verify.py`) keep their names, so a toolbar or hotkey the owner set for it
+  holds.
+- **Removed**, as §7 lists:
+  - The window's DRC task and its words: `drc_not_run`, `drc_failed`, `drc_exclusions_held`.
+  - `verify_live`, `full_check`, `pcbc_rows`, `kicad_rows`, `summary`, `physics_rows`, `field_line`.
+  - The board half of `check_unsaved` with `board_lines` and `COMPARE_*`.
+  - Both ListCtrls, SetDialog, AddDialog, `listing`/`approve`/`ask`/`modal`, the notes slot and the status bar.
+  `actions.run_drc` stays for the tests and the upstream reproduction (§37.16), and the window never calls it.
+- **Docs**: §34.6 says the one Check (step 4: no DRC task in the owner's session), who starts a record (decision 3),
+  and that Full check went. §34.3.5 is new, the agent guide. CHECKLIST.md's GUI steps are rewritten for the new
+  window (steps 4-5, 9-12, 14.2, 15-27), with five new ones: Cancel, a write during a Check, a request's round trip,
+  Sync's Apply as the owner's, and the accessibility ids (28-32).
+
+**What differs from the doc, and why**
+1. *Stage 2, and pcbc's fast mode.*
+   - Stage 2 was first left to the owner: the build was scoped to the plugin, and the session that started it asked
+     the owner, who answered "do stage 2 too". It is built as above.
+   - `by` is a field of the verdict, in the record. The doc said `spec show` "passes through" it, but pcbc had none: only
+     the free-text `checker`, which §34.3.1 forbids parsing. A record gains `by` on each judged verdict; nothing else
+     in it changes, and a record from before reads with `by` empty (`serde(default)`), so the window then says *pass*,
+     never *verified*.
+   - The board-lines sha the doc lists is not given: the window compares the live board's sha with the record's
+     `board.sha`, which `spec show` already gave, and no part of the window reads a `board.lines` sha.
+   - Each check's checker and evidence come through `spec show`; the window still reads the record file `spec show`
+     names, for Findings (the record's `open` items and facts, which `spec show` does not give).
+   - *Fast mode is still in pcbc.* The doc says it leaves on branch `remove-fast` first; that branch, when this was
+     built, held the own-project fix (§37.14), and another session has since begun the removal there. What
+     `pcbc verify --fast` still does: it reads the circuit through the project's cache (KiCad's netlist export on a
+     miss), judges the board on its saved fills, reports drift, and runs no ERC, DRC, parity or refill (its record says
+     so under `arbiter.not_checked`), into `fast.json`. `spec show` still reads a fast record when it is the last
+     written. The window no longer runs it. `pcbc-kicad/tests/record.py` keeps it, to reproduce the recorded fixtures
+     the tests read by hand, and the plugin's live tests run it as the model's own verify. `PHASES_FAST` goes with it.
+2. *Writes run on the read thread, not the work thread.* A write during a Check lands at once and its Check merges
+   into the queued one. On the work thread it would wait out the running Check, 4-5 s on buck.
+3. *Board edited since.* The live board's sha is read when KiCad's modified flag of the board changes, and at each
+   Check. An edit to a board already marked modified does not change the flag, so it shows at the next flag change or
+   Check, not at once. The doc names both tests and no cadence. Reading `SaveDocumentToString` at every 0.25 s poll
+   was not measured on MaD_Edge.
+4. *Findings and their keys.*
+   - The rows are the record's `open` items (failing verdicts and errors, each with its limit and source), then the
+     warnings no open item carries.
+   - A KiCad finding's key hashes code, text and sorted uuids. The record carries KiCad's check name only in the
+     finding's text: no structured `error_type`.
+   - `verify.sch_pcb` (parity) counts as KiCad DRC.
+   - The error and warning counts are the record's facts, as pcbc's summary counts them, so a failing verdict's error
+     is among them.
+5. *Readings of open points.*
+   - The attention list caps the file's errors at `ERRORS_SHOWN`, as before; the doc's "at most ERRORS_SHOWN rows" is
+     read as the error rows.
+   - Needs attention keeps facts out, per the doc's list.
+   - Cancel also drops what is queued, and those requests are answered cancelled.
+   - A statement with no verdict in a record of another physics file says "not checked yet".
+   - Set waits for a Source only where the field holds a number: a word needs none (§34.3.4).
+   - Pick pads in order puts the first pad's net first in an empty Path, as `add_offers` does.
+   - The dark-mode colours are chosen; the doc gives only the light ones.
+6. *Accessibility, measured in-process* (`NSAccessibility` on the window's own views):
+   - Requirements is an AXScrollArea holding an AXOutline of AXRow, each of five cells: an AXGroup with the
+     disclosure triangle and an AXStaticText, then four AXStaticText, each with its full text in AXValue (measured
+     again with item 10's columns: a check's row reads "clearance", "≥ 0.127 mm", "", "not checked").
+   - Findings' rows are AXRow with AXStaticText cells.
+   - A table's identifier lands on its scroll area. AppKit exposes a button or a text field through its cell
+     (`NSButtonCell` AXButton, `NSTextFieldCell` AXStaticText) and ignores the view, so `ax()` names both. The first
+     build named the view alone, which no AX client would have seen.
+7. *state.json holds more than the doc's example*: `looks`, `changed`, `queued`, `file_errors`, `offers`. `ui` changes
+   reach it with the next document rather than a write of their own.
+8. *The toolbar action is renamed Check* at the owner's word (2026-11-29), its tile a C. The doc named only the
+   window's button.
+9. *The bug-fix sessions' tests*:
+   - §37.15's tests are kept by their intent on the new widgets. The dialogs became inline pages, and the status bar
+     became E.
+   - §37.16's `drc_exclusions_held` test went with the DRC task. Its live test keeps its claim: no `StartDrcTask`,
+     and both exclusions held after a Check and an applied Sync, then saved.
+   - §37.13's tests are unchanged.
+10. *The tree reads as physical requirements*, at the owner's word on seeing the first screenshots (2026-11-29): the
+    requirements and their pass criteria were not clear, and the rows should not show the file and line. The doc's
+    §1 C had Requirement/item | Status | By | Reason/source, the statement row carrying `:line` and the reason in its
+    own column. As built:
+    - The columns are Requirement | Required | Measured | Status | By (`window.TREE_COLUMNS`, `shim.tree_nodes`).
+    - A statement's row is its subject in words (`shim.subject_words`): `Path(SW:U1.SW>L1.1)` is "Path on SW: U1.SW →
+      L1.1", `Rail(VIN)` "Rail VIN". Its key and "stated at buck.physics.star:28" are the detail pane's (Statement,
+      and the last line of Check's text). Findings' Requirement column and the done line's changes use the same
+      words (`shim.change_text`).
+    - A check's row gives its limit with the side it keeps (`shim.required_text`: "≥ 0.781437 mm", "≤ 6 mm", a band
+      "76.5–103.5 ohm") and what was measured (`shim.measured_text`), from the first measure in pcbc's evidence that
+      has both (`_first_measure`). Check's page in D says "required … · measured …" above pcbc's reason.
+    - A stated input's value sits under Required, and its state (owed, GAP) under Status. A fact is its code and
+      severity.
+    - pcbc's reason appears once, in D, as the doc already had it. Each node also keeps the reason or the field's
+      words, and the place, as its `tooltip`; the window draws no per-row tooltip, so D is where they are read.
+    - The split opens at `SASH` (60 %) of the window's width, so the five columns fit at 1413 pt.
+11. *Only what pcbc checks from physical properties*, at the owner's word on the next screenshots (2026-11-30): "we
+    dont need to show DRC checks in this view". The doc listed every `verdicts.of` property as a check, KiCad's
+    clearance among them ("verified · by KiCad DRC + pcbc").
+    - Which checks are KiCad's comes from pcbc. Its plan (pcbc-check `verdicts::plan`) hands clearance, separation,
+      length, vias, skew and uncoupled to "KiCad DRC (rules generated from the requirement)". Its judge then measures
+      length and vias on the copper itself, and pcbc-verify computes skew and uncoupled from the members' copper. A
+      clearance or a separation is decided only by whether KiCad's DRC, or the judge, found a clearance item on its
+      nets. So those two are KiCad's: `shim.KICAD_RULE_CHECKS`.
+    - `shim.requirements` leaves them out of every requirement's checks. The tree, each statement's rollup, Needs
+      attention, E's counts and state.json all agree: on flat buck, 12 checks on 9 requirements, not 16 on 10. Net(BOOT),
+      whose only check was its clearance, says "nothing to check" and keeps its `volts`.
+    - The record keeps the verdicts, and Sync rules still writes the rules KiCad's DRC holds them by. Their findings stay
+      under Findings, with From KiCad DRC.
+    - *verified* stays for a pass pcbc says KiCad backs, though pcbc gives `kicad` today only to a clearance.
+    - Tests: `test_kicads_spacing_checks_are_not_the_windows`. The live window test finds no clearance row (and, since
+      §37.18, no spacing verdict in the record).
+    - The owner then had pcbc itself give no verdict for what KiCad's DRC holds (§37.18). The filter stays, for records
+      from an older pcbc.
+   - §37.14's tests keep their claims: the same words naming both projects, KiCad asked only for its open documents,
+     and pcbc never run. The presses now go through the dispatcher and Full check is gone. "Neither project gained a
+     file" excepts the window's own document under `.pcbc/window/`, the one place it writes.
+
+**Tests** (`pcbc-kicad/tests/`):
+- `test_shim.py`: TheStatusWords (§2's table), TheDocument, TheTree (order, Needs attention, diff order, a move, a
+  container change), TheFindings, TheHandOver (v1, and every reason a request is refused).
+- `test_window.py`:
+  - TheWxWindow: the tree, the attention list, Show all in the pane, the move, E's height, no modal, the Add page,
+    the Set form (Source never prefilled, conflict, refusal inline, an answer inside the press), the busy strip,
+    the tree updated in place, Sync review, the ids on the elements AX clients see.
+  - TheEngine: the threaded session on a fake pcbc and KiCad's calls stood in for. Check's steps (a step per phase,
+    and three with a pcbc that names none); Cancel ends the
+    process group; merging; a request's write and its Check; edit.conflict; owner-only Apply and Remove; the IPC
+    thread's ownership; select.
+- `test_live.py`: the Check's no-project-file and no-DRC-task test, with its times and a step per phase pcbc names.
+- Rust: `pcbc-verify`'s `each_judged_verdict_says_who_judged_it_and_progress_leaves_the_record_alone` (buck
+  kicad-r2's recorded full run: every judged verdict names a judge, clearance passes name KiCad and pcbc, unjudged ones
+  none and write no `by`, the record equal with `--progress`, every phase one the record times); `pcbc-cli`'s
+  `verify_says_its_phases_and_spec_show_says_who_judged_each_verdict` (the phase lines on stderr, `spec show`'s `by`,
+  checker, evidence, `at` and `timing_ms`).
+- `test_live_window.py`: P2's acceptance items through the new engine and window.
+Sixteen mutations of the new decisions, each in a scratch copy, are all caught. The first run missed "no Check after
+a write", which merged silently into a queued one; the request-write test now asserts a Check runs after a write
+alone.
+
+Under `heavy.py`, one run at a time, on the committed tree:
+- The plugin's suite with `PCBC_LIVE=1`, on this branch's pcbc (`target/release/pcbc`): 155 tests, all pass but one
+  skipped (`test_package`'s protoc check).
+- `cargo test --workspace`: 951 pass, 48 ignored (the slow tier, `--ignored`, not run here).
+- `cargo clippy --workspace --all-targets -- -D warnings`: clean.
+- Those counts are stage 2's. With the GUI pass's fixes and §37.18, the counts are §37.18's.
+- ruff is clean on every changed Python file.
+
+**Measured**, headless on the pin:
+- A Check on buck: 4.8-5.4 s warm, 5.4-6.8 s cold. The board read took 24-33 ms and pcbc 4.1-6.0 s, of which the
+  circuit 0.9-1.5 s, KiCad ERC 0.9-1.3 s and KiCad DRC 1.4-2.6 s. These are three runs of the suite, while other
+  sessions' builds shared the machine (`heavy.py` serialises only heavy runs). The doc measured 4.2 s.
+- A window write reaching the rules: 0.34-0.87 s (row P2 item 10's 2 s).
+- A model edit read 0.33 s after the write, poll included, and drawn 0.10-0.13 s after its poll (item 7's 1 s).
+- A press handed over in 0.53-0.70 s (item 11).
+- A Check on MaD_Edge: 9.2 s and 11.2 s on two runs, and 18.1 s on a run while other sessions' builds ran (the
+  board read 0.35 s; pcbc 16.5 s, of which the circuit 2.8 s, KiCad ERC 1.9 s and KiCad DRC 3.3 s). The doc measured
+  8.7 s.
+
+**Seen**:
+- First without KiCad: the window shown standalone on a fake session (as the tests' `FakeSession`), each state drawn
+  by AppKit into a PNG in-process.
+- Then running for real on a headless KiCad: the session and window on `kicad-cli api-server` holding a scratch copy
+  of flat buck, with this branch's pcbc. A Physics window press, a Check captured at its seventh step ("Check · step 7
+  of 10: KiCad ERC on pcbc's copy · 2.8 s (no earlier run)", gauge, spinner, Cancel), then the verified clearances
+  ("verified · by KiCad DRC + pcbc", "10 pass (4 verified by KiCad)"), a FAIL with its reason, checker and evidence,
+  the Set form, Findings, Activity and Needs attention. Each was captured by `screencapture -l` of the window.
+- That run found three faults, each fixed and tested:
+  - The tree's Reason column and Findings' Text column started off the pane: the outline gives its last column only
+    the room left. The columns before them are narrower.
+  - The done line named the phases in `timing_ms`'s alphabetical order, by key. It now goes in the order they ran, in
+    words (`shim.timing_text`).
+  - Switching Show to Needs attention closed every statement, as the native outline closes a row whose children go.
+    The window now keeps the set the owner left open and opens them again after each update
+    (`test_the_tree_updates_in_place`; the sixteenth mutation).
+
+- **The GUI pass in KiCad**, by the session that started this one, on f2e1661 with this branch's pcbc, in KiCad
+  10.99 on owner/buck, owner/flat/buck and owner/MaD_Edge (2026-11-30). CHECKLIST.md steps 0.5, 9, 10, 12, 14.2, 15,
+  17, 18, 19, 21, 22, 23 (the PCB Jump), 24, 27.2, 27.3, 28, 29, 30 and 31 passed. It found seven faults, each fixed
+  and tested here, worst first:
+  1. *The detail pane was not laid out when its contents changed.* Rows a page added or showed kept their first
+     place until something else laid the frame out: Path's eleven fields at one point over the title, a request's
+     Remove and Keep over "Net EN", a field's words over its value, the stale edit's line over Set. Two causes:
+     - The pane's layout does not reach a page whose size did not change. `relayout` now lays the shown page out by
+       its own sizer after every change.
+     - wx writes a wrap's breaks into the label, so a fixed heading first wrapped while the pane was narrow stayed at
+       about 200 px. Each label is now wrapped anew from its own words.
+
+     `test_the_detail_pane_lays_itself_out_after_each_change` finds no two shown widgets of a page overlapping after
+     each of those changes, and it fails on the old code.
+  2. *A request was refused when its statement was outside the scope shown*: "no field has the key Net(EN).volts"
+     under "nets SW". A request's key is found in the whole file now (`Session._find_in_file`: one `spec show` with
+     no scope, on the read thread). A request's Remove, which waits for the owner, widens the window to the whole
+     file so the statement is there to answer (`test_a_requests_key_is_found_in_the_whole_file_whatever_the_scope`).
+  3. *By was cut to one letter* on the 1372 pt built-in display: the outline's last column takes only the room left.
+     The columns before it are narrower, so By keeps "statement" at that width (`NARROWEST`;
+     `test_by_keeps_its_longest_word_on_the_narrowest_display`, which counts the scroller and each column's spacing
+     and fails on the old widths).
+  4. *Pick pads in order's instruction* was E's red notice, the error line, and stayed after picking stopped. It is
+     a plain line under the button while picking, and gone when picking stops. E keeps three lines for the counts and
+     the done line, which wraps in a narrow window.
+  5. *The canary said "judged only by Verify physics"*: now "by pcbc's Check" (§37.18, the owner's choice).
+  6. *A terminal `pcbc verify` greyed every check*, "the board was edited since", with no edit. The window shows the
+     newest record, as designed, and the owner kept that. But a saved record was compared with KiCad's live text of
+     the board, which is not the file's bytes. A saved record now holds while KiCad has no unsaved board edits and
+     the file is the one judged (`shim.freshness`; `test_a_saved_record_is_stale_only_when_its_board_file_or_kicad_moved_on`).
+  7. *A topology FAIL read as a pass*: Required "≥ 2 count", Measured "2 count", FAIL, the zone carrying two links
+     only in the detail. A FAIL's row shows a measure that breaks its limit. With none, it shows no numbers but "see
+     reason": pcbc's reason opens with copper uuids and runs past 200 characters, so no cell shows it, and the detail
+     pane does (`shim.holds`; `test_a_fail_never_reads_as_a_pass`).
+
+  One more no longer applies: SW's clearance "verified" with "measured nothing" (§37.18).
+
+  The same session checked 00d2c21 again in KiCad on flat/buck, on the 1372 pt display: all seven fixes held, and the
+  window gave 12 checks on 9 requirements. It found one more fault and noted one cost:
+  - After Sync's Discard or Apply the pane said "Select a row" beside a row still selected, and clicking that row
+    again brought nothing back, as its selection did not change. Leaving Add or Sync's review now shows the selected
+    row's detail (`back_to_row`; `test_leaving_add_or_syncs_review_shows_the_selected_rows_detail_again`).
+  - The narrower columns cut long words in the middle ("Path on 5V: L1.2…_OUT1.1 → J_OUT.1", "1 FAIL · 1 not…cked,
+    1 owed", "pass (stale: p…sics changed)"). The owner can widen a column; which to widen by default is the owner's
+    to weigh against By's room.
+
+**Open**
+- pcbc's fast mode, the owner's decision 1: begun in another session, not part of this build (item 1).
+- Which of the GUI pass's other steps it ran is not said: its report names the steps that passed and the faults.
+- §34.3's text is not rewritten beyond §34.3.5 and §34.6; direction §8's wording is not touched.
+
+### 37.18 pcbc gives no verdict for what KiCad's DRC holds
+
+The owner, on 2026-11-30, after §37.17 item 11 left KiCad's clearance out of the window: "Remove drc checks from pcbc
+too, the goal of pcbc is to check physical properties and uses different tools to make sure that happens. Drc is
+parallel." Asked which checks, the owner chose every check only KiCad's DRC can pass on the routed board, rather than
+spacing alone.
+
+**What changed**
+- **A verdict is pcbc's.** It is a property one of pcbc's own tools can pass or fail on the routed board.
+  `pcbc_check::drc_holds` names what KiCad's DRC holds instead, from the rules pcbc writes, and check's plan gives
+  none of it a verdict:
+  - a net's or rail's clearance;
+  - a KeepAway's separation;
+  - a Pair's length;
+  - a Bus's skew and length;
+  - an Isolation's clearance and creepage.
+- **A requirement left with nothing pcbc judges** ends in its statement verdict, as §5 asks of every requirement:
+  a Net with only `volts=`, a KeepAway, a Bus, an Isolation. Its reason is the GAP or fact that stops it. With none,
+  it says what KiCad's DRC holds: "it states no property pcbc judges: its clearance is KiCad DRC's, beside pcbc".
+  An Isolation's adds that compile does not derive its spacing yet.
+- **The plan names pcbc's own checker** where it named KiCad DRC for a property pcbc measures:
+  - a Path's length and vias: the judge;
+  - a Pair's skew and uncoupled length: verify's pair sections;
+  - span: verify's farthest two pad centres;
+  - current: verify's narrowest cut.
+- **The judge's clearance and separation verdicts are gone**, with what fed only them:
+  - pcbc-judge's `Kicad.clearance_nets`, `Kicad.clearances` and `Clearance`;
+  - verify's `Drc.clearance_nets` and `Drc.clearances`, and their parsing (`nets_named`, `mm_after`);
+  - route's clearance nets.
+
+  The judge still finds clearance items itself (`Judge::clearance_nets`). KiCad's DRC findings stay facts
+  (`verify.drc`, `route.drc`), and the window shows them under Findings.
+- **compile still derives every clearance**, which the rules Sync writes and the canary read.
+  `pcbc_compile::clearance_limits` gives a net's limits, and why any is not derived, without a verdict.
+- **The canary** (§34.4.2, `kicad_holds`) counts a requirement as KiCad's when:
+  - what `drc_holds` names has its rule: a clearance compile derived from the voltage the requirement states, or a
+    separation the judge's numbers hold;
+  - and pcbc judges nothing else of it but an Under whose rule area KiCad has.
+
+  On every requirement it counted before, that is the same count. Its words now end "are judged only by pcbc's
+  Check", the toolbar's name (the owner's choice, §37.17's GUI pass item 5). Verify finds the canary by its start,
+  "pcbc canary:", so a DRC report with the old words still reads.
+- **Placement's lower bound** on a Pair's or Bus's length stays an error fact (`place.length_bound`): no route can
+  meet it. It is no longer a verdict.
+- **`By::Kicad` stays in the model** so records written before still read, but no verdict pcbc writes names it.
+  The window's *verified* (§37.17) has nothing to say on a new record.
+
+**What it supersedes**: §24.6's clearance verdict ("passes only on a finished net with KiCad's DRC run"). §25.10's
+clearance verdict that reads KiCad's DRC and carries its items, nearest first. §37.17's `by` on a clearance, and its
+*verified* by KiCad.
+
+**The window**:
+- `shim.KICAD_RULE_CHECKS` (§37.17 item 11) stays, with creepage added, for records from an older pcbc.
+- A statement verdict is no check row. It is the requirement's note: its rollup says "nothing to check", and the
+  Statement page gives pcbc's reason.
+
+**Tests**:
+- pcbc-check: an Isolation's verdict, and a KeepAway's or barrier's under a GAP, are now the statement verdict,
+  naming what KiCad's DRC holds or the GAP (`isolation_takes_peak_and_rms_apart`,
+  `a_gap_ends_each_verdict_it_stops_in_its_own_fact`).
+- pcbc-compile: `a_clearance_not_derived_is_never_hidden_behind_those_that_are` asks `clearance_limits`, and finds
+  no clearance verdict. `a_bus_skew_length_holds_only_for_members_of_one_velocity` keeps the compiled length and
+  finds the Bus's statement verdict.
+- pcbc-judge: `a_clearance_is_kicad_drcs_and_no_verdict`, in both kits: the statement verdict, whatever the copper
+  and KiCad's run, and the judge's own clearance item.
+- pcbc-place: `a_bus_members_length_is_bounded_through_its_path`: the error fact, and no Bus verdict.
+- pcbc-verify:
+  - `each_judged_verdict_says_who_judged_it_and_progress_leaves_the_record_alone`: no spacing verdict, and every
+    judged verdict by pcbc alone.
+  - The corpus comparison leaves the fixture's DRC verdicts out.
+  - KiCad's corpus recordings are made again (`PCBC_RECORD=1`, the slow tier): only the canary's words, dates and
+    one finding's item order changed, and every canary count is the same.
+  - `expected.verify.json` is written again (`PCBC_EXPECT=1`) and reviewed: 180 clearance verdicts gone, 96
+    statement verdicts added, no fact count changed.
+- pcbc-cli: compile's text lists no clearance verdict, and BOOT's statement verdict.
+- `cargo test --workspace` under `heavy.py`: 950 pass, 48 ignored; clippy clean. The plugin's suite (`PCBC_LIVE=1`, this
+  branch's pcbc): 164 tests, all pass but one skipped.

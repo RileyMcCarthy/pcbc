@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Every decision the plugin makes, as pure functions on plain values (docs/rust-architecture.md §34.3, §34.5-§34.7):
-which project and board KiCad has open, the pcbc commands each action runs, pcbc's records and KiCad's DRC markers as
-the rows the owner reads, what a live Sync pushes and the list he approves first, the words for every refusal, and the
-physics window's scope, rows, banners, writes, requests and jumps.
+"""Every decision the plugin makes, as pure functions on plain values (docs/rust-architecture.md §34.3, §34.5-§34.7,
+docs/window-redesign.md): which project and board KiCad has open, the pcbc commands each action runs, what a live
+Sync pushes and the list the owner approves first, the words for every refusal, and the physics window's scope, its
+one document (`state_doc`: pcbc's statuses as words, the findings of the one Check record, the counts, the tree and
+its diff), its writes, requests, answers and jumps.
 Standard library only, so every test of a decision runs with no KiCad; `actions.py` makes the API calls and
 `flows.py` puts the two together."""
+import bisect
+import hashlib
 import json
 import os
 
@@ -47,7 +50,7 @@ def project_of(documents):
     sheet's with one, so the slash is removed (§34.1)."""
     boards = [d for d in documents if d.get("board_filename")]
     if not boards:
-        raise Stop("KiCad has no board open: Verify physics, Full check and Sync rules act on the board of the PCB editor")
+        raise Stop("KiCad has no board open: Check and Sync rules act on the board of the PCB editor")
     d = boards[0]
     path = doc_dir(d)
     if not path:
@@ -124,21 +127,64 @@ def kicad_banner(documents, project):
 
 
 def live_board(stem):
-    """Where Verify physics writes KiCad's live board, relative to the project's directory."""
+    """Where a Check writes KiCad's live board, relative to the project's directory."""
     return f"{LIVE_BOARD_DIR}/{stem}.kicad_pcb"
 
 
 # The pcbc commands.
 
 
-def verify_live(pcbc, project, stem):
-    """Verify physics: fast verify of the live board, the project, rules and circuit the saved files' (§34.6 step 3)."""
-    return [pcbc, "verify", project, "--board", live_board(stem), "--fast", "--record-dir", LIVE_RECORD_DIR, "--json"]
+# pcbc verify's phases as the run strip names them (`verify --progress`, pcbc_verify::PHASES_FULL and PHASES_FAST),
+# each the key of its time in the record's `timing_ms`.
+PHASE_WORDS = {
+    "circuit": "the circuit from KiCad's netlist export",
+    "load": "loading the physics file",
+    "read": "reading the board",
+    "fast": "judging the board",
+    "copy": "pcbc's copy of the project for KiCad",
+    "kicad.erc": "KiCad ERC on pcbc's copy",
+    "kicad.drc": "KiCad DRC on pcbc's copy (zones refilled)",
+    "full": "judging the board again on KiCad's refill",
+    "verdicts": "the verdicts",
+}
 
 
-def full_check(pcbc, project):
-    """Full check: full verify of the saved project, its record beside the live one (§34.6)."""
-    return [pcbc, "verify", project, "--record-dir", LIVE_RECORD_DIR, "--json"]
+# The steps a finished Check's time is told by, in the order they ran, as E's done line names them.
+TIMING_WORDS = {"board": "board", "circuit": "circuit", "load": "load", "read": "read", "fast": "judge", "copy": "copy",
+                "kicad.erc": "KiCad ERC", "kicad.drc": "KiCad DRC", "full": "judge on the refill", "verdicts": "verdicts",
+                "verify": "pcbc verify"}
+
+
+def timing_text(timing_ms, at_least_ms=50):
+    """A finished Check's times in the order its steps ran, each named in words, those under `at_least_ms` left out
+    (E's done line, §1 E): "circuit 1.0 s · KiCad ERC 1.1 s · KiCad DRC 1.5 s"."""
+    out = []
+    for key, words in TIMING_WORDS.items():
+        v = (timing_ms or {}).get(key)
+        if isinstance(v, (int, float)) and v >= at_least_ms:
+            out.append(f"{words} {v / 1e3:.1f} s")
+    return " · ".join(out)
+
+
+def progress_phase(line):
+    """One of `pcbc verify --progress`'s stderr lines ("pcbc verify: phase <i> of <n>: <name>") as (i, n, name);
+    None for any other line."""
+    head = "pcbc verify: phase "
+    if not line.startswith(head):
+        return None
+    count, _, name = line[len(head):].partition(": ")
+    i, _, n = count.partition(" of ")
+    if not (i.isdigit() and n.isdigit() and name):
+        return None
+    return int(i), int(n), name.strip()
+
+
+def check_command(pcbc, project, stem, progress=False):
+    """Check (docs/window-redesign.md decision 1): pcbc verify's one mode on KiCad's live board, the circuit from
+    KiCad's export of the saved sheet, KiCad's ERC, DRC and parity on pcbc's isolated copy under the compiled rules;
+    its record under `.pcbc/verify/live` (§34.6). With `progress`, pcbc names each phase on stderr as it starts."""
+    argv = [pcbc, "verify", project, "--board", live_board(stem), "--record-dir", LIVE_RECORD_DIR, "--json"]
+    return argv + ["--progress"] if progress else argv
 
 
 def compile_rules(pcbc, project):
@@ -214,9 +260,6 @@ def pcbc_result(returncode, stdout, stderr, command):
         raise Stop(f"pcbc {command} exited {returncode} with no record: {stderr.strip() or stdout.strip()}") from None
 
 
-# Rows: pcbc's findings and KiCad's markers, as the owner reads them.
-
-
 def _quantity(q):
     if not isinstance(q, dict) or q.get("value") is None:
         return None
@@ -225,118 +268,12 @@ def _quantity(q):
     return f"{text} {q.get('unit', '')}".strip()
 
 
-def _where(item):
-    places = item.get("places") or []
-    names = [p.get("item", "") for p in places]
-    physics = item.get("physics")
-    at = None
-    if physics and physics.get("file"):
-        at = f"{physics['file']}:{physics['line']}" if physics.get("line") else physics["file"]
-    return ", ".join(n for n in names if n), at
-
-
-def pcbc_rows(record):
-    """One row per open item of a `pcbc.verify/2` record: who, what, the measure against its limit and the limit's
-    source, where it stands, and the board items a jump focuses (none for a finding on the sheet, the physics file or
-    a part)."""
-    rows = []
-    for item in record.get("open", []):
-        numbers = item.get("numbers") or {}
-        limit = numbers.get("limit") or {}
-        measured = _quantity(numbers.get("measured"))
-        bound = _quantity(limit)
-        board = [p for p in item.get("places") or [] if str(p.get("file", "")).endswith(".kicad_pcb") and p.get("uuid")]
-        names, physics = _where(item)
-        rows.append({
-            "who": "pcbc",
-            "severity": "fail" if item.get("kind") == "verdict" else "error",
-            "code": item.get("code") or f"{item.get('req')} {item.get('property')}",
-            "text": item.get("fact", ""),
-            "measure": f"{measured} against {bound}" if measured and bound else None,
-            "source": limit.get("source"),
-            "where": names,
-            "physics": physics,
-            "jump": [p["uuid"] for p in board],
-        })
-    return rows
-
-
-def _key_of(error_type):
-    for k, v in SEVERITY_TYPES.items():
-        if v == error_type:
-            return k
-    return error_type
-
-
-def kicad_rows(result):
-    """One row per marker of KiCad's DRC task (`DrcTaskResult` as JSON), excluded markers left out as KiCad's dialog
-    leaves them; the check named by its `.kicad_pro` key, the rule by its name (pcbc's rules carry their source in it,
-    §34.4.2)."""
-    rows = []
-    for m in result.get("violations", []):
-        if m.get("excluded"):
-            continue
-        rows.append({
-            "who": "KiCad",
-            "severity": RS_WORD.get(m.get("severity", ""), m.get("severity", "")),
-            "code": _key_of(m.get("error_type", "")),
-            "text": m.get("description", ""),
-            "measure": None,
-            "source": m.get("violating_rule") or None,
-            "where": None,
-            "physics": None,
-            "jump": [i["value"] for i in m.get("items", []) if i.get("value")],
-        })
-    return rows
-
-
-# KiCad's words at the pin (api_handler_pcb_tasks.cpp): the scheduler refusing a task while another runs (a DRC or a
-# zone fill, any client's), and the DRC task ending because the owner's own DRC is running.
-TASK_RUNNING = "another task is already running"
-DRC_RUNNING = "another DRC run is already in progress"
-
-
-def drc_not_run(status, message):
-    """Why `StartDrcTask` was refused (§34.1, §34.6 step 4): KiCad busy with an interactive tool (routing), another
-    task running, or KiCad's own words."""
-    if status == "AS_BUSY" and message == TASK_RUNNING:
-        return "KiCad DRC not run: KiCad is running another task"
-    if status == "AS_BUSY":
-        return "KiCad DRC not run: finish the route"
-    return f"KiCad DRC not run: {status} {message}".strip()
-
-
-def drc_exclusions_held(held):
-    """Why Verify physics did not start KiCad's DRC task (§34.1, §34.6 step 4): the board holds `held` DRC exclusions,
-    and the task keeps only those whose violation it reports again (a schematic-parity one never, since the task does
-    not test parity; a stale one never), which KiCad then writes to `.kicad_pro` at the next save or close."""
-    return (f"KiCad DRC not run: the board holds {held} DRC exclusion{'' if held == 1 else 's'}, and KiCad's DRC task "
-            "would drop each one whose violation it does not report again; run DRC from Inspect > Design Rules Checker")
-
-
-def drc_failed(state, message):
-    """Why a started DRC task ended without a result: the owner's own DRC running (§34.6 step 4), or the task's state
-    and KiCad's message."""
-    if state == "TS_FAILED" and message == DRC_RUNNING:
-        return "KiCad DRC not run: a DRC is already running"
-    return f"KiCad DRC did not complete: {state} {message}".strip()
-
-
 def refusal(command, status, message):
     """A call KiCad refused, in words: busy (an interactive operation such as routing), or KiCad's own status and
     message. Never shown as success."""
     if status == "AS_BUSY":
         return f"KiCad is busy (finish the route or the dialog): {command} was not done"
     return f"KiCad refused {command}: {status} {message}".strip()
-
-
-def summary(record):
-    s = record.get("summary") or {}
-    return (
-        f"{'ok' if record.get('ok') else 'failed'} ({record.get('mode', '')}): {s.get('requirements', 0)} requirement(s), "
-        f"{s.get('pass', 0)} pass, {s.get('fail', 0)} fail, {s.get('not_checked', 0)} not checked; "
-        f"{s.get('errors', 0)} error(s), {s.get('warnings', 0)} warning(s)"
-    )
 
 
 # Sync rules.
@@ -464,7 +401,11 @@ def board_rules(live, plan):
     return out
 
 
-APPLY_WARNING = "These change Board Setup in KiCad's open project; Ctrl+Z does not undo them. KiCad writes them at its next project save."
+# What Apply does that the owner cannot take back, as the GUI pass of 2026-11-29 measured it (docs/window-redesign.md
+# §3, Sync review).
+SYNC_INTRO = "Sync rules will make these changes in KiCad's open project:"
+APPLY_WARNING = ("Board Setup changes are saved with the project when KiCad next saves its settings, even if you discard "
+                 "the board's edits, and Ctrl+Z does not undo them.")
 
 
 def sync_list(plan):
@@ -509,7 +450,7 @@ SYNC_WARNINGS = ("rules", "project")
 
 def sync_facts(compile_doc):
     """compile's facts on the rules and the project (`rules.block_open`, `project.open_in_kicad` …), as Sync shows
-    them; the physics file's own findings are Verify physics'."""
+    them; the physics file's own findings are the Check's."""
     out = []
     for f in compile_doc.get("facts", []):
         family = f.get("code", "").split(".")[0]
@@ -533,12 +474,18 @@ def open_in_kicad(compile_doc):
 
 # The document type of each editor an action can be pressed in (§34.1: an action knows its editor only by its file).
 EDITORS = {"pcb": "DOCTYPE_PCB", "sch": "DOCTYPE_SCHEMATIC"}
-# Where the window keeps its lock and takes requests, and where it judges the boards it compares, under the project's
-# `.pcbc/` (§34.3.1, §34.3.3): directories of pcbc's own, apart from the model's and the live records spec show reads.
+# Where the window keeps its lock and takes requests, and where it writes its document and its answers, under the
+# project's `.pcbc/` (§34.3.1, docs/window-redesign.md §5): pcbc's own directories, apart from the model's and the
+# live records spec show reads. The window writes nothing else in the project but the live board.
 WINDOW_LOCK = ".pcbc/window.lock"
 WINDOW_REQUESTS = ".pcbc/window.request"
-COMPARE_LIVE = ".pcbc/window/live"
-COMPARE_SAVED = ".pcbc/window/saved"
+WINDOW_STATE = ".pcbc/window/state.json"
+WINDOW_RESPONSES = ".pcbc/window/response"
+STATE_SCHEMA = "pcbc.window.state/1"
+REQUEST_SCHEMA = "pcbc.window.request/1"
+# Every request the window takes (docs/window-redesign.md §5), from a pressed action or from an agent.
+ACCEPTS = ["window", "select", "check", "sync", "cancel", "jump", "set", "add", "remove", "accept", "init"]
+TABS = ("requirements", "findings", "activity")
 
 
 def natural(text):
@@ -660,8 +607,15 @@ def pick(order, selected):
     return have
 
 
+SCOPE_HINT = "A Path's pads come by shift-clicking them in KiCad, or by Pick pads in order in Add requirement…"
+
+
+def whole_file(scope):
+    return not (scope["nets"] or scope["pads"] or scope["parts"])
+
+
 def scope_line(scope):
-    """The scope as the window's first line says it."""
+    """The scope as the top bar says it (docs/window-redesign.md §1 A); the pads hint is its tooltip, SCOPE_HINT."""
     parts = []
     if scope["nets"]:
         parts.append("nets " + ", ".join(scope["nets"]))
@@ -669,8 +623,7 @@ def scope_line(scope):
         parts.append("pads " + ", ".join(f"{r}:{n}" for r, n in scope["pads"]))
     if scope["parts"]:
         parts.append("parts " + ", ".join(scope["parts"]))
-    said = "; ".join(parts) if parts else "the whole physics file (nothing selected)"
-    return f"Scope: {said}. A Path's pads come by shift-click or Pick in order."
+    return "Scope: " + ("; ".join(parts) if parts else "whole file")
 
 
 def show_command(pcbc, project, scope):
@@ -747,27 +700,6 @@ def statements(lang):
     return {s["statement"]: s for s in lang["physics"]["statements"] if s.get("role") in ("net", "requirement", "board")}
 
 
-def _value_text(f):
-    if f["state"] == "gap":
-        return "GAP"
-    if f.get("text") is not None:
-        return f["text"]
-    v = f.get("value")
-    if isinstance(v, dict) and v.get("value") is not None:
-        return _quantity(v)
-    return ""
-
-
-def _verdict(row):
-    v = row.get("verdicts")
-    if not v:
-        return "", None
-    of = v.get("of") or []
-    said = "; ".join(f"{x['property']} {x['status']}" for x in of) or "no verdict"
-    state = "stale" if v.get("stale") else v.get("record")
-    return f"{said} ({v.get('record')} {v.get('mode')}{', stale' if v.get('stale') else ''})", state
-
-
 def fact_line(f):
     """One of pcbc's facts as the window says it: its code, severity, place and message."""
     at = f.get("at")
@@ -775,97 +707,682 @@ def fact_line(f):
     return f"{f['code']} ({f['severity']}){where}: {f['message']}"
 
 
-def physics_rows(show, gaps):
-    """`spec show`'s statements as the window's rows: each statement with its ids, place, names, why it is read-only,
-    its verdicts (and whether they are live, saved or stale), the facts about it no field shows (a statement that did
-    not bind keeps its row, its error on it), and each field's value as written, state, unit, source and whether the
-    window can set it, GAP it or needs a citation for it."""
+# The window's one document (docs/window-redesign.md §2, §5). Each status word maps one to one from pcbc's `status`,
+# its `by` and the record's freshness; the window's own arithmetic is counting, and comparing two of its documents.
+
+STATUS_WORD = {"pass": "pass", "fail": "FAIL", "not_checked": "not checked"}
+# The record's freshness (§2 Stale): as a check's word says it, and as the record line says it.
+FRESH_SAID = {"stale_physics": "stale: physics changed", "board_edited": "board edited since"}
+RECORD_SAID = {"current": "current", "stale_physics": "STALE: the physics file changed since", "board_edited": "the board was edited since"}
+# pcbc's `by` words, as the By column names them, KiCad's first.
+BY_WORD = {"kicad": "KiCad DRC", "pcbc": "pcbc"}
+SEVERITY_LETTER = {"error": "E", "warning": "W"}
+# The colours each word repeats (§2): a colour never carries a meaning the word does not.
+COLOURS = {"red": (190, 30, 30), "amber": (160, 100, 0), "grey": (130, 130, 130), "green": (0, 122, 61)}
+FILTERS = ("all", "attention")
+
+
+def look(colour=None, bold=False, italic=False):
+    """How a cell is drawn: one of COLOURS (None: the system's), bold, italic."""
+    return {"colour": colour, "bold": bold, "italic": italic}
+
+
+PLAIN = look()
+# Worst first: a statement's counts take the colour of its worst item.
+WORST = ("red", "amber", "grey", "green", None)
+
+
+def freshness(verdicts, live_sha, saved=None):
+    """Whether the record behind the verdicts still holds (§2 Stale): `stale_physics` when pcbc says the record judged
+    another physics file (`spec show`'s `verdicts.stale`); `board_edited` when the board is no longer the one the
+    record judged (`verdicts.board.sha`); else `current`. None with no record.
+
+    A live record (the window's Check) judged KiCad's live board: it is edited when the live board's sha (the window's
+    last read of it, None while unread) differs. A saved record (`pcbc verify` on the files) judged the board file:
+    it is edited when KiCad holds unsaved board edits or the file is no longer the one judged (`saved`: {"modified",
+    "sha"}, the board's modified flag and the file's sha, each None while unknown). KiCad's live text of an unedited
+    board is not the file's bytes, so comparing it with a saved record called every check stale (the GUI pass of
+    f2e1661, 2026-11-30)."""
+    if not verdicts:
+        return None
+    if verdicts.get("stale"):
+        return "stale_physics"
+    judged = (verdicts.get("board") or {}).get("sha")
+    if judged is None:
+        return "current"
+    if verdicts.get("record") == "saved":
+        saved = saved or {}
+        if saved.get("modified") or (saved.get("sha") is not None and saved["sha"] != judged):
+            return "board_edited"
+        return "current"
+    if live_sha is not None and live_sha != judged:
+        return "board_edited"
+    return "current"
+
+
+def by_text(by, status):
+    """The By column (§2): pcbc's `by`, KiCad's DRC first; a dash for a check not judged or a `by` pcbc did not give."""
+    if status == "not_checked" or not by:
+        return "—"
+    return " + ".join(BY_WORD.get(b, b) for b in sorted(by, key=lambda b: (b != "kicad", b)))
+
+
+def check_status(verdict, fresh):
+    """A check's (word, look) from pcbc's verdict and the record's freshness (§2's table): `verified` only for a pass
+    whose `by` names KiCad on a current record; FAIL red and bold; a stale check grey and italic, never green, its
+    word saying why."""
+    status = verdict.get("status")
+    word = STATUS_WORD.get(status, str(status))
+    if fresh in FRESH_SAID:
+        return f"{word} ({FRESH_SAID[fresh]})", look("grey", italic=True)
+    if status == "pass" and "kicad" in (verdict.get("by") or []) and fresh == "current":
+        return "verified", look("green", bold=True)
+    if status == "pass":
+        return word, look("green")
+    if status == "fail":
+        return word, look("red", bold=True)
+    return word, look("grey")
+
+
+def _number_text(text):
+    try:
+        float(text)
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+def shown_value(field):
+    """A field's value as its row says it: the text as written, with the unit where the text is a bare number."""
+    if field["state"] == "gap":
+        return "GAP"
+    v = field.get("value") if isinstance(field.get("value"), dict) else {}
+    text = field.get("text")
+    if text is None:
+        return _quantity(v) or ""
+    if v.get("unit") and _number_text(text):
+        return f"{text} {v['unit']}"
+    return text
+
+
+def input_status(field):
+    """An input's (word, by, reason, [look of word, look of by]) by its state (§2's table): set, the value and who cites
+    it (own, the statement's source alone in italic, none in amber) and the citation or `spec.no_source (W)`; owed,
+    amber bold (red when the fact it owes is an error) with that fact; GAP, red with spec.gap; absent, not stated."""
+    state = field["state"]
+    if state == "set":
+        src = field.get("source") or {}
+        frm = src.get("from") or "none"
+        by = {"own": ("own", PLAIN), "statement": ("statement", look(italic=True))}.get(frm, ("none", look("amber")))
+        reason = src.get("text") or ("spec.no_source (W)" if field.get("no_source") else "")
+        return shown_value(field), by[0], reason, [PLAIN, by[1]]
+    if state == "owed":
+        owes = field.get("absent") or {}
+        sev = owes.get("severity", "warning")
+        return "owed", "—", f"{owes.get('fact', '')} ({SEVERITY_LETTER.get(sev, sev)})", [look("red" if sev == "error" else "amber", bold=True), PLAIN]
+    if state == "gap":
+        return "GAP", "—", "spec.gap (E)", [look("red"), PLAIN]
+    return "not stated", "", "", [look("grey"), PLAIN]
+
+
+def value_choices(schema):
+    """The Choice a field's Value is (§3): True and False for a bool, each word of a one-of as Starlark writes it;
+    None for a field typed as text."""
+    schema = schema or {}
+    if schema.get("kind") == "bool":
+        return ["True", "False"]
+    if schema.get("enum"):
+        return [json.dumps(w) for w in schema["enum"]]
+    return None
+
+
+# The kinds whose Value is Starlark text of more than a word: lists (Points among them), dicts, tuples, a current or its
+# draws, layers, a Fab() profile.
+MULTILINE_KINDS = {"list", "dict", "tuple", "amps_or_draws", "layers", "fab"}
+
+
+def multiline(schema):
+    return (schema or {}).get("kind") in MULTILINE_KINDS
+
+
+def statement_key(r):
+    """A statement's stable key (§5): its first requirement id (`Rail(VIN)`), or, for one that did not bind, its kind
+    and place."""
+    return r["ids"][0] if r.get("ids") else f"{r['statement']} {r.get('at', '')}".strip()
+
+
+def holds(m):
+    """Whether a measure's measured value keeps its limit on the side it keeps (pcbc_model::Keep): True, False, or None
+    when it cannot be told (no number, `near`, a side pcbc did not give)."""
+    measured, limit = (m.get("measured") or {}).get("value"), (m.get("limit") or {}).get("value")
+    if not isinstance(measured, (int, float)) or not isinstance(limit, (int, float)):
+        return None
+    keep = m.get("keep")
+    if isinstance(keep, dict) and isinstance(keep.get("within"), dict):
+        band = keep["within"]
+        return band.get("lo", measured) <= measured <= band.get("hi", measured)
+    return {"at_least": measured >= limit, "at_most": measured <= limit}.get(keep)
+
+
+def _first_measure(evidence, failed=False):
+    """The measure a check's row shows (pcbc's order): for a FAIL, the first that breaks its limit; else the first
+    that has both a measured value and a limit, else the first with a limit, else the first measured."""
+    evidence = evidence or []
+    tests = (lambda m: holds(m) is False,) if failed else ()
+    for test in (*tests, lambda m: m.get("measured") and m.get("limit"), lambda m: m.get("limit"), lambda m: m.get("measured")):
+        for m in evidence:
+            if test(m):
+                return m
+    return {}
+
+
+# A FAIL's Measured cell when no measure breaks its limit: pcbc's reason, too long for a cell, is the detail pane's.
+SEE_REASON = "see reason"
+
+# How a limit holds, as the Required column says it (pcbc_model::Keep).
+KEEP_SIGN = {"at_least": "≥", "at_most": "≤", "near": "≈"}
+
+
+def required_text(m):
+    """A measure's limit with the side it keeps, as the Required column says it: "≥ 0.781437 mm", "≤ 6 mm", a band
+    "76.5–103.5 ohm"; empty with no limit."""
+    limit = (m or {}).get("limit")
+    shown = _quantity(limit)
+    if not shown:
+        return ""
+    keep = m.get("keep")
+    if isinstance(keep, dict) and isinstance(keep.get("within"), dict):
+        band = keep["within"]
+        return f"{band.get('lo'):g}–{band.get('hi'):g} {limit.get('unit', '')}".strip()
+    sign = KEEP_SIGN.get(keep)
+    return f"{sign} {shown}" if sign else shown
+
+
+def measured_text(m):
+    """A measure's measured value, as the Measured column says it; empty when nothing was measured."""
+    return _quantity((m or {}).get("measured")) or ""
+
+
+def subject_words(key):
+    """A statement's key as words for its row, its place left to the detail pane: `Path(SW:U1.SW>L1.1)` is "Path on
+    SW: U1.SW → L1.1", `Rail(VIN)` "Rail VIN", `Loop(a>b>c)` "Loop a → b → c". A key with no subject is itself."""
+    kind, paren, rest = key.partition("(")
+    if not paren or not rest.endswith(")"):
+        return key
+    subject = rest[:-1]
+    net, colon, chain = subject.partition(":")
+    if colon:
+        return f"{kind} on {net}: {chain.replace('>', ' → ')}"
+    return f"{kind} {subject.replace('>', ' → ')}"
+
+
+def stated_at(r):
+    """Where a requirement is stated, as the detail pane says it (no row does): "Path(SW:U1.SW>L1.1), stated at
+    buck.physics.star:28", or its key alone when spec show gives no place."""
+    return f"{r['key']}, stated at {r['at']}" if r.get("at") else r["key"]
+
+
+def _check(v, detail, fresh):
+    """One check of a statement: spec show's verdict (`verdicts.of`), with what the record says of it besides (its
+    checker and evidence, read from the record file spec show names)."""
+    merged = {**detail, **{k: x for k, x in v.items() if x is not None}}
+    word, shown = check_status(merged, fresh)
+    failed = merged.get("status") == "fail"
+    m = _first_measure(merged.get("evidence"), failed)
+    reason = merged.get("reason", "")
+    if merged.get("evidence") is not None and not any(e.get("measured") for e in merged.get("evidence") or []) and merged.get("status") == "pass":
+        reason = f"{reason}; no margin measured" if reason else "no margin measured"
+    return {
+        "key": f"{merged['req']}#{merged['property']}",
+        "req": merged["req"],
+        "property": merged["property"],
+        "status": merged.get("status"),
+        "word": word,
+        "look": shown,
+        "by": list(merged.get("by") or []),
+        "by_text": by_text(merged.get("by"), merged.get("status")),
+        "reason": reason,
+        "checker": merged.get("checker"),
+        "measured": m.get("measured"),
+        "limit": m.get("limit"),
+        "required": required_text(m),
+        "measured_text": measured_text(m),
+        # The row's Required and Measured cells. A FAIL whose measures all keep their limits failed on something else
+        # (a junction rule, a breach pcbc names in its reason, which opens with copper uuids): its row shows no numbers
+        # that read as a pass, and points at the reason in the detail pane (the GUI pass of f2e1661).
+        "cells": ["", SEE_REASON] if failed and holds(m) is not False else [required_text(m), measured_text(m)],
+        "evidence": merged.get("evidence") or [],
+        "fresh": fresh,
+        "findings": [],
+    }
+
+
+def _input(key, r, f, gaps):
+    word, by, reason, looks = input_status(f)
+    v = f.get("value") if isinstance(f.get("value"), dict) else {}
+    src = f.get("source") or {}
+    owes = f.get("absent") if f["state"] == "owed" else None
+    return {
+        "key": f"{key}.{f['name']}",
+        "name": f["name"],
+        "state": f["state"],
+        "text": f.get("text"),
+        "value": v.get("value"),
+        "unit": v.get("unit") or (f.get("schema") or {}).get("unit"),
+        "word": word,
+        "by": by,
+        "reason": reason,
+        "looks": looks,
+        "type": f.get("type", ""),
+        "doc": f.get("doc", ""),
+        "schema": f.get("schema") or {},
+        "source": {"text": src.get("text"), "from": src.get("from") or "none"},
+        "owes": {"fact": owes.get("fact"), "severity": owes.get("severity")} if owes else None,
+        "no_source": bool(f.get("no_source")),
+        "cite_required": holds_number(f.get("schema")),
+        "gap_allowed": (r["statement"], f["name"]) in gaps,
+        "editable": bool(f.get("editable")),
+        "read_only": f.get("read_only"),
+    }
+
+
+def rollup(checks, inputs, recorded, fresh):
+    """A statement's counts (§2 Statement rows), never one verdict: its checks by word joined by " · " ("1 FAIL · 1
+    pass"), then ", N owed" and ", N GAP"; "nothing to check" when pcbc gives it no verdict, "not checked yet" with no
+    record or one that judged another physics file. (text, look): the colour of its worst item."""
+    words = []
+    for word in ("FAIL", "pass", "verified", "not checked"):
+        n = sum(1 for c in checks if c["word"] == word)
+        if n:
+            words.append(f"{n} {word}")
+    stale = sum(1 for c in checks if c["fresh"] in FRESH_SAID)
+    if stale:
+        words.append(f"{stale} stale")
+    if not recorded or (not checks and fresh == "stale_physics"):
+        head, colour, italic = "not checked yet", "grey", True
+    elif not checks:
+        head, colour, italic = "nothing to check", "grey", True
+    else:
+        head, italic = " · ".join(words), False
+        colours = [c["look"]["colour"] for c in checks]
+        colour = min(colours, key=WORST.index)
+    owed = [i for i in inputs if i["state"] == "owed"]
+    gap = [i for i in inputs if i["state"] == "gap"]
+    tail = (f", {len(owed)} owed" if owed else "") + (f", {len(gap)} GAP" if gap else "")
+    if gap:
+        colour = "red"
+    elif owed:
+        worst = "red" if any((i["owes"] or {}).get("severity") == "error" for i in owed) else "amber"
+        colour = min((colour, worst), key=WORST.index)
+    return head + tail, look(colour, bold=colour == "red", italic=italic and not tail)
+
+
+# The checks KiCad's DRC decides, not pcbc's physics: spacing. pcbc gives them no verdict (§37.18, `drc_holds`): it
+# writes their rules and KiCad's DRC holds them beside pcbc. A record from an older pcbc still has them, and the window
+# shows what pcbc checks from physical properties (the owner, 2026-11-30), so they are no check of the window's either.
+# KiCad's DRC findings stay in Findings, and Sync rules still writes the rules.
+KICAD_RULE_CHECKS = ("clearance", "separation", "creepage")
+
+
+def requirements(show, gaps, record, fresh):
+    """`spec show`'s statements as the document's requirements (§5): each with its key, place, why it is read-only,
+    its counts, the facts about it no field shows, its checks (one per `verdicts.of` but those in KICAD_RULE_CHECKS,
+    with the record's checker and evidence), its note (the reason of pcbc's `statement` verdict, which a requirement
+    pcbc judges nothing of ends in: no check) and its inputs (every field, with its state, word, source, what it owes
+    and what the window may write)."""
+    details = {(v.get("req"), v.get("property")): v for v in (record or {}).get("verdicts") or []}
     out = []
-    for r in show.get("statements", []):
-        verdict, state = _verdict(r)
-        fields = []
-        for f in r.get("fields", []):
-            src = f.get("source") or {}
-            fields.append({
-                "name": f["name"],
-                "value": _value_text(f),
-                "state": f["state"],
-                "type": f.get("type", ""),
-                "doc": f.get("doc", ""),
-                "source": src.get("text") or "",
-                "source_from": src.get("from"),
-                "superseded": src.get("superseded") or [],
-                "no_source": bool(f.get("no_source")),
-                "editable": bool(f.get("editable")),
-                "read_only": f.get("read_only"),
-                "schema": f.get("schema") or {},
-                "cite": holds_number(f.get("schema")),
-                "gap": (r["statement"], f["name"]) in gaps,
-            })
+    for r in (show or {}).get("statements", []):
+        key = statement_key(r)
+        verdicts = r.get("verdicts") or {}
+        of = verdicts.get("of") or []
+        note = next((v.get("reason") for v in of if v.get("property") == "statement"), None)
+        checks = [_check(v, details.get((v.get("req"), v.get("property")), {}), fresh) for v in of
+                  if v.get("property") not in KICAD_RULE_CHECKS + ("statement",)]
+        inputs = [_input(key, r, f, gaps) for f in r.get("fields", [])]
+        text, shown = rollup(checks, inputs, bool(r.get("verdicts")), fresh)
+        at = r.get("at", "")
+        facts = []
+        for i, f in enumerate(r.get("facts", [])):
+            where = f.get("at")
+            facts.append({"key": f"{key}!{i}", "code": f["code"], "severity": f["severity"], "message": f["message"],
+                          "at": f"{where['file']}:{where['line']}" if where else None})
         out.append({
-            "id": r["ids"][0] if r.get("ids") else r["statement"],
-            "ids": r.get("ids") or [],
+            "key": key,
+            "subject": subject_words(key),
+            "note": note,
             "statement": r["statement"],
-            "at": r.get("at", ""),
+            "ids": r.get("ids") or [],
+            "at": at,
+            "line": at.rsplit(":", 1)[-1] if ":" in at else "",
             "editable": bool(r.get("editable")),
             "read_only": r.get("read_only"),
             "names": r.get("names") or {"nets": [], "pads": [], "parts": []},
-            "verdict": verdict,
-            "verdict_state": state,
-            "facts": [{"line": fact_line(f), "error": f["severity"] == "error"} for f in r.get("facts", [])],
-            "fields": fields,
+            "source": (r.get("source") or {}).get("text"),
+            "rollup": text,
+            "look": shown,
+            "facts": facts,
+            "checks": checks,
+            "inputs": inputs,
         })
     return out
 
 
-def field_line(f):
-    """One field as the window lists it: name, value, state, source."""
-    state = {"set": "", "gap": " (GAP: spec.gap)", "owed": " (owed)", "absent": " (absent)"}[f["state"]]
-    src = f["source"] if f["source"] else ("no source: spec.no_source" if f["no_source"] else "")
-    if f["source_from"] == "statement" and f["source"]:
-        src = f"by the statement: {src}"
-    lock = "" if f["editable"] else f"  [read-only: {f['read_only']}]"
-    return f"{f['name']} = {f['value']}{state}", src, lock
+# Where a finding comes from, by pcbc's code: KiCad's DRC (its parity check among them) and ERC on pcbc's copy, or pcbc.
+FROM = {"verify.drc": "KiCad DRC", "verify.sch_pcb": "KiCad DRC", "verify.erc": "KiCad ERC"}
+SEVERITY_ORDER = {"fail": 0, "error": 1, "warning": 2}
+
+
+def _short(parts):
+    return hashlib.sha1("|".join(str(p) for p in parts).encode("utf-8")).hexdigest()[:6]
+
+
+def finding_key(f):
+    """A finding's stable key (§5): pcbc's a short hash of code, requirement, property and its first place's uuid;
+    KiCad's of its code, its text (which carries KiCad's check) and its places' uuids, sorted."""
+    if f["from"] == "pcbc":
+        first = f["jump"][0] if f["jump"] else (f["uuids"][0] if f["uuids"] else "")
+        return "p:" + _short([f["code"], f.get("req") or "", f.get("property") or "", first])
+    return "k:" + _short([f["code"], f["text"], *sorted(f["uuids"])])
+
+
+def _place(at):
+    if not at or not at.get("file"):
+        return None
+    return f"{at['file']}:{at['line']}" if at.get("line") else at["file"]
+
+
+def _measure(numbers):
+    numbers = numbers or {}
+    measured = _quantity(numbers.get("measured") or numbers.get("circuit"))
+    limit = _quantity(numbers.get("limit"))
+    return f"{measured} against {limit}" if measured and limit else None
+
+
+def findings(record):
+    """The Findings of the one Check record (§1 C): each open item of the record (`open`, pcbc's ranking: its failing
+    verdicts and its errors, each with the measure against its limit), then each warning of the record's facts no open
+    item carries; fails, then errors, then warnings, in pcbc's order within each. Each with its key, where it comes
+    from, its severity, code, requirement and place in the physics file, the measure against its limit, its text, its
+    places and the board items a jump focuses."""
+    if not record:
+        return []
+    facts = record.get("facts") or []
+    rows, carried = [], set()
+    for item in record.get("open") or []:
+        idx = [i for i in item.get("facts") or [] if isinstance(i, int) and i < len(facts)]
+        carried.update(idx)
+        code = item.get("code") or next((facts[i].get("code") for i in idx if facts[i].get("code")), None)
+        if item.get("kind") == "verdict":
+            severity = "fail"
+            code = code or f"{item.get('req')}#{item.get('property')}"
+        else:
+            severity = next((facts[i].get("severity") for i in idx if facts[i].get("severity") in SEVERITY_ORDER), "error")
+        rows.append({"severity": severity, "code": code, "req": item.get("req"), "property": item.get("property"),
+                     "text": item.get("fact", ""), "measure": _measure(item.get("numbers")), "physics": _place(item.get("physics")), "places": item.get("places") or []})
+    for i, f in enumerate(facts):
+        if i in carried or f.get("severity") not in ("error", "warning"):
+            continue
+        rows.append({"severity": f["severity"], "code": f.get("code"), "req": f.get("req"), "property": None, "text": f.get("message", ""),
+                     "measure": _measure(f.get("numbers")), "physics": _place(f.get("at")), "places": f.get("places") or []})
+    rows.sort(key=lambda r: SEVERITY_ORDER[r["severity"]])
+    out, seen = [], {}
+    for r in rows:
+        places = r.pop("places")
+        r["from"] = FROM.get(r["code"], "pcbc")
+        r["uuids"] = [p["uuid"] for p in places if p.get("uuid")]
+        r["jump"] = [p["uuid"] for p in places if str(p.get("file", "")).endswith(".kicad_pcb") and p.get("uuid")]
+        r["place"] = ", ".join(p.get("item", "") for p in places if p.get("item"))
+        key = finding_key(r)
+        seen[key] = seen.get(key, 0) + 1
+        r["key"] = key if seen[key] == 1 else f"{key}-{seen[key]}"
+        out.append(r)
+    return out
+
+
+def counts(reqs, record):
+    """The counts of E's second line and state.json (§2 Counts): checks and requirements counted apart; errors and
+    warnings are the record's facts, as pcbc's own summary counts them (a failing verdict's fact among them)."""
+    checks = [c for r in reqs for c in r["checks"]]
+    inputs = [i for r in reqs for i in r["inputs"]]
+    facts = (record or {}).get("facts") or []
+
+    def n(items, test):
+        return sum(1 for x in items if test(x))
+
+    return {
+        "requirements": len({c["req"] for c in checks}),
+        "checks": len(checks),
+        "pass": n(checks, lambda c: c["status"] == "pass"),
+        "verified": n(checks, lambda c: c["word"] == "verified"),
+        "fail": n(checks, lambda c: c["status"] == "fail"),
+        "not_checked": n(checks, lambda c: c["status"] == "not_checked"),
+        "stale": n(checks, lambda c: c["fresh"] in FRESH_SAID),
+        "owed": n(inputs, lambda i: i["state"] == "owed"),
+        "gap": n(inputs, lambda i: i["state"] == "gap"),
+        "no_source": n(inputs, lambda i: i["no_source"]),
+        "errors": n(facts, lambda f: f.get("severity") == "error"),
+        "warnings": n(facts, lambda f: f.get("severity") == "warning"),
+    }
+
+
+def counts_line(c, recorded=True):
+    """E's second line after a run (§1 E): each count with its own noun."""
+    if not recorded:
+        return f"no Check yet: {c['owed']} owed · {c['gap']} GAP" if c["owed"] or c["gap"] else "no Check yet"
+    head = f"{c['checks']} check{'s' if c['checks'] != 1 else ''} on {c['requirements']} requirement{'s' if c['requirements'] != 1 else ''}: "
+    parts = [f"{c['pass']} pass" + (f" ({c['verified']} verified by KiCad)" if c["verified"] else ""), f"{c['fail']} FAIL", f"{c['not_checked']} not checked"]
+    if c["stale"]:
+        parts.append(f"{c['stale']} stale")
+    parts.append(f"{c['owed']} owed")
+    if c["gap"]:
+        parts.append(f"{c['gap']} GAP")
+    if c["no_source"]:
+        parts.append(f"{c['no_source']} with no source")
+    parts.append(f"{c['errors']} error{'s' if c['errors'] != 1 else ''}, {c['warnings']} warning{'s' if c['warnings'] != 1 else ''}")
+    return head + " · ".join(parts)
+
+
+def record_line(record):
+    """E's first line (§2 Record line): which record the verdicts come from, when it was written and whether it still
+    holds; a record of the model's own verify, or of fast mode, says so."""
+    if not record:
+        return "Verdicts: none yet (no Check of this physics file)"
+    what = "Check · live board, saved sheet and project" if record.get("record") == "live" else "pcbc verify · saved board, sheet and project"
+    if record.get("mode") and record.get("mode") != "full":
+        what += f" ({record['mode']})"
+    return f"Verdicts: {what} · {record.get('at') or 'time unknown'} · {RECORD_SAID.get(record.get('fresh'), record.get('fresh'))}"
+
+
+def changes(old, new):
+    """Each check whose status differs between two documents (§4 After a run): key, was, now (pcbc's statuses; None
+    where the check is new or gone)."""
+    def statuses(doc):
+        return {c["key"]: c["status"] for r in (doc or {}).get("requirements", []) for c in r["checks"]}
+
+    a, b = statuses(old), statuses(new)
+    return [{"key": k, "was": a.get(k), "now": b.get(k)} for k in sorted(set(a) | set(b), key=natural) if a.get(k) != b.get(k)]
+
+
+def change_text(c):
+    """A changed check as the done line says it, its statement in words: "Path on SW: U1.SW → L1.1 · current pass →
+    FAIL"."""
+    req, hash_, prop = c["key"].rpartition("#")
+    what = f"{subject_words(req)} · {prop}" if hash_ else subject_words(c["key"])
+    return f"{what} {STATUS_WORD.get(c['was'], 'none') if c['was'] else 'none'} → {STATUS_WORD.get(c['now'], 'none') if c['now'] else 'none'}"
+
+
+# The tree (§1 C Requirements): nodes keyed by the stable keys, each with its five columns and how each is drawn.
+ABSENT_GROUP = ".~"
+
+
+def _keep_check(c):
+    return c["status"] in ("fail", "not_checked") or c["fresh"] in FRESH_SAID
+
+
+def _keep_input(i):
+    return i["state"] in ("owed", "gap") or i["no_source"]
+
+
+def tree_nodes(doc, show="all", changed=()):
+    """The Requirements tree as nodes in display order (§1 C, as the owner asked on 2026-11-29: each row a physical
+    requirement, what it requires and what was measured): each statement, by its subject in words, then under it its
+    checks, its facts (errors first), its stated inputs (owed and GAP first, then set) and one closed node holding the
+    inputs not stated. With `show` "attention", only FAIL, not checked, stale, owed, GAP and no-source items, under
+    their statements. A check in `changed` carries the changed marker (§4). Each node: key, parent, kind, cols
+    [Requirement, Required, Measured, Status, By], looks, tooltip (pcbc's reason or the field's words, and the place
+    in the physics file, which no row shows)."""
+    out = []
+    for r in doc.get("requirements", []):
+        kids = []
+        for c in r["checks"]:
+            if show == "all" or _keep_check(c):
+                label = c["property"] + ("  (changed)" if c["key"] in changed else "")
+                kids.append({"key": c["key"], "kind": "check", "cols": [label, *c["cells"], c["word"], c["by_text"]],
+                             "looks": [PLAIN, PLAIN, PLAIN, c["look"], PLAIN], "tooltip": c["reason"]})
+        if show == "all":
+            for f in sorted(r["facts"], key=lambda f: f["severity"] != "error"):
+                colour = look("red" if f["severity"] == "error" else "amber")
+                kids.append({"key": f["key"], "kind": "fact", "cols": [f["code"], "", "", f["severity"], ""], "looks": [colour, PLAIN, PLAIN, colour, PLAIN], "tooltip": f["message"]})
+        stated = [i for i in r["inputs"] if i["state"] != "absent"]
+        for i in sorted(stated, key=lambda i: i["state"] not in ("owed", "gap")):
+            if show == "all" or _keep_input(i):
+                value, state_word = (i["word"], "") if i["state"] == "set" else ("", i["word"])
+                words = "; ".join(x for x in (i["doc"], i["reason"], i["read_only"] and f"read-only: {i['read_only']}") if x)
+                kids.append({"key": i["key"], "kind": "input", "cols": [i["name"], value, "", state_word, i["by"]],
+                             "looks": [PLAIN, i["looks"][0], PLAIN, i["looks"][0], i["looks"][1]], "tooltip": words})
+        absent = [i for i in r["inputs"] if i["state"] == "absent"]
+        if absent and show == "all":
+            group = r["key"] + ABSENT_GROUP
+            kids.append({"key": group, "kind": "absent_group", "cols": [f"{len(absent)} input{'s' if len(absent) != 1 else ''} not stated", "", "", "", ""],
+                         "looks": [look("grey")] + [PLAIN] * 4, "tooltip": None})
+            for i in absent:
+                kids.append({"key": i["key"], "parent": group, "kind": "input", "cols": [i["name"], "", "", "not stated", ""],
+                             "looks": [look("grey"), PLAIN, PLAIN, look("grey"), PLAIN], "tooltip": i["doc"]})
+        if show != "all" and not kids:
+            continue
+        label = r["subject"] + ("  (read-only)" if not r["editable"] else "")
+        where = f"stated at {r['at']}" if r["at"] else ""
+        tip = "; ".join(x for x in (where, r["read_only"] and f"read-only: {r['read_only']}") if x)
+        out.append({"key": r["key"], "parent": None, "kind": "statement", "cols": [label, "", "", r["rollup"], ""],
+                    "looks": [PLAIN, PLAIN, PLAIN, r["look"], PLAIN], "tooltip": tip})
+        for k in kids:
+            k.setdefault("parent", r["key"])
+            out.append(k)
+    return out
+
+
+def tree_diff(old, new):
+    """What turns the tree `old` into `new` (lists of `tree_nodes`) without clearing it, as the native control is told
+    (§6: ItemDeleted, ItemAdded, ItemChanged, never Cleared): `deleted` (key, parent), children before their parent;
+    `added` (key, parent), parents before their children, in display order; `changed`, keys whose columns or looks
+    differ. A node that moved (another parent, or another place among its siblings) is deleted and added again."""
+    a = {n["key"]: n for n in old}
+    b = {n["key"]: n for n in new}
+    # A node that gains its first child or loses its last is added again: the native tree is told whether a node has
+    # children once, when it is added.
+    kids_a, kids_b = {n["parent"] for n in old}, {n["parent"] for n in new}
+    moved = {k for k in a.keys() & b.keys() if a[k]["parent"] != b[k]["parent"] or (k in kids_a) != (k in kids_b)}
+
+    def order(nodes, keys):
+        by = {}
+        for n in nodes:
+            if n["key"] in keys:
+                by.setdefault(n["parent"], []).append(n["key"])
+        return by
+
+    common = (a.keys() & b.keys()) - moved
+    before, after = order(old, common), order(new, common)
+    for parent, seq in after.items():
+        if before.get(parent) != seq:
+            # The longest run kept in order stays; the rest move.
+            was = before.get(parent, [])
+            keep = _kept_in_order(was, seq)
+            moved.update(k for k in seq if k not in keep)
+    gone = set(a) - set(b) | moved
+    # A node goes with its parent: children of a node deleted are deleted first, and added again after it.
+    grew = True
+    while grew:
+        grew = False
+        for k, n in a.items():
+            if k not in gone and n["parent"] in gone:
+                gone.add(k)
+                grew = True
+
+    def depth(k):
+        d, p = 0, a[k]["parent"]
+        while p is not None:
+            d, p = d + 1, a[p]["parent"]
+        return d
+
+    deleted = sorted(((k, a[k]["parent"]) for k in gone if k in a), key=lambda x: -depth(x[0]))
+    added = [(n["key"], n["parent"]) for n in new if n["key"] not in a or n["key"] in gone]
+    changed = [n["key"] for n in new if n["key"] in a and n["key"] not in gone and (n["cols"], n["looks"]) != (a[n["key"]]["cols"], a[n["key"]]["looks"])]
+    return {"deleted": deleted, "added": added, "changed": changed}
+
+
+def _kept_in_order(was, now):
+    """The longest subsequence of `now` that keeps the order of `was` (both lists of the same keys)."""
+    at = {k: i for i, k in enumerate(was)}
+    seq = [at[k] for k in now]
+    # Longest increasing subsequence, patience sort.
+    tails, prev, idx = [], [None] * len(seq), []
+
+
+    for i, x in enumerate(seq):
+        j = bisect.bisect_left(tails, x)
+        if j == len(tails):
+            tails.append(x)
+            idx.append(i)
+        else:
+            tails[j] = x
+            idx[j] = i
+        prev[i] = idx[j - 1] if j else None
+    out, i = [], idx[-1] if idx else None
+    while i is not None:
+        out.append(now[i])
+        i = prev[i]
+    return set(out)
 
 
 ERRORS_SHOWN = 3
 
 
-def banners(show, editor, unsaved):
-    """What the window says above its rows (§34.3.3), each (text, the button it offers or None): the physics file's
-    errors no row can show (a file that does not parse), the first `ERRORS_SHOWN` and how many more, which Show all
-    errors lists, so the banners never crowd out the rows; KiCad's rules absent, stale or open; the circuit changed or
-    unrecorded; scope names the saved sheet does not hold; unsaved edits pcbc does not see; verdicts of another
-    closure."""
+def banners(show, editor, sheet_modified):
+    """The attention list (§34.3.3, docs/window-redesign.md §1 B), each (key, text, the action its button runs or
+    None): the physics file's errors no row can show (a file that does not parse), the first `ERRORS_SHOWN` and how
+    many more, whose Show all lists them in the detail pane, so the list never crowds out the rows; KiCad's rules
+    absent, stale or open; the circuit changed or unrecorded; scope names the saved sheet does not hold; the sheet's
+    unsaved edits, which pcbc does not read (a Check judges the live board, so the board has none); verdicts of another
+    physics file."""
     unbound = show.get("unbound", [])
-    out = [(f"The physics file has an error: {fact_line(f)}", None) for f in unbound[:ERRORS_SHOWN]]
+    out = [(f"file.error.{i}", f"The physics file has an error: {fact_line(f)}", None) for i, f in enumerate(unbound[:ERRORS_SHOWN])]
     if len(unbound) > ERRORS_SHOWN:
-        out.append((f"and {len(unbound) - ERRORS_SHOWN} more error(s) in the physics file: Show all errors", "errors"))
+        out.append(("file.errors.more", f"and {len(unbound) - ERRORS_SHOWN} more error(s) in the physics file: Show all", "errors"))
     rules = (show.get("kicad_rules") or {}).get("state")
     if rules == "absent":
-        out.append(("KiCad has no pcbc rules yet", "sync"))
+        out.append(("rules.absent", "KiCad has no pcbc rules yet", "sync"))
     elif rules == "stale":
-        out.append(("KiCad's rules are stale: Sync rules", "sync"))
+        out.append(("rules.stale", "KiCad's rules are stale", "sync"))
     elif rules == "open":
-        out.append(("KiCad's rules file holds a pcbc block with no end line (rules.block_open): pcbc writes no rules until it has one", None))
+        out.append(("rules.open", "KiCad's rules file holds a pcbc block with no end line (rules.block_open): pcbc writes no rules until it has one", None))
     record = (show.get("circuit") or {}).get("record")
     if record == "changed":
-        out.append(("The circuit changed: Accept", "accept"))
+        out.append(("circuit.changed", "The circuit changed", "accept"))
     elif record == "absent":
-        out.append(("The physics file holds no record of the circuit: Accept", "accept"))
+        out.append(("circuit.absent", "The physics file holds no record of the circuit", "accept"))
     absent = (show.get("scope") or {}).get("absent") or {}
     names = absent.get("nets", []) + absent.get("parts", []) + absent.get("pads", [])
     if names:
         if editor == "sch":
-            out.append((f"unsaved schematic change: {', '.join(names)} not in the saved sheet", None))
+            out.append(("scope.absent", f"unsaved schematic change: {', '.join(names)} not in the saved sheet", None))
         else:
-            out.append((f"not in the saved sheet's circuit: {', '.join(names)}", None))
-    edits = [k for k in ("sheet", "board") if unsaved.get(k)]
-    if edits:
-        out.append((f"unsaved edits ({' and '.join(edits)}): pcbc reads the saved files", None))
+            out.append(("scope.absent", f"not in the saved sheet's circuit: {', '.join(names)}", None))
+    if sheet_modified:
+        out.append(("sheet.unsaved", "unsaved schematic edits: pcbc reads the saved sheet and project", None))
     verdicts = show.get("verdicts") or {}
     if verdicts.get("stale"):
-        out.append((f"the verdicts ({verdicts.get('record')} {verdicts.get('mode')}) judged another physics file: Verify physics", "verify"))
+        out.append(("verdicts.stale", "the verdicts judged another physics file", "check"))
     return out
 
 
@@ -881,24 +1398,151 @@ def stamps(paths, stat):
     return out
 
 
-def request_text(action, editor, scope):
-    """What an action hands the running window (§34.3.1): the action, the editor it was pressed in and its scope."""
-    return json.dumps({"action": action, "editor": editor, "scope": scope}, sort_keys=True) + "\n"
+def request_text(request):
+    """A request in the one format (docs/window-redesign.md §5, `pcbc.window.request/1`), as a pressed action and an
+    agent both write it."""
+    return json.dumps({"schema": REQUEST_SCHEMA, **request}, sort_keys=True) + "\n"
 
 
-def read_request(text):
+def _text(r, name, why, optional=False):
+    v = r.get(name)
+    if v is None and optional:
+        return None
+    if not isinstance(v, str) or not v.strip():
+        why.append(f"{name} must be a non-empty string")
+        return None
+    return v
+
+
+def read_request(text, fallback_id):
+    """A request file read (§5): (the request, None), or (None, why it cannot be read), so the window answers every
+    request it cannot read as refused, with the reason. A request with no id is answered under `fallback_id` (its
+    file's name)."""
     try:
         r = json.loads(text)
-    except ValueError:
-        return None
-    if not isinstance(r, dict) or r.get("action") not in ("window", "verify", "full", "sync") or r.get("editor") not in EDITORS:
-        return None
-    scope = r.get("scope") or {}
-    out = empty_scope()
-    for k in out:
-        if k in scope:
-            out[k] = scope[k]
-    return {"action": r["action"], "editor": r["editor"], "scope": out}
+    except ValueError as e:
+        return {"id": fallback_id}, f"not JSON: {e}"
+    if not isinstance(r, dict):
+        return {"id": fallback_id}, "not a JSON object"
+    rid = r.get("id") if isinstance(r.get("id"), str) and r.get("id").strip() else fallback_id
+    if r.get("schema") != REQUEST_SCHEMA:
+        return {"id": rid}, f"schema is {r.get('schema')!r}, not {REQUEST_SCHEMA}"
+    action = r.get("action")
+    if action not in ACCEPTS:
+        return {"id": rid}, f"action {action!r} is none of {', '.join(ACCEPTS)}"
+    out, why = {"id": rid, "action": action}, []
+    if action == "window":
+        if r.get("editor") not in EDITORS:
+            why.append(f"editor must be one of {', '.join(EDITORS)}")
+        scope = r.get("scope") if isinstance(r.get("scope"), dict) else {}
+        full = empty_scope()
+        for k in full:
+            if k in scope:
+                full[k] = scope[k]
+        out.update(editor=r.get("editor"), scope=full)
+    elif action == "select":
+        out["key"] = _text(r, "key", why)
+        tab = r.get("tab")
+        if tab is not None and tab not in TABS:
+            why.append(f"tab must be one of {', '.join(TABS)}")
+        out["tab"] = tab
+    elif action == "jump":
+        out["key"] = _text(r, "key", why)
+    elif action == "set":
+        out.update(key=_text(r, "key", why), value=_text(r, "value", why), cite=_text(r, "cite", why, optional=True) or "", expect=_text(r, "expect", why))
+    elif action == "add":
+        out.update(statement=_text(r, "statement", why), source=_text(r, "source", why), expect=_text(r, "expect", why))
+        positionals = r.get("positionals", [])
+        if not isinstance(positionals, list) or not all(isinstance(p, str) for p in positionals):
+            why.append("positionals must be a list of strings")
+        fields = r.get("fields", {})
+        if isinstance(fields, dict) and all(isinstance(v, str) for v in fields.values()):
+            fields = list(fields.items())
+        elif not (isinstance(fields, list) and all(isinstance(p, list) and len(p) == 2 and all(isinstance(x, str) for x in p) for p in fields)):
+            why.append("fields must map each field's name to its Starlark text")
+            fields = []
+        out.update(positionals=positionals if isinstance(positionals, list) else [], fields=[tuple(p) for p in fields])
+    elif action == "remove":
+        out.update(key=_text(r, "key", why), expect=_text(r, "expect", why))
+    if why:
+        return out, "; ".join(why)
+    return out, None
+
+
+RESPONSE_STATES = ("queued", "running", "done", "refused", "awaiting_owner", "declined", "cancelled")
+
+
+def response_doc(rid, state, said, facts=(), state_seq=None):
+    """A request's answer (§5), rewritten at each transition."""
+    assert state in RESPONSE_STATES, state
+    return {"id": rid, "state": state, "said": said, "facts": list(facts), "state_seq": state_seq}
+
+
+def offers_doc(offers):
+    return [{"statement": k, "positionals": p} for k, p in offers]
+
+
+def attention_doc(items):
+    return [{"key": k, "text": t, "action": a} for k, t, a in items]
+
+
+def state_doc(raw):
+    """The window's one document, `pcbc.window.state/1` (docs/window-redesign.md §5): what the window draws and what
+    `.pcbc/window/state.json` holds, built from `raw`: seq, pid, project, editor, scope, ui (tab, selected, filter,
+    page), show (`spec show`'s document or None), gaps (`gap_fields`), record (the verify record spec show names, or
+    None) and record_at (its time), live_sha (the live board's sha, or None while unread), attention (`banners`'s
+    triples), offers, busy, question, last, activity."""
+    show = raw.get("show") or {}
+    verdicts = show.get("verdicts")
+    fresh = freshness(verdicts, raw.get("live_sha"), raw.get("saved_board"))
+    reqs = requirements(show, raw.get("gaps") or set(), raw.get("record"), fresh)
+    finds = findings(raw.get("record"))
+    by_check = {}
+    for f in finds:
+        if f.get("req") and f.get("property"):
+            by_check.setdefault(f"{f['req']}#{f['property']}", []).append(f["key"])
+    for r in reqs:
+        for c in r["checks"]:
+            c["findings"] = by_check.get(c["key"], [])
+    scope = raw.get("scope") or empty_scope()
+    return {
+        "schema": STATE_SCHEMA,
+        "seq": raw.get("seq", 0),
+        "pid": raw.get("pid"),
+        "project": raw.get("project"),
+        "closure": (show.get("closure") or {}).get("sha"),
+        "editor": raw.get("editor", "pcb"),
+        "scope": {"nets": scope["nets"], "pads": scope["pads"], "parts": scope["parts"], "text": scope_line(scope)},
+        "ui": raw.get("ui") or {"tab": "requirements", "selected": None, "filter": "all", "page": None},
+        "record": None if not verdicts else {"file": verdicts.get("file"), "at": raw.get("record_at"), "fresh": fresh, "record": verdicts.get("record"), "mode": verdicts.get("mode")},
+        "counts": counts(reqs, raw.get("record")),
+        "attention": attention_doc(raw.get("attention") or []),
+        "file_errors": [fact_line(f) for f in show.get("unbound", [])],
+        "requirements": reqs,
+        "findings": finds,
+        "offers": offers_doc(raw.get("offers") or []),
+        "busy": raw.get("busy"),
+        "question": raw.get("question"),
+        "last": raw.get("last"),
+        "activity": list(raw.get("activity") or []),
+        "accepts": list(ACCEPTS),
+    }
+
+
+def find(doc, key):
+    """What a stable key names in a document: ("statement" | "check" | "input" | "fact" | "finding", the entry,
+    its statement or None), or (None, None, None)."""
+    for r in doc.get("requirements", []):
+        if r["key"] == key:
+            return "statement", r, r
+        for kind, items in (("check", r["checks"]), ("input", r["inputs"]), ("fact", r["facts"])):
+            for x in items:
+                if x["key"] == key:
+                    return kind, x, r
+    for f in doc.get("findings", []):
+        if f["key"] == key:
+            return "finding", f, None
+    return None, None, None
 
 
 def board_focus(names, pads, footprints, copper):

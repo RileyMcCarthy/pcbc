@@ -213,7 +213,7 @@ pub fn against(b: &Baseline, project: &Path, physics: Option<&Path>, judged: &Ju
                     return unavailable(b, format!("holds no physics file {shown} at {commit}"));
                 }
             }
-            let then_opts = Options { keep_run: None, baseline: None, board: None, ..opts.clone() };
+            let then_opts = Options { keep_run: None, baseline: None, board: None, progress: false, ..opts.clone() };
             let then = crate::full::verify(&then_project, then_physics.as_deref(), judged.clone(), &then_opts);
             let t = match then_of(&then.doc) {
                 Ok(t) => t,

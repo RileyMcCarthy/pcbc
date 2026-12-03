@@ -119,6 +119,17 @@ def project(stem, work):
 PROJECTS = ["buck", "c3_usb", "MaD_Edge"]
 
 
+def sync(client, d, approve):
+    """Sync rules as the window runs it (docs/window-redesign.md §3 Sync review): its plan, the owner's answer to its
+    list (`approve`, asked only when there is something to push), and Apply."""
+    ipc = flows.inline(client)
+    r = flows.sync_plan(ipc, server.PCBC, d)
+    if r.lines and approve(r.lines):
+        r, pushed = flows.sync_apply(ipc, d, r)
+        assert pushed, r.notes
+    return r
+
+
 @unittest.skipIf(WHY, WHY)
 class Live(unittest.TestCase):
     def setUp(self):
@@ -135,7 +146,7 @@ class Live(unittest.TestCase):
             d = project(stem, self.work)
             with Server(d, stem) as s:
                 s.open_board()
-                r = flows.sync_rules(s.client, server.PCBC, d, lambda lines: False)
+                r = sync(s.client, d, lambda lines: False)
                 dru = os.path.join(d, f"{stem}.kicad_dru")
                 with open(dru, encoding="utf-8") as f:
                     self.assertIsNone(shim.block_status(f.read(), r.doc), stem)
@@ -206,7 +217,7 @@ class Live(unittest.TestCase):
                 self.assertEqual(sorted(classes0), his_classes)
                 self.assertEqual(len(rules0.get("exclusions", [])), 1, f"{stem}: the seeded exclusion is loaded")
                 listed = []
-                r = flows.sync_rules(s.client, server.PCBC, d, lambda lines: listed.extend(lines) or True)
+                r = sync(s.client, d, lambda lines: listed.extend(lines) or True)
                 compiled = {w["key"]: w["new"] for w in r.doc["project_writes"]}
                 rules1, classes1, patterns1 = self.owner_values(s.client, board, stem)
                 # His classes and patterns.
@@ -244,7 +255,7 @@ class Live(unittest.TestCase):
                 # Item 6: a second Sync, nothing laxer left.
                 s.client.calls.clear()
                 asked = []
-                again = flows.sync_rules(s.client, server.PCBC, d, lambda lines: asked.append(lines) or True)
+                again = sync(s.client, d, lambda lines: asked.append(lines) or True)
                 self.assertFalse(shim.board_rules_due(again.plan), stem)
                 self.assertNotIn("SetBoardDesignRules", s.client.calls, stem)
                 self.assertEqual((again.plan["lines"], asked), ([], []), f"{stem}: nothing left to change, nothing asked")
@@ -269,7 +280,7 @@ class Live(unittest.TestCase):
         board = "buck.kicad_pcb"
         with Server(d, "buck") as s:
             s.open_board()
-            flows.sync_rules(s.client, server.PCBC, d, lambda lines: True)
+            sync(s.client, d, lambda lines: True)
             self.assertEqual(self.held_patterns(s.client, d).get("^SW$"), "pcbc:SW")
             reqs = os.path.join(d, "buck_reqs.star")
             with open(reqs, encoding="utf-8") as f:
@@ -278,7 +289,7 @@ class Live(unittest.TestCase):
             with open(reqs, "w", encoding="utf-8") as f:
                 f.write(text.replace(line + "\n", ""))
             listed = []
-            r = flows.sync_rules(s.client, server.PCBC, d, lambda lines: listed.extend(lines) or True)
+            r = sync(s.client, d, lambda lines: listed.extend(lines) or True)
             self.assertNotIn("^SW$", self.held_patterns(s.client, d))
             self.assertIn("pattern ^SW$ removed", listed)
             self.assertTrue(any(k.startswith("net class pcbc:SW is no longer compiled") for k in r.plan["kept"]), r.plan["kept"])
@@ -297,34 +308,42 @@ class Live(unittest.TestCase):
         nets = list(client.call(bc.GetNets(board=ty.DocumentSpecifier(type=ty.DOCTYPE_PCB, board_filename=board))).nets)
         return {n: actions.as_dict(c) for n, c in client.call(bc.GetNetClassForNets(net=nets)).classes.items()}
 
-    def test_verify_physics_and_full_check_write_no_project_file(self):
-        """§34.6 and the headless half of item 10: Verify physics and Full check leave the sha-256 of every project file,
-        and the model's `.pcbc/verify/{fast,full}.json` and `board.lines`, as they were; the live records go to
-        `.pcbc/verify/live/`. Item 9's times, headless: Verify physics with the circuit cache cold, then warm."""
+    def test_check_writes_no_project_file_and_starts_no_drc_task(self):
+        """§34.6 and the headless half of item 10, for the one Check (docs/window-redesign.md decision 1): it leaves the
+        sha-256 of every project file, and the model's `.pcbc/verify/fast.json` and `board.lines`, as they were; its
+        record (full) goes to `.pcbc/verify/live/`, of the live board; KiCad's DRC runs on pcbc's copy, never as a task
+        in KiCad, so no marker reaches the open board. Its times, headless, with the circuit cache cold, then warm."""
         d = project("buck", self.work)
         pcbc("verify", d, "--fast", "--json")
         files = ["buck.kicad_pcb", "buck.kicad_pro", "buck.kicad_prl", "buck.kicad_sch", ".pcbc/verify/fast.json", ".pcbc/verify/board.lines"]
         before = {f: sha(os.path.join(d, f)) for f in files}
         os.remove(os.path.join(d, ".pcbc", "circuit.net"))
+        steps = []
         with Server(d, "buck") as s:
             s.open_board()
-            cold = flows.verify_physics(s.client, server.PCBC, d)
-            warm = flows.verify_physics(s.client, server.PCBC, d)
-            full = flows.full_check(s.client, server.PCBC, d)
+            ipc = flows.inline(s.client)
+            cold = flows.check(ipc, server.PCBC, d, on_step=lambda i, n, name, key=None: steps.append((i, n, key)))
+            progress = cold.progress
+            warm = flows.check(ipc, server.PCBC, d, progress=progress)
             calls = list(s.client.calls)
             state = actions.modified(s.client, "buck.kicad_pcb")
         for f, h in before.items():
             self.assertEqual(sha(os.path.join(d, f)), h, f)
         self.assertFalse(os.path.exists(os.path.join(d, "buck.kicad_dru")))
-        self.assertTrue(os.path.exists(os.path.join(d, ".pcbc/verify/live/fast.json")) and os.path.exists(os.path.join(d, ".pcbc/verify/live/full.json")))
-        self.assertEqual(cold.doc["board"]["file"], ".pcbc/live/buck.kicad_pcb")
-        self.assertEqual(full.doc["mode"], "full")
-        self.assertEqual([r for r in cold.rows if r["who"] == "pcbc"], shim.pcbc_rows(cold.doc))
-        self.assertTrue(any(r["who"] == "KiCad" for r in cold.rows), "KiCad's DRC markers listed")
-        for banned in ("BeginCommit", "EndCommit", "InjectDrcError", "SaveDocument", "SaveCopyOfDocument", "CreateItems", "UpdateItems", "DeleteItems"):
+        self.assertTrue(os.path.exists(os.path.join(d, ".pcbc/verify/live/full.json")))
+        self.assertEqual((cold.doc["board"]["file"], cold.doc["mode"]), (".pcbc/live/buck.kicad_pcb", "full"))
+        self.assertEqual(cold.live_sha, cold.doc["board"]["sha"], "the sha the window reads of KiCad's board is the one pcbc records")
+        self.assertTrue(progress, "the pcbc under test names its phases (verify --progress)")
+        phases = ["circuit", "load", "read", "fast", "copy", "kicad.erc", "kicad.drc", "full"]
+        self.assertEqual(steps, [(1, 10, "board")] + [(i + 2, 10, p) for i, p in enumerate(phases)], "a step per phase, in order")
+        self.assertEqual(cold.steps, 10)
+        self.assertTrue(set(phases) <= set(cold.doc["timing_ms"]), "each phase said is one the record times")
+        rows = shim.findings(cold.doc)
+        self.assertTrue(any(r["from"] == "KiCad DRC" for r in rows), "KiCad's DRC on pcbc's copy is among the findings")
+        for banned in ("StartDrcTask", "BeginCommit", "EndCommit", "InjectDrcError", "SaveDocument", "SaveCopyOfDocument", "CreateItems", "UpdateItems", "DeleteItems"):
             self.assertNotIn(banned, calls)
-        self.assertLessEqual(warm.timing_ms["total"], 2000)
-        note("item9_headless", {"cold": cold.timing_ms, "warm": warm.timing_ms, "full": full.timing_ms, "modified_after": state, "calls": calls})
+        self.assertEqual(state, "DMS_UNMODIFIED", "a Check marks nothing on the open board")
+        note("check_headless", {"cold": cold.timing_ms, "warm": warm.timing_ms, "pcbc_cold": cold.doc.get("timing_ms"), "pcbc_warm": warm.doc.get("timing_ms"), "calls": calls})
 
     def test_the_project_keys_are_kicads_api_fields(self):
         """`kicad_keys.json` measured again: each `.kicad_pro` severity key set to a distinct ternary code of error,
@@ -391,10 +410,10 @@ def as_set(exclusions):
 class TheOwnersExclusions(unittest.TestCase):
     """The GUI pass of 2026-11-29 found the owner's exclusions gone from `.kicad_pro` after Verify physics, with no
     save prompt (§37.16). KiCad's DRC task keeps only the exclusions whose violation it reports again, and the GUI
-    writes the board's exclusions at every save and close (§34.1), so Verify physics starts no DRC task on a board that
-    holds any. Headless, `SaveDocument` writes the list KiCad holds, while the GUI rebuilds it from the excluded markers
-    first; the markers are the task's alone to touch, so no `StartDrcTask` call means the GUI's rebuild finds what the
-    load made."""
+    writes the board's exclusions at every save and close (§34.1). The window's Check starts no DRC task at all (KiCad's
+    DRC runs on pcbc's copy, docs/window-redesign.md decision 1). Headless, `SaveDocument` writes the list KiCad holds,
+    while the GUI rebuilds it from the excluded markers first; the markers are the task's alone to touch, so no
+    `StartDrcTask` call means the GUI's rebuild finds what the load made."""
 
     def setUp(self):
         self.work = tempfile.mkdtemp(prefix="pcbc-kicad-live-", dir=os.environ.get("PCBC_SCRATCH"))
@@ -402,12 +421,12 @@ class TheOwnersExclusions(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.work, ignore_errors=True)
 
-    def test_verify_full_check_and_sync_leave_his_exclusions_in_the_project(self):
+    def test_check_and_sync_leave_his_exclusions_in_the_project(self):
         """On buck and MaD_Edge with two exclusions seeded (one of a marker KiCad's DRC gives the board, one of a
-        parity warning): KiCad loads both; Verify physics says why it ran no DRC and sends no `StartDrcTask`; after
-        Verify physics, Full check and Sync rules (applied) KiCad holds both, unchanged; and the `.kicad_pro` KiCad then
-        saves holds both, value-equal to the seeded ones. Last, the reason, measured: a DRC task run on the board keeps
-        the exclusion whose violation it reports again and drops the parity one."""
+        parity warning): KiCad loads both; the Check sends no `StartDrcTask`; after the Check and Sync rules (applied)
+        KiCad holds both, unchanged; and the `.kicad_pro` KiCad then saves holds both, value-equal to the seeded ones.
+        Last, the reason, measured: a DRC task run on the board keeps the exclusion whose violation it reports again and
+        drops the parity one."""
         measured = {}
         for stem in ("buck", "MaD_Edge"):
             d = project(stem, self.work)
@@ -423,14 +442,11 @@ class TheOwnersExclusions(unittest.TestCase):
                 s.open_board()
                 held0 = held()
                 self.assertEqual(as_set(held0), as_set(seeded), f"{stem}: KiCad loads both exclusions")
-                v = flows.verify_physics(s.client, server.PCBC, d)
-                self.assertIn(shim.drc_exclusions_held(2), v.notes, stem)
+                checked = flows.check(flows.inline(s.client), server.PCBC, d)
                 self.assertNotIn("StartDrcTask", s.client.calls, stem)
-                self.assertEqual(held(), held0, f"{stem}: after Verify physics")
-                flows.full_check(s.client, server.PCBC, d)
-                self.assertEqual(held(), held0, f"{stem}: after Full check")
+                self.assertEqual(held(), held0, f"{stem}: after the Check")
                 listed = []
-                flows.sync_rules(s.client, server.PCBC, d, lambda lines: listed.extend(lines) or True)
+                sync(s.client, d, lambda lines: listed.extend(lines) or True)
                 self.assertEqual(held(), held0, f"{stem}: after Sync rules")
                 calls = list(s.client.calls)
                 s.client.call(PB["common.commands.project_commands_pb2"].SaveDocument(document=actions.document("pcb", board_filename=board)))
@@ -439,7 +455,7 @@ class TheOwnersExclusions(unittest.TestCase):
                 after = held()
             self.assertEqual(as_set(after), as_set(seeded[:1]), f"{stem}: the task keeps the reported one and drops the parity one")
             self.assertNotIn(json.dumps(parity, sort_keys=True), as_set(after))
-            measured[stem] = {"seeded": seeded, "sync_listed": listed, "calls": calls, "after_a_drc_task": after}
+            measured[stem] = {"seeded": seeded, "sync_listed": listed, "calls": calls, "after_a_drc_task": after, "check_ms": checked.timing_ms, "pcbc_ms": checked.doc.get("timing_ms")}
             shutil.rmtree(d)
         note("exclusions_kept", measured)
 

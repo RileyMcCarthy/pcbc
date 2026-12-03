@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 fn verdict(req: &str, property: Property, status: Status, evidence: Vec<Measure>) -> Verdict {
-    Verdict { req: req.into(), property, status, stage: Stage::Verify, checker: None, evidence, affects: Vec::new(), reason: String::new() }
+    Verdict { req: req.into(), property, status, stage: Stage::Verify, checker: None, by: Vec::new(), evidence, affects: Vec::new(), reason: String::new() }
 }
 
 fn measure(name: &str, value: f64, limit: f64, keep: Keep) -> Measure {

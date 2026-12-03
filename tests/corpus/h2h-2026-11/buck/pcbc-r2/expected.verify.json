@@ -26,27 +26,12 @@
     "verdicts": [
       [
         "Rail(VIN)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "Rail(VIN)",
         "tolerance",
         "not_checked"
       ],
       [
         "Rail(5V)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "Rail(5V)",
         "tolerance",
-        "not_checked"
-      ],
-      [
-        "Net(SW)",
-        "clearance",
         "not_checked"
       ],
       [
@@ -56,7 +41,7 @@
       ],
       [
         "Net(BOOT)",
-        "clearance",
+        "statement",
         "not_checked"
       ],
       [
@@ -133,27 +118,12 @@
     "verdicts": [
       [
         "Rail(VIN)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "Rail(VIN)",
         "tolerance",
         "not_checked"
       ],
       [
         "Rail(5V)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "Rail(5V)",
         "tolerance",
-        "not_checked"
-      ],
-      [
-        "Net(SW)",
-        "clearance",
         "not_checked"
       ],
       [
@@ -163,7 +133,7 @@
       ],
       [
         "Net(BOOT)",
-        "clearance",
+        "statement",
         "not_checked"
       ],
       [
@@ -243,17 +213,7 @@
     "verdicts": [
       [
         "Rail(VIN)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "Rail(VIN)",
         "tolerance",
-        "not_checked"
-      ],
-      [
-        "Rail(5V)",
-        "clearance",
         "not_checked"
       ],
       [

@@ -576,45 +576,36 @@ Track("SIG", id="c", layer="F.Cu", pts=[(8, 18), (8, 20), (4, 20)], link="U1.B->
     assert!(s.joined, "{:#?}", j.open());
     assert!((s.length_mm - (16.0 + 2.0 * barrel)).abs() < 1e-6, "{} against {}", s.length_mm, 16.0 + 2.0 * barrel);
     let mut v = b.verdicts.clone();
-    crate::verdicts::refine(&mut v, &b.design, &j, &crate::verdicts::Kicad::default());
+    crate::verdicts::refine(&mut v, &j, &crate::verdicts::Kicad::default());
     let of = |p: pcbc_model::Property| v.iter().find(|x| x.req == "Path(SIG:U1.B>U4.A)" && x.property == p).unwrap().clone();
     assert_eq!(of(pcbc_model::Property::Length).status, pcbc_model::Status::Fail, "{:?}", of(pcbc_model::Property::Length));
     assert_eq!(of(pcbc_model::Property::Vias).status, pcbc_model::Status::Fail);
     assert_eq!(of(pcbc_model::Property::Topology).status, pcbc_model::Status::Pass, "{:?}", of(pcbc_model::Property::Topology));
     // Open: no pass, and the length is not judged yet.
     let mut v = b.verdicts.clone();
-    crate::verdicts::refine(&mut v, &b.design, &b.judge(""), &crate::verdicts::Kicad::default());
+    crate::verdicts::refine(&mut v, &b.judge(""), &crate::verdicts::Kicad::default());
     let of = |p: pcbc_model::Property| v.iter().find(|x| x.req == "Path(SIG:U1.B>U4.A)" && x.property == p).unwrap().clone();
     assert_eq!(of(pcbc_model::Property::Topology).status, pcbc_model::Status::Fail);
     assert_eq!(of(pcbc_model::Property::Length).status, pcbc_model::Status::NotChecked);
 }
 
-/// A net's clearance passes only on the finished net with KiCad's DRC run; a finding fails it.
+/// A net's clearance is no verdict (§37.18): KiCad's DRC holds it, beside pcbc, by the rules pcbc writes. Its
+/// requirement's one verdict is the statement's, saying so, whatever the copper and KiCad's run; the judge still finds
+/// the clearance item on the copper.
 #[test]
-fn a_clearance_verdict_passes_only_on_a_finished_net() {
+fn a_clearance_is_kicad_drcs_and_no_verdict() {
     let b = load(r#"NetReq("SIG", volts = 3.3, source = "t")
 NetReq("OTHER", volts = 3.3, source = "t")"#);
     let routed = r#"Track("SIG", id="a", layer="F.Cu", pts=[(6, 10), (6, 18), (4, 18), (4, 20)])"#;
-    let ran = crate::verdicts::Kicad { ran: true, ..Default::default() };
-    let status = |copper: &str, k: &crate::verdicts::Kicad| {
-        let mut v = b.verdicts.clone();
-        crate::verdicts::refine(&mut v, &b.design, &b.judge(copper), k);
-        v.iter().find(|x| x.req == "NetReq(SIG)" && x.property == pcbc_model::Property::Clearance).unwrap().status
-    };
-    assert_eq!(status(routed, &ran), pcbc_model::Status::Pass);
-    assert_eq!(status("", &ran), pcbc_model::Status::NotChecked, "the net is open");
-    assert_eq!(status(routed, &crate::verdicts::Kicad::default()), pcbc_model::Status::NotChecked, "KiCad did not run");
     let near = format!("{routed}\nTrack(\"OTHER\", id=\"o\", layer=\"F.Cu\", pts=[(16, 10), (16, 15), (6.2, 15)], width=0.2)\n");
-    assert_eq!(status(&near, &ran), pcbc_model::Status::Fail);
-    // KiCad's items fail it with their numbers: its measure is KiCad's nearest, on KiCad's items.
-    let item = |actual: f64, u: &str| crate::verdicts::Clearance { nets: vec!["SIG".into(), "OTHER".into()], required_mm: Some(0.2), actual_mm: Some(actual), uuids: vec![u.into()], words: format!("{actual} at {u}") };
-    let found = crate::verdicts::Kicad { ran: true, clearance_nets: ["SIG".to_string()].into(), clearances: vec![item(0.15, "far"), item(0.1, "near")], ..Default::default() };
-    let mut v = b.verdicts.clone();
-    crate::verdicts::refine(&mut v, &b.design, &b.judge(routed), &found);
-    let c = v.iter().find(|x| x.req == "NetReq(SIG)" && x.property == pcbc_model::Property::Clearance).unwrap();
-    assert_eq!(c.status, pcbc_model::Status::Fail);
-    let m = c.evidence.iter().find(|m| m.breaks()).expect("a measure that fails it");
-    assert_eq!((m.measured.as_ref().map(|q| q.value), m.limit.as_ref().map(|q| q.value), m.items.clone()), (Some(0.1), Some(0.2), vec!["near".to_string()]));
+    for (copper, ran) in [(routed.to_string(), true), (near.clone(), true), (near.clone(), false)] {
+        let mut v = b.verdicts.clone();
+        crate::verdicts::refine(&mut v, &b.judge(&copper), &crate::verdicts::Kicad { ran, ..Default::default() });
+        let sig: Vec<_> = v.iter().filter(|x| x.req == "NetReq(SIG)").collect();
+        assert_eq!(sig.iter().map(|x| (x.property, x.status)).collect::<Vec<_>>(), [(pcbc_model::Property::Statement, pcbc_model::Status::NotChecked)]);
+        assert!(sig[0].reason.contains("its clearance is KiCad DRC's"), "{}", sig[0].reason);
+    }
+    assert!(b.judge(&near).clearance_nets().contains("SIG"), "the judge's own clearance item");
 }
 
 /// Two links of one amps= path meet at their shared station's pad only where all their copper's contact lies inside

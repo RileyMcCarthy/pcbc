@@ -381,7 +381,7 @@ fn a_paths_length_and_vias_are_measured_with_their_barrels() {
     assert!((s.length_mm - (16.0 + 2.0 * barrel)).abs() < 1e-6, "{} against {}", s.length_mm, 16.0 + 2.0 * barrel);
     let status = |j: &Judge, p: Property| {
         let mut v = l.verdicts.clone();
-        crate::verdicts::refine(&mut v, &l.design, j, &crate::verdicts::Kicad::default());
+        crate::verdicts::refine(&mut v, j, &crate::verdicts::Kicad::default());
         v.iter().find(|x| x.req == "Path(SIG:U1.B>U4.A)" && x.property == p).unwrap().status
     };
     assert_eq!(status(&j, Property::Length), Status::Fail);
@@ -392,29 +392,22 @@ fn a_paths_length_and_vias_are_measured_with_their_barrels() {
     assert_eq!(status(&open, Property::Length), Status::NotChecked);
 }
 
-/// `a_clearance_verdict_passes_only_on_a_finished_net`: SIG's clearance passes on the finished net with KiCad's DRC
-/// run, is not checked open or without KiCad, fails on a judge finding, and on KiCad's items with their numbers.
+/// `a_clearance_is_kicad_drcs_and_no_verdict`: SIG's clearance is no verdict (§37.18): its one verdict is the
+/// statement's, on the finished net with KiCad's DRC run and on one a judge finding is near; the judge still finds it.
 #[test]
-fn a_clearance_verdict_passes_only_on_a_finished_net() {
+fn a_clearance_is_kicad_drcs_and_no_verdict() {
     let l = project("Net(\"SIG\", \"OTHER\", kind = \"signal\", volts = 3.3, source = \"t\")", false);
     let routed = track("SIG", "a", "F.Cu", &[(6.0, 10.0), (6.0, 18.0), (4.0, 18.0), (4.0, 20.0)], 0.2);
-    let ran = crate::verdicts::Kicad { ran: true, ..Default::default() };
-    let verdict = |body: &str, k: &crate::verdicts::Kicad| {
-        let mut v = l.verdicts.clone();
-        crate::verdicts::refine(&mut v, &l.design, &judge(&l, body), k);
-        v.into_iter().find(|x| x.req == "Net(SIG)" && x.property == Property::Clearance).unwrap()
-    };
-    assert_eq!(verdict(&routed, &ran).status, Status::Pass);
-    assert_eq!(verdict("", &ran).status, Status::NotChecked, "the net is open");
-    assert_eq!(verdict(&routed, &crate::verdicts::Kicad::default()).status, Status::NotChecked, "KiCad did not run");
     let near = format!("{routed}\n{}", track("OTHER", "o", "F.Cu", &[(16.0, 10.0), (16.0, 15.0), (6.2, 15.0)], 0.2));
-    assert_eq!(verdict(&near, &ran).status, Status::Fail);
-    let item = |actual: f64, u: &str| crate::verdicts::Clearance { nets: vec!["SIG".into(), "OTHER".into()], required_mm: Some(0.2), actual_mm: Some(actual), uuids: vec![u.into()], words: format!("{actual} at {u}") };
-    let found = crate::verdicts::Kicad { ran: true, clearance_nets: ["SIG".to_string()].into(), clearances: vec![item(0.15, "far"), item(0.1, "near")], ..Default::default() };
-    let c = verdict(&routed, &found);
-    assert_eq!(c.status, Status::Fail);
-    let m = c.evidence.iter().find(|m| m.breaks()).expect("a measure that fails it");
-    assert_eq!((m.measured.as_ref().map(|q| q.value), m.limit.as_ref().map(|q| q.value), m.items.clone()), (Some(0.1), Some(0.2), vec!["near".to_string()]));
+    let ran = crate::verdicts::Kicad { ran: true, ..Default::default() };
+    for body in [&routed, &near] {
+        let mut v = l.verdicts.clone();
+        crate::verdicts::refine(&mut v, &judge(&l, body), &ran);
+        let sig: Vec<_> = v.iter().filter(|x| x.req == "Net(SIG)").collect();
+        assert_eq!(sig.iter().map(|x| (x.property, x.status)).collect::<Vec<_>>(), [(Property::Statement, Status::NotChecked)]);
+        assert!(sig[0].reason.contains("its clearance is KiCad DRC's"), "{}", sig[0].reason);
+    }
+    assert!(judge(&l, &near).clearance_nets().contains("SIG"), "the judge's own clearance item");
 }
 
 /// `two_links_leaving_a_pad_together_meet_outside_it`: the second link leaves U2.1 north along the first to the pad's

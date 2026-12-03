@@ -501,3 +501,39 @@ fn the_arbiter_judges_its_own_export_not_the_cache() {
     assert_eq!(lied.doc["circuit"]["cached"], false);
     assert!(lied.facts.iter().all(|f| f.code != "spec.unknown_net"));
 }
+
+/// Who judged each verdict (`by`, docs/window-redesign.md §2, §37.17), on buck kicad-r2's recorded full run: every
+/// pass and fail names pcbc, since a verdict is a property pcbc's own tools judge, and none is what KiCad's DRC holds
+/// (no clearance, separation or creepage, §37.18); a verdict not checked names no one, and its
+/// record entry writes no `by` at all, so a record of unjudged verdicts reads as before. `--progress` changes nothing
+/// in the record.
+#[test]
+fn each_judged_verdict_says_who_judged_it_and_progress_leaves_the_record_alone() {
+    let run = |progress: bool| {
+        let opts = pcbc_verify::Options { progress, ..opts() };
+        pcbc_verify::verify(&corpus("buck", "kicad-r2"), Some(&physics("buck")), pcbc_verify::Judged::Full(&recorded("buck", "kicad-r2")), &opts)
+    };
+    let v = run(false);
+    use pcbc_model::{By, Property, Status};
+    let judged: Vec<&pcbc_model::Verdict> = v.verdicts.iter().filter(|x| x.status != Status::NotChecked).collect();
+    assert!(!judged.is_empty());
+    for x in &judged {
+        assert!(!x.by.is_empty(), "{} {:?} {:?} names no judge", x.req, x.property, x.status);
+        assert!(x.by.windows(2).all(|w| w[0] < w[1]), "{:?}", x.by);
+    }
+    assert!(v.verdicts.iter().all(|x| !matches!(x.property, Property::Clearance | Property::Separation | Property::Creepage)));
+    assert!(judged.iter().all(|x| x.by == [By::Pcbc]), "{:?}", judged.iter().map(|x| (&x.req, x.property, &x.by)).collect::<Vec<_>>());
+    assert!(v.verdicts.iter().filter(|x| x.status == Status::NotChecked).all(|x| x.by.is_empty()));
+    for entry in v.doc["verdicts"].as_array().unwrap() {
+        assert_eq!(entry.get("by").is_some(), entry["status"] != "not_checked", "{entry}");
+    }
+    let untimed = |d: &Value| {
+        let mut d = d.clone();
+        d.as_object_mut().unwrap().remove("timing_ms");
+        d
+    };
+    assert_eq!(untimed(&run(true).doc), untimed(&v.doc), "--progress says the phases and records the same");
+    assert_eq!(pcbc_verify::PHASES_FULL, ["circuit", "load", "read", "fast", "copy", "kicad.erc", "kicad.drc", "full"]);
+    let timed: BTreeSet<&str> = v.doc["timing_ms"].as_object().unwrap().keys().map(String::as_str).collect();
+    assert!(pcbc_verify::PHASES_FULL.iter().all(|p| timed.contains(p)), "each phase said is one the record times: {timed:?}");
+}

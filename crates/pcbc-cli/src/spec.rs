@@ -330,6 +330,8 @@ struct Judged {
     file: String,
     record: &'static str,
     stale: bool,
+    /// When the record was written: its file's modification time, in whole seconds since the Unix epoch.
+    at: Option<u64>,
 }
 
 /// The verify records the verdict column reads, each with what it is: the plugin's live ones, then the model's.
@@ -352,7 +354,8 @@ fn last_record(read: &Read) -> Option<Judged> {
             continue;
         }
         let stale = doc["closure"].as_str() != Some(read.closure.sha.as_str());
-        found.push((when, Judged { doc, file, record, stale }));
+        let at = when.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_secs());
+        found.push((when, Judged { doc, file, record, stale, at }));
     }
     found.sort_by_key(|(when, _)| *when);
     found.pop().map(|(_, j)| j)
@@ -381,7 +384,9 @@ fn reads(read: &Read) -> Vec<String> {
     paths.into_iter().collect()
 }
 
-/// A row's verdicts in the last record: each (property, status, reason) of a requirement the row states.
+/// A row's verdicts in the last record: each of a requirement the row states, with its status and reason, who judged
+/// it (`by`: pcbc, KiCad's DRC, or both; none while not checked), its checker and its evidence, as the record has them
+/// (§34.3.3; the window's *verified* is a pass `by` KiCad, never read from the checker's words).
 fn row_verdicts(judged: Option<&Judged>, row: &Row) -> serde_json::Value {
     let Some(j) = judged else { return serde_json::Value::Null };
     let verdicts: Vec<serde_json::Value> = j.doc["verdicts"]
@@ -389,7 +394,17 @@ fn row_verdicts(judged: Option<&Judged>, row: &Row) -> serde_json::Value {
         .into_iter()
         .flatten()
         .filter(|v| v["req"].as_str().is_some_and(|r| row.ids.iter().any(|i| i == r)))
-        .map(|v| serde_json::json!({ "req": v["req"], "property": v["property"], "status": v["status"], "reason": v["reason"] }))
+        .map(|v| {
+            serde_json::json!({
+                "req": v["req"],
+                "property": v["property"],
+                "status": v["status"],
+                "reason": v["reason"],
+                "by": v.get("by").cloned().unwrap_or_else(|| serde_json::json!([])),
+                "checker": v["checker"],
+                "evidence": v.get("evidence").cloned().unwrap_or_else(|| serde_json::json!([])),
+            })
+        })
         .collect();
     serde_json::json!({ "record": j.record, "mode": j.doc["mode"], "stale": j.stale, "of": verdicts })
 }
@@ -530,7 +545,7 @@ pub fn show(at: &Path, physics: Option<&Path>, scope: &Scope, json: bool) -> Exi
             "circuit": circuit_json(&read.opened.project, &read.circuit, record),
             "verdicts": judged.as_ref().map(|j| serde_json::json!({
                 "file": j.file, "record": j.record, "mode": j.doc["mode"], "closure": j.doc["closure"], "stale": j.stale,
-                "board": j.doc["board"],
+                "board": j.doc["board"], "at": j.at, "timing_ms": j.doc["timing_ms"],
             })),
             "statements": out,
             "unbound": unbound,

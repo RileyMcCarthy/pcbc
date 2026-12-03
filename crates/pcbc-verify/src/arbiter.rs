@@ -55,6 +55,13 @@ pub trait Arbiter {
     fn circuit(&self, sheets: &Run) -> Result<Export, Box<Fact>>;
     /// Judge the run copy; `keep` copies the run directory out first.
     fn judge(&self, run: &Run, keep: Option<&Path>) -> Answers;
+    /// `judge`, saying each of KiCad's runs (`kicad.erc`, `kicad.drc`) as it starts (`verify --progress`). An arbiter
+    /// that runs no tool of its own (a recording) says them both, then judges.
+    fn judge_saying(&self, run: &Run, keep: Option<&Path>, said: &dyn Fn(&str)) -> Answers {
+        said("kicad.erc");
+        said("kicad.drc");
+        self.judge(run, keep)
+    }
 }
 
 /// KiCad itself.
@@ -93,6 +100,10 @@ impl Arbiter for Kicad {
     }
 
     fn judge(&self, run: &Run, keep: Option<&Path>) -> Answers {
+        self.judge_saying(run, keep, &|_| {})
+    }
+
+    fn judge_saying(&self, run: &Run, keep: Option<&Path>, said: &dyn Fn(&str)) -> Answers {
         let ws = match Workspace::new("verify") {
             Ok(w) => w,
             Err(e) => return Answers::failed(failed(format!("kicad-cli: no run directory: {e}"))),
@@ -102,7 +113,9 @@ impl Arbiter for Kicad {
                 return Answers::failed(failed(format!("kicad-cli: writing {name} into the run directory: {e}")));
             }
         }
+        said("kicad.erc");
         let erc = self.cli.erc_in(&ws, &run.sheet());
+        said("kicad.drc");
         let drc = self.cli.drc_in(&ws, &run.board());
         let refilled = match &drc {
             Ok(_) => self.cli.saved_board(&ws, &run.board()),

@@ -412,14 +412,21 @@ fn c3_usb_example_record_equals_h2h_record() {
 /// statements on the h2h sheet give the verdicts board.star's gate files gave (S0's before-fixture,
 /// `tests/fixtures/before-physics/corpus.verify.fast.json`), status for status, but for `NetReq(X)`, which is `Rail(X)`
 /// for the SPECs' power nets (VIN, 5V; VBUS, 3V3, stated here, never read from the files under test) and `Net(X)`
-/// otherwise, and the Rails' tolerance verdicts, new and not checked (IR drop is not judged, §32.19 question 10).
+/// otherwise, and the Rails' tolerance verdicts, new and not checked (IR drop is not judged, §32.19 question 10). What
+/// KiCad's DRC holds has no verdict now (§37.18): the fixture's clearances, separations and a Pair's or Bus's length
+/// and a Bus's skew are left out of it, and a requirement left with none ends in its statement verdict instead.
 #[test]
 fn gate_physics_reproduces_the_corpus_expected_verdicts() {
+    let drcs = |req: &str, property: &str| {
+        matches!(property, "clearance" | "separation" | "creepage")
+            || (property == "length" && (req.starts_with("Pair(") || req.starts_with("Bus(")))
+            || (property == "skew" && req.starts_with("Bus("))
+    };
     let before: Value = serde_json::from_str(&std::fs::read_to_string(common::root().join("tests/fixtures/before-physics/corpus.verify.fast.json")).unwrap()).unwrap();
     let rails = |b: &str| if b == "buck" { ["VIN", "5V"] } else { ["VBUS", "3V3"] };
     for (b, star, physics) in [("buck", "buck.gate-h2h.star", "buck.gate-h2h.physics.star"), ("c3_usb", "c3_usb.gate-h2h-land.star", "c3_usb.gate-h2h-land.physics.star")] {
         for arm in GLOBAL {
-            let then: BTreeMap<(String, String), String> = before[format!("{b}/{arm}")][star]["verdicts"]
+            let all: BTreeMap<(String, String), String> = before[format!("{b}/{arm}")][star]["verdicts"]
                 .as_array()
                 .unwrap()
                 .iter()
@@ -433,12 +440,15 @@ fn gate_physics_reproduces_the_corpus_expected_verdicts() {
                     ((req, v[1].as_str().unwrap().to_string()), v[2].as_str().unwrap().to_string())
                 })
                 .collect();
+            let then: BTreeMap<(String, String), String> = all.iter().filter(|((r, p), _)| !drcs(r, p)).map(|(k, s)| (k.clone(), s.clone())).collect();
+            let emptied: BTreeSet<&String> = all.keys().map(|(r, _)| r).filter(|r| !then.keys().any(|(t, _)| t == *r)).collect();
             let now: BTreeMap<(String, String), String> = fast_answer(physics, b, arm)["verdicts"]
                 .as_array()
                 .unwrap()
                 .iter()
                 .map(|v| ((v[0].as_str().unwrap().to_string(), v[1].as_str().unwrap().to_string()), v[2].as_str().unwrap().to_string()))
                 .filter(|((r, p), s)| !(r.starts_with("Rail(") && p == "tolerance" && s == "not_checked"))
+                .filter(|((r, p), s)| !(emptied.contains(r) && p == "statement" && s == "not_checked"))
                 .collect();
             assert_eq!(now, then, "{b}/{arm}");
         }

@@ -128,9 +128,10 @@ While a Check runs, E becomes:
 **D. Detail pane**
 - A Simplebook inside a ScrolledWindow, with one page per kind of selection: Check, Input (the Set form), Statement
   (with an inline Remove confirm), Finding, Add form, Sync review, All file errors.
-- A page wider than the pane scrolls sideways. At 1372 pt every page fits; in a narrower window, or with the sash
-  dragged right, the Add page's widest forms do not. The Add page's kind menu is as wide as the page, so a long offer
-  cuts its own words rather than widening the page.
+- A page wider than the pane scrolls sideways. At 1372 pt the widest Add form, Pair's, fits only while the pane needs
+  no vertical scroller. When attention lines shorten the pane (the EdgeBoard's do), the scroller takes its width and
+  Pair's form scrolls sideways; so do the widest forms in a narrower window or with the sash dragged right. The Add
+  page's kind menu is as wide as the page, so a long offer cuts its own words rather than widening the page.
 
 **E. Run strip**
 - Line 1 names the record behind the verdicts, or shows progress while a Check runs.

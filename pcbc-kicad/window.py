@@ -272,8 +272,9 @@ class PhysicsWindow(wx.Frame):
         self._requirements(self.book)
         self._findings(self.book)
         self._activity(self.book)
-        # A page wider than the pane, in a window narrower than NARROWEST or with the sash dragged right, scrolls
-        # sideways rather than losing its right edge.
+        # A page wider than the pane scrolls sideways rather than losing its right edge: Pair's Add form at NARROWEST
+        # once a vertical scroller takes the pane's width, and the widest forms in a narrower window or with the sash
+        # dragged right.
         self.detail = wx.ScrolledWindow(self.split, style=wx.VSCROLL | wx.HSCROLL)
         self.detail.SetScrollRate(12, 12)
         self._detail(self.detail)

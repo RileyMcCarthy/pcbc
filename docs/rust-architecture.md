@@ -11214,17 +11214,19 @@ of at most two stations that buck and the EdgeBoard state. A longer row ends in 
   words (186 to 202 pt) are cut the same way. Its Text column starts about 600 pt into the pane, so the wider pane
   shows about 300 pt of each finding's text at 1372.
 - The narrower detail pane still lays out: at 1372 the Statement page's head fits on one line, U1's part line wraps
-  once, and the Check page's text wraps. In the window's 860 pt height every Add form fits its 401 pt page with no
-  scroller; the widest, Pair's, needs 398 pt ("uncoupled_mm (owes pair.no_uncoupled)", its field and "ohm"), and
-  Path's 380.
+  once, and the Check page's text wraps. In the window's 860 pt height, with no attention lines above the pane, every
+  Add form fits its 401 pt page with no scroller; the widest, Pair's, needs 398 pt ("uncoupled_mm (owes
+  pair.no_uncoupled)", its field and "ohm"), and Path's 380. On the EdgeBoard the attention lines (three errors, "and
+  165 more" and the rules line) shorten the pane to 572 pt. Pair's form then gets a vertical scroller, its page is
+  402 pt for 414 pt of form, and it scrolls sideways.
 - Two things the narrower pane showed, fixed in the review of this change:
   - The Add page's kind menu was as wide as its longest offer. On the EdgeBoard four pads of EN_GND offer
     "Path(/MaD_Edge_Sheet3/EN_GND, IC16:2, IC16:8, JP5:2, JP4:2)", which made the page 421 pt wide and cut off Up, Down,
     Delete and the units. The menu now takes the page's width and no more, and cuts its own words; its list shows each
     offer whole.
   - The pane scrolled only up and down, so a page wider than the pane lost its right edge. Pair's form needs a window
-    of 1366 pt at the sash's 68 %, Path's 1310. In a narrower window, or with the sash dragged right, the pane now
-    scrolls sideways.
+    of 1366 pt at the sash's 68 %, Path's 1310. In a narrower window, with the sash dragged right, or once a vertical
+    scroller takes its width, the pane now scrolls sideways.
 
 **Tests**
 - pcbc-cli: `show_gives_each_part_the_file_names_its_value_and_description`. On buck kicad-r1 with §32.A.2, under a

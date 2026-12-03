@@ -209,7 +209,11 @@ def _harness(page: _Path, host: str, *extra: str) -> dict:
         _pytest.skip("needs Google Chrome and node >= 22 (tools/review_host_harness.mjs)")
     out = _subprocess.run(["node", str(_HARNESS), str(page), "--host", host, "--timeout", "120", "--chrome", _CHROME, *extra],
                           capture_output=True, text=True, timeout=300)
-    return _json.loads(out.stdout)
+    result = _json.loads(out.stdout)
+    # The harness's own failure (Chrome, DevTools) is no verdict on the page: say it first, not at the end of a dict the
+    # assertion message cuts short.
+    assert "harnessError" not in result, result["harnessError"]
+    return result
 
 
 def _page(tmp_path: _Path, name: str, glb: bytes | None = None) -> _Path:
@@ -940,8 +944,12 @@ def test_the_glb_kicad_writes_is_the_measure_of_which_parts_have_a_body(tmp_path
     from conftest import placed_board
     from pcbc.fab import kicad_cli
     from pcbc.model3d import missing_bodies
-    from pcbc.review import _export_glb, _kicad_env
+    from pcbc.review import _export_glb, _kicad_3d_dir, _kicad_env
 
+    if _kicad_3d_dir() is None:
+        # The buck's passives take their bodies from KiCad's own library (${KICAD10_3DMODEL_DIR}/...): without it each
+        # is "KICAD10_3DMODEL_DIR is not set", not "not on disk" (an ubuntu runner installs KiCad without recommends).
+        _pytest.skip("KiCad's 3D model library is not installed (KICAD10_3DMODEL_DIR, /usr/share/kicad/3dmodels)")
     buck = _Path(__file__).resolve().parents[1] / "examples" / "buck" / "buck.py"
     placed = placed_board("buck", buck)
     work = tmp_path / "buck"

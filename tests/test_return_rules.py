@@ -58,16 +58,19 @@ C3_MOVE = 'NetReq(layers=["F.Cu"])'
 
 
 def _src(tmp_path: Path, name: str) -> Path:
-    """The board copied into a directory with **no build output in it at all**, so a test that
-    accidentally reached for `layout/` would fail rather than read a stale artifact. ds2 is the user's
-    real board and is copied out of `~/Documents/MaD`, never opened in place."""
+    """The board copied into a directory with **no build output and no PCB file in it at all**, so a
+    test that accidentally reached for `layout/` or a board file would fail rather than read one. The
+    examples carry their KiCad project beside `board.py` since S0 (`<name>.kicad_pcb`), so that is
+    left out too. ds2 is the user's real board and is copied out of `~/Documents/MaD`, never opened in
+    place."""
+    keep_out = shutil.ignore_patterns("layout", "*.kicad_pcb")
     if name == "ds2":
         if not DS2.exists():
             pytest.skip(f"DS2 Addon not at {DS2}")
-        shutil.copytree(DS2, tmp_path / "ds2", ignore=shutil.ignore_patterns("layout"))
+        shutil.copytree(DS2, tmp_path / "ds2", ignore=keep_out)
         return tmp_path / "ds2" / "ds2_addon.py"
     src = EXAMPLES / name
-    shutil.copytree(src, tmp_path / name, ignore=shutil.ignore_patterns("layout"))
+    shutil.copytree(src, tmp_path / name, ignore=keep_out)
     return tmp_path / name / f"{name}.py"
 
 

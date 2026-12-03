@@ -10489,6 +10489,10 @@ then KiCad > Quit KiCad), and what it changed:
   which reads this line, is gone: the physics window ended: …". Between them, KiCad was started again on owner/buck
   and its Physics window pressed: that press became a new window (pid 57260, parent the new KiCad) holding the lock,
   with no request handed over.
+- Run again on main's plugin (4fb8f74) that evening, during §37.16's step 14.2 on owner/buck. Quitting KiCad with
+  the window open ended the window, twice, with the same log lines. The second time a watcher on both pids timed it:
+  the window ended 0.12 s after KiCad's process. Between the two quits, KiCad was started again and P pressed: it
+  became a new window (parent the new KiCad), with no request handed over.
 
 The plugin's suite on the shared tree after the fix, with `PCBC_LIVE=1` under `heavy.py`: 124 tests, 121 pass, one
 skipped (`test_package`'s protoc check: this machine has libprotoc 25.3, the pin's classes are 29.3's), and two fail
@@ -10603,6 +10607,13 @@ whole hint (`GetSizeFromTextSize` of the hint's extent, 202 px), and on screen t
 `test_the_add_dialogs_entry_shows_its_whole_hint` fails on f3bdc90 (105 px for 202). The plugin's suite with the fix
 (`PCBC_LIVE=1` under `heavy.py`): 125 tests, all pass but one skipped (`test_package`'s protoc check).
 
+The two cases the check left open were run that evening, on owner/buck with the plugin at 4fb8f74. After Sync rules
+with Apply the window stood on an empty Findings tab, and P in the PCB editor brought it back on the Physics tab with
+its rows. With the PCB editor moved to the external display (Window > Move to C32F39M), P opened the window there,
+centred in that display's work area, and Remove asked centred on the window there. That pass also saw Sync's long
+`project.open_in_kicad` note wrap in the notes and scroll past their four lines. owner/buck was restored
+byte-identical afterwards (sha256 of its 73 files).
+
 ### 37.16 The owner's DRC exclusions lost after Verify physics, and what it became
 
 CHECKLIST.results.md bug 1, from the GUI pass of 2026-11-29. owner/MaD_Edge's `.kicad_pro` held one seeded exclusion
@@ -10667,5 +10678,10 @@ touches the plugin's markers, so no `StartDrcTask` call stands for the GUI's reb
 (in a copy of the plugin, the shared tree untouched), the test fails on the note; with the note's two assertions also taken out,
 it fails on the parity exclusion gone after Verify physics. The plugin's suite on the shared tree, with `PCBC_LIVE=1`
 under `heavy.py` (`ex/py-all.log`): 124 tests, 121 pass, one skipped (`test_package`'s protoc check), and the two that
-fail on `HEAD` too (§37.13). ruff is clean on the changed files. Open: the GUI half, CHECKLIST.md step 14.2. It was
-not run here, since another session held KiCad's GUI.
+fail on `HEAD` too (§37.13). ruff is clean on the changed files. The GUI half, CHECKLIST.md step 14.2, was run later
+that evening on owner/buck with the plugin at 4fb8f74 (merged to main). The project held one seeded exclusion. Verify
+physics' notes said "KiCad DRC not run: the board holds 1 DRC exclusion, and KiCad's DRC task would drop each one whose
+violation it does not report again; run DRC from Inspect > Design Rules Checker". Then came Full check, Sync rules
+with Apply, and closing the PCB editor with Discard Changes. Afterwards `.kicad_pro`'s `drc_exclusions` line was equal
+to the one taken before. KiCad still wrote Sync's classes into `.kicad_pro` as it closed (CHECKLIST.results.md bug 3,
+not fixed). owner/buck was restored byte-identical afterwards.

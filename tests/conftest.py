@@ -6,11 +6,65 @@ from pathlib import Path
 import pytest
 
 
+def pytest_addoption(parser):
+    parser.addoption(
+        "--shard", default=None, metavar="K/N",
+        help="run only the K-th of N shards of the selected tests, dealt by measured time (CI spreads the suite over N runners)",
+    )
+
+
+@pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(config, items):
     skip_kicad = pytest.mark.skip(reason="kicad-cli (set PCBC_REQUIRE_KICAD=1)")
     for item in items:
         if item.get_closest_marker("kicad") and not os.environ.get("PCBC_REQUIRE_KICAD"):
             item.add_marker(skip_kicad)
+    shard = config.getoption("--shard")
+    if shard:
+        _keep_shard(config, items, shard)
+
+
+# What `--shard` deals out by: each test's seconds on GitHub's ubuntu runner with KiCad 10.0.8 (setup, call and
+# teardown), the longest the suite-with-kicad shards' `--durations=25` printed for it on 2026-11-30 (PR #5, runs
+# 46390407407, 46401235607 and 46473416842; the same test took 1 h in one and 1 h 46 min in another). A test not in
+# the file was under each shard's 25th (about 10 s), and the rest of the suite took 1.3 s a test. A stale entry only
+# balances the shards less well.
+SHARD_DURATIONS = Path(__file__).with_name("shard_durations.json")
+SHARD_DEFAULT_S, SHARD_DEFAULT_KICAD_S = 1.5, 8.0
+
+
+def _keep_shard(config, items, shard: str) -> None:
+    """`--shard K/N`: keep the K-th of N groups of the tests still selected (after `-m`: this hook runs last). A group
+    is a whole test file, so its module fixtures are built once, unless the file alone weighs more than half a shard:
+    then each of its tests is a group (test_tool.py: 4.2 h on the runner, its slowest test an hour). Groups are dealt
+    heaviest first to the lightest shard."""
+    import json
+
+    k, n = (int(x) for x in shard.split("/"))
+    if not 1 <= k <= n:
+        raise pytest.UsageError(f"--shard {shard}: K must be 1..N")
+    measured = json.loads(SHARD_DURATIONS.read_text()) if SHARD_DURATIONS.exists() else {}
+    weight = {
+        it.nodeid: measured.get(it.nodeid, SHARD_DEFAULT_KICAD_S if it.get_closest_marker("kicad") else SHARD_DEFAULT_S)
+        for it in items
+    }
+    by_file: dict[str, list] = {}
+    for it in items:
+        by_file.setdefault(it.nodeid.split("::", 1)[0], []).append(it)
+    half = sum(weight.values()) / n / 2
+    groups = []
+    for f, its in by_file.items():
+        total = sum(weight[it.nodeid] for it in its)
+        groups += [(weight[it.nodeid], it.nodeid, [it]) for it in its] if total > half else [(total, f, its)]
+    load, owner = [0.0] * n, {}
+    for w, key, its in sorted(groups, key=lambda g: (-g[0], g[1])):
+        g = min(range(n), key=lambda i: (load[i], i))
+        load[g] += w
+        for it in its:
+            owner[it.nodeid] = g
+    keep = [it for it in items if owner[it.nodeid] == k - 1]
+    config.hook.pytest_deselected(items=[it for it in items if owner[it.nodeid] != k - 1])
+    items[:] = keep
 
 
 # ---------------------------------------------------------------------------------------------

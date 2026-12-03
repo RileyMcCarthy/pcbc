@@ -33,6 +33,7 @@ SW_PATH = '# The switch current: the regulator\'s SW pin to the inductor. The bo
 
 VIN_PATH = 'Path("VIN", "J_IN.1", "C_IN2.1", "C_IN1.1", "U1.VIN", amps=1.36)'
 VIN_DRAWS = 'Path("VIN", "J_IN.1", "C_IN1.1", "U1.VIN", "R_EN.1", amps={"U1.VIN": 1, "R_EN.1": 1})'
+FB_PATH = 'Path("5V", "C_OUT1.1", "R_FB_TOP.1", kind="feedback")'
 
 SEG = re.compile(r'\(segment\s*\(start ([-0-9.]+) ([-0-9.]+)\)\s*\(end ([-0-9.]+) ([-0-9.]+)\)\s*\(width ([-0-9.]+)\)\s*(?:\(locked yes\)\s*)?\(layer "([^"]+)"\)\s*\(net "?([^")]*)"?\)(?:.|\n)*?\(uuid "([^"]+)"\)')
 VIA = re.compile(r'\(via\s*\(at ([-0-9.]+) ([-0-9.]+)\)(?:.|\n)*?\(uuid "([^"]+)"\)\s*\)')
@@ -68,6 +69,13 @@ def routed(tmp_path_factory):
     # O5), so the gate vehicle's VIN is a draws-Path that does, and changes layer through via groups (line 50).
     assert VIN_PATH in text
     text = text.replace(VIN_PATH, VIN_DRAWS)
+    # The 5V feedback Path declares no length_mm, so the feedback kind's 15 mm default applies, and on this placement it
+    # routes at 19.495 mm (measured 2026-11-30 on macOS and on the ubuntu runner alike, and already so at 6aa1651, the
+    # commit that last re-pinned this file): the build refuses ("a path is longer than its length_mm") before any gate
+    # below is read. This vehicle is for the copper gates, not for path length, so its feedback Path gets a budget it
+    # meets, on the same line (every line number below is unchanged).
+    assert FB_PATH in text
+    text = text.replace(FB_PATH, FB_PATH[:-1] + ", length_mm=25)")
     # The gate vehicle is the migrated buck as it completed before the owner's decisions of 2026-10-01: VIN and GND
     # back on their shared 2 A NetReq (decision 5 split them, with a comment line: two lines more), and every part a
     # Place(to=) attaches declared where the relation placer put it then (decision 4 moves C_IN1 off U1.2's exit and

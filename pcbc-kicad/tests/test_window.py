@@ -716,6 +716,25 @@ class TheWxWindow(unittest.TestCase):
                            "Sync's warning wraps to the pane")
         w.Destroy()
 
+    def test_leaving_add_or_syncs_review_shows_the_selected_rows_detail_again(self):
+        """The GUI re-check of 00d2c21 (2026-12-01): after Sync's Discard or Apply the pane said "Select a row" beside a
+        row still selected, and clicking it again did nothing. Leaving Add or Sync's review shows that row's detail."""
+        w = self.window()
+        w.apply_move({"tab": "requirements", "selected": "Path(SW:U1.SW>L1.1)#current"})
+        self.assertEqual(w.page, "check")
+        w.show_page("sync")
+        w.on_sync_answer(False)
+        self.assertEqual((w.page, w.check_head.GetLabel()), ("check", "Path on SW: U1.SW → L1.1 · current"))
+        self.assertEqual(w.s.requests[-1]["action"], "answer")
+        w.on_add()
+        w.on_add_cancel()
+        self.assertEqual(w.page, "check")
+        w.selected = None
+        w.on_add()
+        w.on_add_cancel()
+        self.assertEqual(w.page, "empty", "with no row selected the pane says to select one")
+        w.Destroy()
+
     def test_by_keeps_its_longest_word_on_the_narrowest_display(self):
         """The GUI pass of f2e1661 (2026-11-30): on a 1372 pt display By, the outline's last column, which takes only the
         room left, was cut to one letter. With the sash where the window puts it, the columns before By leave it the

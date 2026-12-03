@@ -1123,7 +1123,13 @@ class PhysicsWindow(wx.Frame):
     def on_add_cancel(self):
         self.pick_toggle.SetValue(False)
         self.on_pick()
-        self.show_page("empty")
+        self.back_to_row()
+
+    def back_to_row(self):
+        """The detail of the row the tree still shows selected, after a page of no row (Add, Sync's review) is left; the
+        empty page when none is. (The GUI re-check of 00d2c21: Sync's answer left "Select a row" beside a row still
+        selected, and clicking that row again brought nothing back, as its selection did not change.)"""
+        self.show_selected(self.selected)
 
     def on_pick(self):
         """Pick pads in order on or off. Its instruction is a plain line under the button while it picks, gone when it
@@ -1161,7 +1167,7 @@ class PhysicsWindow(wx.Frame):
 
     def on_sync_answer(self, yes):
         self.press("answer", kind="sync", yes=yes)
-        self.show_page("empty")
+        self.back_to_row()
 
     # Attention actions and the rest of the bar.
 

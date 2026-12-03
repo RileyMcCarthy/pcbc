@@ -10950,10 +10950,18 @@ Under `heavy.py`, one run at a time, on the committed tree:
 
   One more no longer applies: SW's clearance "verified" with "measured nothing" (§37.18).
 
+  The same session checked 00d2c21 again in KiCad on flat/buck, on the 1372 pt display: all seven fixes held, and the
+  window gave 12 checks on 9 requirements. It found one more fault and noted one cost:
+  - After Sync's Discard or Apply the pane said "Select a row" beside a row still selected, and clicking that row
+    again brought nothing back, as its selection did not change. Leaving Add or Sync's review now shows the selected
+    row's detail (`back_to_row`; `test_leaving_add_or_syncs_review_shows_the_selected_rows_detail_again`).
+  - The narrower columns cut long words in the middle ("Path on 5V: L1.2…_OUT1.1 → J_OUT.1", "1 FAIL · 1 not…cked,
+    1 owed", "pass (stale: p…sics changed)"). The owner can widen a column; which to widen by default is the owner's
+    to weigh against By's room.
+
 **Open**
 - pcbc's fast mode, the owner's decision 1: begun in another session, not part of this build (item 1).
-- The GUI pass's steps for the seven faults, again in KiCad on the commit that fixes them. Its report names the steps
-  that passed and the faults; which of the other steps it ran is not said.
+- Which of the GUI pass's other steps it ran is not said: its report names the steps that passed and the faults.
 - §34.3's text is not rewritten beyond §34.3.5 and §34.6; direction §8's wording is not touched.
 
 ### 37.18 pcbc gives no verdict for what KiCad's DRC holds

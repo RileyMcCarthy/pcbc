@@ -89,3 +89,98 @@ afterwards (sha256 of every file, `.pcbc/` included).
   quits, KiCad was started again and P pressed: a new window (parent the new KiCad), nothing handed over.
 - MaD_Edge, earlier the same evening (§37.15): the capped banner, Show all errors (168), P back to the Physics tab,
   Remove and Add centred on the window, Add's descriptions wrapped.
+
+## Third pass, the redesigned window: f2e1661 on 2026-11-30, re-checked on 00d2c21 on 2026-12-02
+
+PR #4's plugin at f2e1661, copied into the plugin folder; `pcbc` built from b0c46cf (f2e1661 changes no Rust), given
+to KiCad by `PCBC_BIN`. KiCad 10.99 as above, on owner/buck, owner/flat/buck and owner/MaD_Edge, driven mostly by
+background accessibility clicks, the board canvas by brief full-screen clicks. Afterwards the plugin folder was main's
+again (its 91 files' checksums) and the scratch projects byte-identical (199 files). The faults and their fixes are
+§37.17's list, "The GUI pass in KiCad".
+
+- **0.5** S, C and P tiles on the PCB editor's toolbar; Tools > External Plugins lists Sync rules, Check and Physics
+  window. Check from the menu ran and opened the window: "16 checks on 10 requirements: 10 pass (4 verified by KiCad)
+  · 4 FAIL · 2 not checked · 8 owed" on buck, 8.1 s.
+- **9** (flat/buck) The run strip counted "step i of 10" with its gauge, the elapsed seconds and each step's last time.
+  Press to done: 6.8 s from the C tile, 8.0 s warm from the window, 7.3 s cold (`circuit.net` deleted).
+- **10** (buck) The seven files' sha256 equal before and after a Check (`buck.kicad_dru` absent: no Sync yet);
+  `.pcbc/verify/live/full.json` and `board.lines` written; no new DRC marker.
+- **12** (flat/buck) Undo empty, Redo holding a track's delete, the board modified: after a Check the Edit menu still
+  read "Undo" and "Redo Delete", and `gui_steps.py state` said `DMS_MODIFIED` before and after.
+- **14.2** (buck, one seeded exclusion) The `drc_exclusions` line equal after a Check, Sync rules with Apply ("pushed
+  SetNetClasses, SetNetClassAssignments, SetBoardDesignRules") and the PCB editor closed with Discard Changes. Sync's
+  classes were in `.kicad_pro` anyway (bug 3).
+- **15** (flat/buck) P with nothing selected: the window at once, "Scope: whole file", Whole file greyed, Board
+  selected first, the rows in the expected order, `switch.no_input` in amber under Net(SW). A digit typed with
+  Net(SW)'s `volts` row selected went into Value.
+- **17** L1's SW pad selected (not a track and the via), then P: "Scope: nets SW; pads L1:1", rows Net SW, the SW
+  Path and Under U1, the Path's current "FAIL · by pcbc". SW's clearance read "verified · by KiCad DRC + pcbc"; such
+  rows left the window with §37.18.
+- **18** Pick pads in order listed the stations in click order: GND, J_IN:2, C_IN2:2, C_OUT1:2 (C_OUT1:2 in place of
+  U1:1, too small to click reliably).
+- **19** Add with amps 1 and a source: Activity "Add Path(GND, J_IN:2, C_IN2:2, C_OUT1:2) · written
+  buck.physics.star:75; rules written: buck.kicad_dru, limits.md; …", the line
+  `Path("GND", "J_IN.2", "C_IN2.2", "C_OUT1.2", amps = 1, source = "checklist step 19")`, `temp_rise_c` owed
+  (`path.no_temp_rise`), and a Check 4 s later by itself ("19 checks on 12 requirements"). Its topology row was
+  fault 7.
+- **21** A comment appended to buck.physics.star redrew the window in 0.69 s, to h2h_2026_11.star in 0.65 s; the
+  checks went stale, with the attention row "the verdicts judged another physics file". flat/buck had had no Sync,
+  so the rules row read "KiCad has no pcbc rules yet", not "KiCad's rules are stale".
+  - **21.1** `this is not starlark (` gave "The physics file has an error: load.syntax (error) at
+    buck.physics.star:75: Parse error: cannot use reserved keyword `is`" and an empty Requirements; taking it out
+    brought the rows back.
+  - **21.2** A 5V track deleted (unsaved) greyed the checks and turned the record `board_edited`, with no button
+    pressed.
+- **22** The conflict line came within a second and kept the typed text. Set was refused, "edit.conflict: the physics
+  closure is d210b0d3…"; the file held the comment and no `volts = 13`; Start again bound the form afresh (Value 12,
+  Source empty). The line and Start again were drawn over other widgets (fault 1).
+- **23** (the PCB half) Jump on Net(SW) zoomed the PCB editor and highlighted SW: "focused 7 item(s) of Net(SW)".
+- **24** After Set Net(SW).volts = 13, `buck.kicad_dru`'s canary carried the closure's first 12 digits
+  (1bb3338a5d58), in words naming Verify physics (fault 5). The DRC dialog's canary message was not looked at.
+- **27.2** (buck's window) With buck's PCB editor closed: "No KiCad editor has this window's project open: …", and
+  Check stopped "KiCad has no board open (…/owner/buck): nothing was done". With flat/buck's PCB editor open, Check
+  and Sync rules each stopped "KiCad's open board is another project's (…/owner/flat/buck/buck.kicad_pcb), not this
+  window's (…/owner/buck): nothing was done in either project"; neither project's `.pcbc/verify/live/` changed.
+  Jump and Pick in order were not pressed.
+- **27.3** (the first half) KiCad quit with MaD_Edge's window open: the window ended within 0.9 s of KiCad's process,
+  logging "the physics window ends: the KiCad that opened it (pid 89463) has quit".
+- **28** (MaD_Edge) Cancel stopped the Check at once, "cancelled at step 7 of 10" after 3.8 s (the step's "step 2 of
+  3" is the old three-step Check's), no `kicad-cli` left running, the verdicts the previous Check's.
+- **29** Set Net(SW).volts during a Check: written at once ("written buck.physics.star:16; rules written:
+  buck.kicad_dru, limits.md"), and a second Check ran when the first ended. The "queued: Check" line was not caught
+  on screen.
+- **30** a-1 (set Net(EN).volts 3.3) was refused under the scope "nets SW; pads L1:1" (fault 2). The same request as
+  a-1b, with the whole file shown, went running then done ("by a-1b", "Check queued"). a-2 (remove Net(EN)) answered
+  `awaiting_owner`, the pane asking "Remove Net(EN) (buck.physics.star:26)? The commit gate reports
+  baseline.requirement_removed (W)."; Keep made it `declined`, "the owner kept Net(EN)". Remove and Keep were drawn on
+  one spot (fault 1).
+- **31** (buck) Sync rules listed the classes and the save warning with Apply and Discard; Apply pushed as in 14.2.
+  A request's sync answered by Discard was not tried.
+
+### Not run
+
+Steps 7 and 8 (Board Setup before and after Sync, the router's widths), 11 (a Check while routing), 13 (the probe
+script), 14.1 and 14.3 (exclusions in the DRC dialog), 16 and 26 (the schematic scope), 20 (a box and a footprint),
+23's schematic and Findings jumps, 25 as written (the second P of step 17 re-scoped the open window, but not from
+behind KiCad), 27.1 (`PCBC_BIN` gave pcbc, so nothing asked for it), 27.3's second half (KiCad started again) and 32
+(Accessibility Inspector).
+
+### Re-check of 00d2c21
+
+On flat/buck, the window on the 1372 pt display, `pcbc` built from 00d2c21. All seven fixes held:
+
+1. A field's first selection, the stale-edit line, Set's `edit.conflict` box and Start again lay out with no overlap.
+   Add > Path lays out its eleven fields at once. A request's Remove and Keep sit side by side, the question whole.
+   Sync's heading and save warning use the pane's width.
+2. A set request for Net(EN).volts under "nets SW; pads L1:1" came back done; a remove request widened the window to
+   the whole file.
+3. By shows "statement" and "own" whole.
+4. Pick's instruction is a plain line under the button, gone when picking stops.
+5. The canary says "judged only by pcbc's Check".
+6. After a Terminal `pcbc verify`, with KiCad's board unmodified, the record line ends "current".
+7. Topology FAILs (the new GND Path, the 5V and VIN Paths) show Required blank and Measured "see reason".
+
+The window gave 12 checks on 9 requirements. Found: after Sync's Discard or Apply the pane said "Select a row" beside
+a row still selected (fixed in 9bc5744); the narrower columns cut long text in the middle (the owner's call, §37.17).
+L1's SW pad was selected through KiCad's API (`AddToSelection`), and the GND Path added by a request file, as
+background clicks reach neither the canvas nor Return in the stations box. Restored afterwards as in the first half.

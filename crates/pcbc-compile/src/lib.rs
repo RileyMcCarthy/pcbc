@@ -203,6 +203,14 @@ fn largest(what: &str, all: &[&Outcome]) -> Option<Measure> {
     })
 }
 
+/// The clearance compile derives for a net (§37.18: no verdict carries it, KiCad's DRC holds it by the rules Sync
+/// writes): the largest to another net on external and on internal copper, each a measure with its limit, and why any
+/// is not derived.
+pub fn clearance_limits(net: &str, c: &Compiled) -> (Vec<Measure>, Option<String>) {
+    let r = clearance(net, c);
+    (r.evidence, r.missing)
+}
+
 fn clearance(net: &str, c: &Compiled) -> Refined {
     let rows: Vec<_> = c.clearances.iter().filter(|r| r.a.iter().chain(&r.b).any(|n| n == net)).collect();
     if rows.is_empty() {
@@ -279,12 +287,6 @@ fn refine(merged: &[Requirement], verdicts: &[Verdict], c: &Compiled) -> Vec<Ver
             }
             let Some(req) = merged.iter().find(|r| r.id == v.req) else { return v };
             let refined = match v.property {
-                Property::Clearance => match (&req.body, &req.subject) {
-                    (ReqBody::NetReq { .. } | ReqBody::Rail { .. }, Subject::Net { net } | Subject::Rail { net }) => {
-                        clearance(net, c)
-                    }
-                    _ => return v,
-                },
                 Property::Current => {
                     if let Some(p) = c.paths.iter().find(|p| p.req == req.id) {
                         if let Some(layer) = &p.pour {
@@ -322,8 +324,10 @@ fn refine(merged: &[Requirement], verdicts: &[Verdict], c: &Compiled) -> Vec<Ver
                     },
                     None => return v,
                 },
-                // Check stops these at stage compile itself (the limit is not derived yet); they never reach here.
-                Property::Capacitance | Property::Creepage => return v,
+                // Check stops this at stage compile itself (the limit is not derived yet); it never reaches here.
+                Property::Capacitance => return v,
+                // What KiCad's DRC holds (`pcbc_check::drc_holds`): check gives it no verdict (§37.18).
+                Property::Clearance | Property::Creepage | Property::Separation => return v,
                 // The requirement's own number is the limit the later stage holds: compile derives nothing for it.
                 Property::Edge
                 | Property::Span
@@ -337,7 +341,6 @@ fn refine(merged: &[Requirement], verdicts: &[Verdict], c: &Compiled) -> Vec<Ver
                 | Property::Uncoupled
                 | Property::Inductance
                 | Property::Thermal
-                | Property::Separation
                 | Property::Under
                 | Property::Statement => return v,
             };

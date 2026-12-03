@@ -101,10 +101,6 @@ pub struct Drc {
     /// KiCad's schematic parity findings, which fast parity is held to (`crate::parity::differs`).
     pub parity: Vec<Finding>,
     pub counts: Counts,
-    /// The nets (KiCad's names) a clearance or short names: what the clearance verdicts read.
-    pub clearance_nets: BTreeSet<String>,
-    /// Each clearance or short, with its numbers and items (its nets KiCad's names).
-    pub clearances: Vec<pcbc_judge::verdicts::Clearance>,
     /// KiCad's DRC judged under the compiled rules (the canary is there).
     pub judged: bool,
 }
@@ -147,26 +143,6 @@ fn ordered(mut doc: Value) -> Value {
     doc
 }
 
-/// `[net]` in a KiCad description, as `[SW]` or `(net SW)`: the nets a clearance finding names.
-fn nets_named(f: &Finding) -> Vec<String> {
-    let mut out = Vec::new();
-    for (d, _, _) in &f.items {
-        if let (Some(a), Some(b)) = (d.find('['), d.rfind(']')) {
-            if a < b {
-                out.push(d[a + 1..b].to_string());
-            }
-        }
-    }
-    out
-}
-
-/// The number before " mm" after the last `word` in a KiCad description ("clearance 0.1300 mm; actual 0.1000 mm"):
-/// the last, since KiCad writes its numbers after the rule's name, whose text is pcbc's and may hold the word.
-fn mm_after(d: &str, word: &str) -> Option<f64> {
-    let rest = &d[d.rfind(word)? + word.len()..];
-    rest[..rest.find(" mm")?].trim().parse().ok()
-}
-
 /// The DRC report of the arbiter's copy as facts.
 pub fn drc(bytes: &[u8], file: &str) -> Result<Drc, Box<Fact>> {
     let doc: Value =
@@ -175,8 +151,6 @@ pub fn drc(bytes: &[u8], file: &str) -> Result<Drc, Box<Fact>> {
     let canary_word = format!("rule '{}", crate::canary::PREFIX);
     let mut facts = Vec::new();
     let mut counts = Counts::default();
-    let mut clearance_nets = BTreeSet::new();
-    let mut clearances = Vec::new();
     let read = |key: &str| -> Result<Vec<Finding>, Box<Fact>> { array(&doc, key).into_iter().map(|v| Finding::of(v, "DRC")).collect() };
     let violations = read("violations")?;
     counts.canary = violations.iter().any(|v| v.description.contains(&canary_word));
@@ -188,16 +162,6 @@ pub fn drc(bytes: &[u8], file: &str) -> Result<Drc, Box<Fact>> {
     }
     for v in violations.iter().filter(|v| !v.description.contains(&canary_word)) {
         *counts.drc.entry(format!("{}:{}", v.severity, v.kind)).or_default() += 1;
-        if matches!(v.kind.as_str(), "clearance" | "shorting_items") {
-            clearance_nets.extend(nets_named(v));
-            clearances.push(pcbc_judge::verdicts::Clearance {
-                nets: nets_named(v),
-                required_mm: mm_after(&v.description, "clearance "),
-                actual_mm: if v.kind == "shorting_items" { Some(0.0) } else { mm_after(&v.description, "actual ") },
-                uuids: v.uuids(),
-                words: v.words(),
-            });
-        }
         let m = format!("KiCad DRC {}", v.words());
         let f = if v.severity == "error" && !never_counted(&v.kind) {
             Fact::error("verify.drc", m)
@@ -217,7 +181,7 @@ pub fn drc(bytes: &[u8], file: &str) -> Result<Drc, Box<Fact>> {
         counts.unconnected += 1;
         facts.push(Fact::error("verify.unconnected", format!("KiCad {}", u.words())).items(u.uuids()));
     }
-    Ok(Drc { facts, parity, counts: counts.clone(), clearance_nets, clearances, judged: counts.canary })
+    Ok(Drc { facts, parity, counts: counts.clone(), judged: counts.canary })
 }
 
 /// The ERC report as facts, at KiCad's severity.
@@ -430,21 +394,8 @@ mod tests {
         );
         // A finding's items in one order, by their description: KiCad's own order changes from run to run.
         assert_eq!(d.facts[0].items, ["u2", "u1"]);
-        assert_eq!(d.clearance_nets, BTreeSet::from(["GND".to_string(), "SW".to_string()]));
         assert_eq!(d.counts.drc, BTreeMap::from([("error:clearance".to_string(), 1), ("warning:track_dangling".to_string(), 1)]));
         assert_eq!(d.counts.sch_pcb["net_conflict"], 1);
-    }
-
-    /// A clearance item keeps its numbers and items, as KiCad writes them on c3_usb's J1 under the gate's rules:
-    /// "clearance 0.1300 mm; actual 0.1000 mm" between B1A12 (GND) and B4A9 (VBUS), read after the rule's name, whose
-    /// source text holds the words "clearance" and "actual" itself.
-    #[test]
-    fn a_clearance_item_keeps_its_numbers_and_items() {
-        let r = br#"{"violations":[{"type":"assertion_failure","severity":"warning","description":"Assertion failure (rule 'pcbc canary: KiCad checks 8 of 16 physics requirements here (0 are GAP); 8, and part proving, ratings and circuit needs, are judged only by Verify physics [physics 0123456789ab]')","items":[{"description":"Footprint C1","uuid":"c"}]},{"type":"clearance","severity":"error","description":"Clearance violation (rule 'pcbc pins of one part on GND and VBUS: clearance>=0.13mm [IPC-2221C Table 6-1 A7, a clearance 0.13 mm; actual voltage 5 V]' clearance 0.1300 mm; actual 0.1000 mm)","items":[{"description":"Pad B1A12 [GND] of J1 on F.Cu","uuid":"p1"},{"description":"Pad B4A9 [VBUS] of J1 on F.Cu","uuid":"p2"}]}],"unconnected_items":[],"schematic_parity":[]}"#;
-        let d = drc(r, "b.kicad_pcb").unwrap();
-        assert_eq!(d.clearances.len(), 1);
-        let c = &d.clearances[0];
-        assert_eq!((c.nets.clone(), c.required_mm, c.actual_mm, c.uuids.clone()), (vec!["GND".to_string(), "VBUS".to_string()], Some(0.13), Some(0.1), vec!["p1".to_string(), "p2".to_string()]));
     }
 
     #[test]

@@ -31,17 +31,7 @@
     "verdicts": [
       [
         "Rail(VBUS)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "Rail(VBUS)",
         "tolerance",
-        "not_checked"
-      ],
-      [
-        "Rail(3V3)",
-        "clearance",
         "not_checked"
       ],
       [
@@ -51,37 +41,37 @@
       ],
       [
         "Net(BOOT)",
-        "clearance",
+        "statement",
         "not_checked"
       ],
       [
         "Net(LED)",
-        "clearance",
+        "statement",
         "not_checked"
       ],
       [
         "Net(LED_A)",
-        "clearance",
+        "statement",
         "not_checked"
       ],
       [
         "Net(CC1)",
-        "clearance",
+        "statement",
         "not_checked"
       ],
       [
         "Net(CC2)",
-        "clearance",
+        "statement",
         "not_checked"
       ],
       [
         "Net(USB_DP)",
-        "clearance",
+        "statement",
         "not_checked"
       ],
       [
         "Net(USB_DN)",
-        "clearance",
+        "statement",
         "not_checked"
       ],
       [
@@ -174,17 +164,7 @@
     "verdicts": [
       [
         "Rail(VBUS)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "Rail(VBUS)",
         "tolerance",
-        "not_checked"
-      ],
-      [
-        "Rail(3V3)",
-        "clearance",
         "not_checked"
       ],
       [
@@ -194,37 +174,37 @@
       ],
       [
         "Net(BOOT)",
-        "clearance",
+        "statement",
         "not_checked"
       ],
       [
         "Net(LED)",
-        "clearance",
+        "statement",
         "not_checked"
       ],
       [
         "Net(LED_A)",
-        "clearance",
+        "statement",
         "not_checked"
       ],
       [
         "Net(CC1)",
-        "clearance",
+        "statement",
         "not_checked"
       ],
       [
         "Net(CC2)",
-        "clearance",
+        "statement",
         "not_checked"
       ],
       [
         "Net(USB_DP)",
-        "clearance",
+        "statement",
         "not_checked"
       ],
       [
         "Net(USB_DN)",
-        "clearance",
+        "statement",
         "not_checked"
       ],
       [
@@ -317,17 +297,7 @@
     "verdicts": [
       [
         "Rail(VBUS)",
-        "clearance",
-        "not_checked"
-      ],
-      [
-        "Rail(VBUS)",
         "tolerance",
-        "not_checked"
-      ],
-      [
-        "Rail(3V3)",
-        "clearance",
         "not_checked"
       ],
       [

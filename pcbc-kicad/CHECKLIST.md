@@ -1,7 +1,8 @@
-# pcbc-kicad: the owner's checklist (stages P1 and P2, GUI items)
+# pcbc-kicad: the owner's checklist (stages P1 and P2, and the redesigned window, GUI items)
 
 These steps need KiCad's GUI, which no test starts. They are §34.11.1 row P1 items 7-12, the live-probe items §34.15
-left open (§34.14 "The API in the GUI"), and row P2's items or halves of items only the GUI can show (steps 15-27).
+left open (§34.14 "The API in the GUI"), row P2's items or halves of items only the GUI can show (steps 15-27), and
+the redesigned window's own (docs/window-redesign.md, steps 28-32).
 Everything `kicad-cli api-server` can serve is automated in `tests/test_live.py` (P1: items 2, 3, 5 and 6, and the
 headless halves of 9 and 10) and `tests/test_live_window.py` (P2: items 3, 5, 6, 7, 8 and 10, and the headless halves
 of 2, 4, 9, 11 and 13); the window's own logic with no KiCad is in `tests/test_window.py` (items 11, 12 and 14's stored
@@ -30,22 +31,24 @@ Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-
    `~/Library/Caches/kicad/10.99/python-environments/org.pcbc.physics/bin/python -c "import wx, google.protobuf, pynng; print(wx.version(), google.protobuf.__version__, pynng.__version__)"`;
    (c) roughly how long it took.
 4. **The checklist projects.** `OWNER/buck` and `OWNER/MaD_Edge` (P1's: a copy of buck kicad-r1 and a copy of your
-   MaD_Edge, each with a physics file; buck's `.kicad_pro` holds one seeded DRC exclusion, MaD_Edge's none, since
-   Verify physics runs no KiCad DRC on a board with exclusions, §34.6 step 4), and `OWNER/flat/buck` (P2's: buck
+   MaD_Edge, each with a physics file; buck's `.kicad_pro` holds one seeded DRC exclusion, MaD_Edge's none; the
+   window's Check runs no KiCad DRC task in your session at all, §34.6 step 4), and `OWNER/flat/buck` (P2's: buck
    kicad-r1 with appendix A.2 as its physics file, every field of which the window can write; no exclusion). An
    `OWNER` made before the exclusions fix of 2026-11-29 (§37.16) has an exclusion in MaD_Edge too, and seeds that lack
    their marker's layer: make it again (below). The buck sheets are
    saved by the pinned KiCad, so they open with no edits (the corpus's own, written by an older build, opens marked
-   modified and would show "unsaved edits (sheet)" with nothing edited). To make them again:
+   modified and would show "unsaved schematic edits" with nothing edited). To make them again:
    remove `OWNER`, then in `RUST/pcbc-kicad`:
    `~/pcbc-wt/bin/heavy.py env PCBC_LIVE=1 VENV/bin/python tests/prepare.py OWNER`.
 5. **The buttons.** Open `OWNER/buck/buck.kicad_pro` in KiCad, then its PCB editor.
-   **Record:** whether four buttons (P, V, F and S tiles) show at the right end of the PCB editor's top toolbar, and
+   **Record:** whether three buttons (P, C and S tiles) show at the right end of the PCB editor's top toolbar, and
    one (P) at the right end of the schematic editor's, and whether Tools > External Plugins lists Physics window,
-   Verify physics, Full check and Sync rules in the PCB editor and Physics window in the schematic editor. Press
-   **Verify physics** once: if the plugin cannot find pcbc, the physics window opens with "no pcbc binary at …: Locate
-   pcbc"; press **Locate pcbc** and pick the binary of step 0.1. **Record:** whether macOS asked if KiCad may control
-   System Events, and whether the physics window came to the front with its Findings tab showing.
+   Check and Sync rules in the PCB editor and Physics window in the schematic editor (Full check went with the one
+   Check, and Verify physics became Check, §37.17). Press **Check** (the C tile) once: the physics window opens at
+   once and runs its Check; if the
+   plugin cannot find pcbc, its attention list says "no pcbc binary at …" with **Locate pcbc**: press it and pick the
+   binary of step 0.1. **Record:** whether macOS asked if KiCad may control System Events, and whether the physics
+   window came to the front with its run strip showing the Check's steps.
 
 ## Items of §34.11.1 row P1
 
@@ -53,8 +56,9 @@ Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-
    1. With `OWNER/MaD_Edge/MaD_Edge.kicad_pro` open in the PCB editor, open File > Board Setup and note (screenshot)
       Net Classes (`Power`, `Default` and the 23 patterns), Constraints, and Violation Severity. Close it with Cancel.
    2. Press **Sync rules**. A window "pcbc: Sync rules" lists the changes. **Record:** that it appeared before anything
-      changed, and its text (copy it). Its first line, seen without scrolling, should say that Ctrl+Z does not undo
-      these changes and closing without saving does not discard them, naming `MaD_Edge.kicad_pro` (bug 3, §37.19).
+      changed, and its text (copy it). Below the list, in a line of its own that no scrolling hides, the warning should
+      say that Ctrl+Z does not undo these changes and closing without saving does not discard them, naming
+      `MaD_Edge.kicad_pro` (bug 3, §37.19).
    3. Press **Cancel**. Open Board Setup: **Record** that nothing changed (the physics window's Findings tab says "the
       live changes were not applied").
    4. Press **Sync rules** again, then **Apply**. Open Board Setup. **Record:** each listed change is there (the
@@ -70,35 +74,30 @@ Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-
    track. **Record:** the width the router draws (pcbc:SW states 1.09 mm at priority -1; buck's own `Switch` class
    states 0.8 mm), and whether it took a reload to get it. Do the same from a pad of net VIN (pcbc:VIN states 0.541 mm,
    under `Power`'s 1 mm: the list of step 7.5 said so). Undo the tracks (Ctrl+Z) afterwards.
-9. **Verify physics press to window rows ≤ 2 s, circuit cache warm; the cold time and the DRC task's time.** On
-   `OWNER/flat/buck` (no exclusion, so the DRC task runs; on `OWNER/buck` it does not, §34.6 step 4): press **Verify
-   physics** and time from the press to the rows showing (a stopwatch). Press it again (cache warm) and time it. Then
-   delete `OWNER/flat/buck/.pcbc/circuit.net` and press once more (cold).
-   **Record:** the three press-to-rows times, and the window's status line, which gives each step's milliseconds
-   (`board`, `pcbc`, `drc`, `total`). Headless (no GUI), Verify physics took 0.50 s cold and 0.10 s warm on this board (§37.2).
-10. **Verify physics and Full check write none of your files.** On `OWNER/buck`, with the board saved and unmodified:
+9. **The Check's time, and its steps on screen.** On `OWNER/flat/buck`: press **Check** (the C tile; it runs the
+   window's Check, docs/window-redesign.md decision 1) and watch the run strip at the window's foot: "Check · step i of 10:
+   …", a gauge that moves a whole step at a time, a spinner and the elapsed seconds, with "(last run t)" from the second
+   press on. Time from the press to "done". Press **Check** in the window again (cache warm). Then delete
+   `OWNER/flat/buck/.pcbc/circuit.net` and press once more (cold).
+   **Record:** the three press-to-done times, and the run strip's "done … in t s (…)" line, which gives pcbc's phases.
+   Headless the Check took 4.8 s on buck (pcbc 4.1 s: circuit 0.9, KiCad ERC 0.9, KiCad DRC 1.4) (§37.17).
+10. **The Check writes none of your files.** On `OWNER/buck`, with the board saved and unmodified:
     1. In Terminal: `cd OWNER/buck && RUST/target/release/pcbc verify . --fast >/dev/null; RUST/target/release/pcbc verify . >/dev/null; shasum -a 256 buck.kicad_pcb buck.kicad_pro buck.kicad_prl buck.kicad_sch buck.kicad_dru .pcbc/verify/fast.json .pcbc/verify/full.json .pcbc/verify/board.lines`
        (`buck.kicad_dru` exists only after a Sync; a missing file is fine, note it).
-    2. Press **Verify physics**, then **Full check**.
-    3. Run the same `shasum` line. **Record:** every sha equal before and after, and that
-       `.pcbc/verify/live/fast.json` and `.pcbc/verify/live/full.json` now exist.
+    2. Press **Check**.
+    3. Run the same `shasum` line. **Record:** every sha equal before and after, that `.pcbc/verify/live/full.json`
+       now exists, and that the board shows no new DRC marker (the Check runs KiCad's DRC on pcbc's copy, never in your
+       session).
 11. **During an interactive route.** On `OWNER/flat/buck`: press X on a pad and leave the route running (do not finish
-    it). Press **Verify physics** (toolbar, or Tools > External Plugins).
-    **Record:** whether the press reached the plugin while routing (if pressing ends the route, say so); whether the
-    window lists pcbc's findings and says "KiCad DRC not run: finish the route". Then, still routing if you can, select
-    a pcbc row and press **Jump**. **Record:** the status bar's message (expected "KiCad is busy (finish the route or
-    the dialog): FocusOnItems was not done"). Finish or cancel the route, press Jump again, **Record** whether the view
-    zooms to the item.
-    Then **while KiCad's own DRC runs**: close buck, open `OWNER/MaD_Edge` (the larger board, no exclusion), open Inspect > Design
-    Rules Checker, tick "Refill all zones before performing DRC", press **Run DRC** and at once press **Verify
-    physics**. **Record:** whether the press reached the plugin while the DRC ran (if KiCad held it until the DRC
-    ended, say so), and the window's note: the design expects "KiCad DRC not run: a DRC is already running" (KiCad
-    ends the API's task with "another DRC run is already in progress", api_handler_pcb_tasks.cpp:234-238; headless,
-    `kicad-cli api-server` accepted a second `StartDrcTask` sent at once, 5 of 5 on buck and MaD_Edge, so no
-    headless run reaches either busy path).
-12. **After Verify physics the undo and redo lists are as before and the board is not marked modified.** On a freshly
-    opened `OWNER/flat/buck` (no exclusion, so the DRC task runs): move one footprint (M), then Ctrl+Z, so Redo holds that move. Note the Edit menu's Undo and
-    Redo entries, and whether the title shows the board modified (`*`). Press **Verify physics** and let it finish.
+    it). Press **Check** (the C tile, or Tools > External Plugins).
+    **Record:** whether the press reached the plugin while routing (if pressing ends the route, say so), and whether
+    the Check ran to "done" (no KiCad DRC task is asked of KiCad any more, so nothing is refused). Then, still routing
+    if you can, select a row and press **Jump** in the detail pane. **Record:** the Activity tab's last row (expected
+    "KiCad is busy (finish the route or the dialog): FocusOnItems was not done"). Finish or cancel the route, press
+    Jump again, **Record** whether the view zooms to the item.
+12. **After a Check the undo and redo lists are as before and the board is not marked modified.** On a freshly opened
+    `OWNER/flat/buck`: move one footprint (M), then Ctrl+Z, so Redo holds that move. Note the Edit menu's Undo and
+    Redo entries, and whether the title shows the board modified (`*`). Press **Check** and let it finish.
     **Record:** the Edit menu's Undo and Redo entries are as noted (Ctrl+Shift+Z still redoes the move), and the
     modified mark is as before. `VENV/bin/python RUST/pcbc-kicad/tests/gui_steps.py OWNER state` prints KiCad's own
     modified state: run it before and after the press and record both.
@@ -121,12 +120,11 @@ Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-
     2. **The plugin's checks keep your exclusions** (§37.16; the GUI pass of 2026-11-29 lost them). Close the DRC
        dialog without running it. In Terminal:
        `python3 -c "import json; print(json.dumps(json.load(open('OWNER/buck/buck.kicad_pro'))['board']['design_settings']['drc_exclusions'], sort_keys=True))"`
-       and keep the line. Press **Verify physics**. The window's notes should say "KiCad DRC not run: the board holds 1
-       DRC exclusion, and KiCad's DRC task would drop each one whose violation it does not report again; run DRC from
-       Inspect > Design Rules Checker". Press **Full check**, then **Sync rules** and **Apply**. Close the PCB editor
+       and keep the line. Press **Check** (the C tile: KiCad's DRC runs on pcbc's copy, never as a
+       task in your session). Then **Sync rules** and **Apply**. Close the PCB editor
        (Discard Changes if asked: Apply marks the board modified). KiCad writes the project's settings as it closes,
        Sync's classes among them (CHECKLIST.results.md bug 3), so compare only the exclusions: run the same line again.
-       **Record:** the note, and whether the two lines are equal. Then open the PCB editor again.
+       **Record:** whether the two lines are equal. Then open the PCB editor again.
     3. `VENV/bin/python RUST/pcbc-kicad/tests/gui_steps.py OWNER push-exclusion` (pushes one more exclusion through
        `SetBoardDesignRules`, on the first marker of a DRC task). Then run DRC from the dialog.
        `VENV/bin/python RUST/pcbc-kicad/tests/gui_steps.py OWNER exclusions`. **Record:** whether the pushed exclusion
@@ -136,98 +134,129 @@ Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-
 ## Items of §34.11.1 row P2: the physics window
 
 Work on `OWNER/flat/buck` unless a step says otherwise. Open `OWNER/flat/buck/buck.kicad_pro`, then both its PCB editor and its
-schematic editor. The window's status line gives the closure's first 12 digits; the log of every press is
-`$TMPDIR/pcbc-kicad/<action>-<editor>.log`.
+schematic editor. The window (docs/window-redesign.md §1): a top bar (Check, Sync rules, the scope with Whole file, Add
+requirement…, Show), the attention list, the Requirements, Findings and Activity tabs on the left, the detail of the
+selection on the right, and the run strip at the foot. `OWNER/flat/buck/.pcbc/window/state.json` holds what it draws;
+the log of every press is `$TMPDIR/pcbc-kicad/<action>-<editor>.log`.
 
 15. **The window opens from an action, at the front, with the keyboard.** (Item 1.) With nothing selected, press the
     PCB editor's **Physics window** (P tile).
-    **Record:** the time from the press to the window; whether it came to the front of KiCad; whether typing goes
-    into it at once (click a field row, press Return: the Set dialog should open and take typing); whether a System
-    Events prompt appeared (step 0.5 may have answered it already). Its scope line should read "Scope: the whole
-    physics file (nothing selected)" and its rows should start with Board, Ground(GND), Rail(VIN), Rail(5V); under
-    Net(SW) a line `switch.no_input (warning) at buck.physics.star:16: …` in amber. With nothing edited no banner
-    says "unsaved edits", and none says "KiCad runs from another build" (KiCad runs from `/Applications/KiCad`).
+    **Record:** the time from the press to the window (it shows at once, its run strip reading while the rows load);
+    whether it came to the front of KiCad; whether typing goes into it at once (select a field row such as Net(SW)'s
+    `volts` and type a digit: the Value box in the detail pane should take it). Its scope reads "Scope: whole file",
+    Whole file is disabled, and Requirements is selected with its first row. Rows start with Board, Ground(GND),
+    Rail(VIN), Rail(5V); under Net(SW) a row `switch.no_input` · `warning` in amber. With nothing edited, no attention
+    row says "unsaved schematic edits", and none says "KiCad runs from another build".
 16. **What schematic GetSelection returns, and the schematic scope.** (Item 2.) In the schematic editor:
     1. Select U1's SW pin alone (click the pin's end), press the schematic's **Physics window**.
-       **Record:** the scope line (expected "nets SW"), and run `VENV/bin/python RUST/pcbc-kicad/tests/gui_steps.py OWNER selection sch`
+       **Record:** the scope (expected "Scope: nets SW"), and run `VENV/bin/python RUST/pcbc-kicad/tests/gui_steps.py OWNER selection sch`
        with the same selection: it prints each selected item's type. **Record** the types for: a pin, a symbol, a global
        label, a wire, a junction, a box selection over all of them.
     2. Close `flat/buck`; open `OWNER/MaD_Edge/MaD_Edge.kicad_pro` and its schematic editor. Enter sheet MaD_Edge_Sheet2,
        select the local label IFG_INT, press **Physics window**. **Record:** the scope (expected
-       "nets /MaD_Edge_Sheet2/IFG_INT"; headless, KiCad's netlist gave that name). Select the label FG_RX: expected
-       net P2 (another driver outranks the label), not FG_RX. Select a bare wire: **Record** its net.
+       "nets /MaD_Edge_Sheet2/IFG_INT"). Select the label FG_RX: expected net P2 (another driver outranks the label),
+       not FG_RX. Select a bare wire: **Record** its net.
     3. Still on Sheet2, add a local label "P2_UNSAVED" on a free wire end (do not save), select it, press
-       **Physics window**. **Record:** the banner (expected "unsaved schematic change: /MaD_Edge_Sheet2/P2_UNSAVED not in
-       the saved sheet"; headless, a local label added to buck's root sheet took KiCad's name `/P2_UNSAVED`). Close
-       MaD_Edge without saving.
-17. **Selecting SW's copper.** (Item 3.) Back on `OWNER/flat/buck` in the PCB editor, press **Verify physics** (the
-    window's verdicts become live). Select one SW track and the SW via (shift-click), press **Physics window**.
-    **Record:** the rows (expected Net(SW), Path(SW:U1.SW>L1.1), Under(U1)) and their verdict column (expected
-    "(live fast)").
-18. **Pick in order.** (Item 4.) Press **Pick in order** in the window. In the PCB editor click, one at a time, pad 2
-    of J_IN, pad 2 of C_IN2, pad 1 of U1 (each click selecting that pad alone). Press **Pick in order** again.
-    **Record:** the scope line (expected "pads J_IN:2, C_IN2:2, U1:1", in that order) and whether polling while you
-    clicked was smooth.
-19. **Adding a Path from those pads.** (Item 5.) Press **Add…**. The first offer should be
-    `Path(GND, J_IN:2, C_IN2:2, U1:1)`. Type `amps = 1` in the fields box and a source, press **Add**.
-    **Record:** the status line (`wrote buck.physics.star:N`), the new last line of `OWNER/flat/buck/buck.physics.star`
-    (expected `Path("GND", "J_IN.2", "C_IN2.2", "U1.GND", amps = 1, source = "…")`), and that the new row shows
-    `temp_rise_c` as owed. Headless the same add gave `pcbc check` exactly one new fact, `path.no_temp_rise`.
+       **Physics window**. **Record:** the attention rows (expected "unsaved schematic change:
+       /MaD_Edge_Sheet2/P2_UNSAVED not in the saved sheet" and "unsaved schematic edits: pcbc reads the saved sheet and
+       project"). Close MaD_Edge without saving.
+17. **Selecting SW's copper, and what is confirmed.** (Item 3.) Back on `OWNER/flat/buck` in the PCB editor, press
+    **Check**. Select one SW track and the SW via (shift-click), press **Physics window**.
+    **Record:** the rows (expected Net SW, Path on SW: U1.SW → L1.1, Under U1, with no file or line on any row), each
+    statement's counts (e.g. "1 FAIL · 1 pass"), and the run strip's first line (expected "Verdicts: Check · live
+    board, saved sheet and project · <time> · current"). The Path's `current` row reads Required "≥ 0.781437 mm",
+    Measured "0.5 mm", Status FAIL. Select it: the detail pane gives "required ≥ 0.781437 mm · measured 0.5 mm", pcbc's
+    reason word for word, its checker and evidence, and last "Path(SW:U1.SW>L1.1), stated at buck.physics.star:28".
+    Whether the words and colours match (FAIL red and bold, pass green, not checked grey). No row is a clearance or a
+    separation: KiCad's DRC decides those, and its findings are under Findings (§37.17 item 11).
+18. **Pick pads in order.** (Item 4.) Press **Add requirement…**, pick Path, then **Pick pads in order** in the detail
+    pane. In the PCB editor click, one at a time, pad 2 of J_IN, pad 2 of C_IN2, pad 1 of U1 (each click selecting
+    that pad alone). Press **Pick pads in order** again.
+    **Record:** the stations (expected GND, J_IN:2, C_IN2:2, U1:1, in that order) and whether polling was smooth.
+19. **Adding a Path from those pads.** (Item 5.) In the Add page's fields type `1` beside `amps` and a source, press
+    **Add**. **Record:** Activity's row ("Add Path(…) · written buck.physics.star:N; rules written; …; Check queued"),
+    the new last line of `OWNER/flat/buck/buck.physics.star` (expected `Path("GND", "J_IN.2", "C_IN2.2", "U1.GND", amps
+    = 1, source = "…")`), that the new statement shows `temp_rise_c` as owed, and that a Check then ran by itself
+    (decision 3).
 20. **A box and a footprint.** (Item 6.) Drag a box over a 5V track and C_OUT1's two pads, press **Physics
     window**: expected scope "nets 5V, GND; pads C_OUT1:1, C_OUT1:2" (a box over a footprint's pads and its body
-    selects the footprint, §34.3.2; if so, record that instead) and rows Ground(GND), Rail(5V), the two 5V Paths and
-    Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2), which runs through two GND pads. Select L1's footprint alone: expected "nets
-    5V, SW; parts L1". **Record** both scope lines and the first one's rows.
+    selects the footprint, §34.3.2; if so, record that instead) and rows Ground GND, Rail 5V, the two Paths on 5V and
+    Loop C_IN1.1 → U1.VIN → U1.GND → C_IN1.2. Select L1's footprint alone: expected "nets 5V, SW; parts L1". **Record** both
+    scopes and the first one's rows.
 21. **A model edit shows within a second.** (Item 7.) With the window open on the whole file, in Terminal append a
     comment to `OWNER/flat/buck/buck.physics.star`, then to `OWNER/flat/buck/h2h_2026_11.star`.
-    **Record:** whether the window redraws within about a second each time (the status line's closure changes), and
-    that the banner "KiCad's rules are stale: Sync rules" appears (item 10's second half). Headless, the window polls
-    every 0.25 s and read and drew a change in 0.11 s. Then:
-    1. Append the line `this is not starlark (` to `buck.physics.star`. **Record:** the banner (expected "The physics
-       file has an error: load.syntax (error) at buck.physics.star:N: …") and that the Physics tab is empty. Take the
-       line out again: the rows come back.
-    2. In the PCB editor widen any track (Properties, do not save). **Record:** whether "unsaved edits (board): pcbc
-       reads the saved files" shows within about a second with no button pressed, and whether it goes after Edit >
-       Undo (KiCad may keep the board marked modified; it goes at the latest when a file changes or a button is
-       pressed). Save nothing.
-22. **A stale write is refused.** (Item 8.) Select Net(SW)'s `volts` row, press **Set…**, type `13` and a source,
-    but before pressing **Set** append a comment to `buck.physics.star` in Terminal (the window reads its rows again
-    behind the dialog; the write still goes against the rows the dialog was opened on). Press **Set**.
-    **Record:** the message (expected `edit.conflict`), that the file holds your comment and no `volts = 13`, and
-    that the rows were read again.
-23. **Jumps.** (Item 9.) Select the row Path(SW:U1.SW>L1.1), press **Jump** with the scope taken from the PCB editor:
-    **Record** whether the PCB editor zooms to U1 pad 2 and L1 pad 1 and highlights SW. Press the schematic's
-    **Physics window** (nothing selected), select the same row, press **Jump**: **Record** whether the schematic zooms
-    to U1's SW pin. In the Findings tab (after Verify physics) select a pcbc row with a place and press **Jump**.
-    Headless every jump's items were found and `FocusOnItems` refused only because there is no GUI.
+    **Record:** whether the window redraws within about a second each time (state.json's `closure` changes), that the
+    run strip's first line ends "STALE: the physics file changed since" and every check is grey with "(stale: physics
+    changed)", and that the attention row "KiCad's rules are stale" appears (item 10's second half). Then:
+    1. Append the line `this is not starlark (` to `buck.physics.star`. **Record:** the attention row (expected "The
+       physics file has an error: load.syntax (error) at buck.physics.star:N: …") and that Requirements is empty.
+       Take the line out again: the rows come back.
+    2. Press **Check**, then in the PCB editor widen any track (Properties, do not save). **Record:** whether the
+       checks turn grey with "(board edited since)" and the record line ends "the board was edited since" with no
+       button pressed. (The window reads the live board when KiCad's modified flag changes; an edit to a board
+       already marked modified shows at the next Check, §37.17.) Save nothing.
+22. **A stale write is refused.** (Item 8.) Select Net(SW)'s `volts` row, type `13` in Value and a source, but before
+    pressing **Set** append a comment to `buck.physics.star` in Terminal. Within a second the form says "the physics
+    file changed since this edit began (…→…): Set will be refused as edit.conflict" and keeps your text. Press **Set**.
+    **Record:** the red line under the form (expected `edit.conflict: …`), your text still in the form, that the file
+    holds your comment and no `volts = 13`, and **Start again**, which binds the form afresh.
+23. **Jumps.** (Item 9.) Select the row Path(SW:U1.SW>L1.1), press **Jump** in the detail pane (or double-click the
+    row) with the scope taken from the PCB editor: **Record** whether the PCB editor zooms to U1 pad 2 and L1 pad 1
+    and highlights SW. Press the schematic's **Physics window** (nothing selected), select the same row, press
+    **Jump**: **Record** whether the schematic zooms to U1's SW pin. In the Findings tab select a pcbc row with a place
+    and press Return (or double-click). Then pick From: KiCad DRC and jump to one of KiCad's findings on pcbc's copy.
 24. **A window write reaches KiCad's DRC.** (Item 10.) Set Net(SW)'s `volts` to 13 with a source. Within 2 s,
-    `OWNER/flat/buck/buck.kicad_dru`'s canary line should carry the closure's 12 digits the status line shows.
-    **Record:** that, and Inspect > Design Rules Checker > Run DRC: the canary message names the new physics hash.
-    Then set it back to 12 with its old source (the Set dialog shows it).
+    `OWNER/flat/buck/buck.kicad_dru`'s canary line should carry the physics closure's first 12 digits (state.json's
+    `closure`). **Record:** that, and Inspect > Design Rules Checker > Run DRC: the canary message names the new
+    physics hash. Then set it back to 12 with its old source, which **Use the source now** copies in.
 25. **A second press raises the window and applies its scope.** (Item 11.) With the window behind KiCad, select SW's
     copper and press **Physics window** again. **Record:** whether no second window opened, the window came to the
-    front, and its scope became SW's within about a second.
+    front, and its scope became SW's within about a second, with Requirements and its first row selected.
 26. **Both editors.** (Item 13.) Select L1 in the schematic editor and U1 in the PCB editor. Press the schematic's
     **Physics window**: **Record** the scope (expected "parts L1"); press the PCB editor's: expected "nets …; parts U1".
 27. **Locate pcbc after a restart; the window after the project closes.** (Items 14, 15.)
     1. If step 0.5 found pcbc without asking, rename `~/.cargo/bin/pcbc` aside for this step (or skip it). Press
-       **Physics window**: the banner "no pcbc binary at …: Locate pcbc" shows; locate the binary. Quit KiCad, start it,
-       open `OWNER/flat/buck`, press **Physics window**. **Record:** that it opened its rows with no question (the path is
-       in `pcbc.json` under KiCad's plugin settings). Put the binary back.
+       **Physics window**: the attention row "no pcbc binary at …" with **Locate pcbc** shows; locate the binary.
+       Quit KiCad, start it, open `OWNER/flat/buck`, press **Physics window**. **Record:** that it opened its rows with
+       no question (the path is in `pcbc.json` under KiCad's plugin settings). Put the binary back.
     2. With `OWNER/buck`'s window open, close the project in KiCad (File > Close). Expected within about a second: the
-       banner "No KiCad editor has this window's project open: …", and **Verify physics** in the window stops with
-       "KiCad has no board open (this window's project is …/owner/buck): nothing was done", never a traceback. Then
-       open `OWNER/flat/buck` and its PCB editor (its board is also `buck.kicad_pcb`). Expected: the banner "KiCad has
-       another project open (…/owner/flat/buck), not this window's: …", and **Verify physics**, **Full check**, **Sync
-       rules**, **Jump** and **Pick in order** in `OWNER/buck`'s window each stop with "KiCad's open board is another
-       project's (…/owner/flat/buck/buck.kicad_pcb), not this window's (…/owner/buck): nothing was done in either
-       project". **Record:** the banners, the stops, and that neither project's `.pcbc/verify/live/` changed and no DRC
-       ran on flat/buck (its markers are as before).
+       attention row "No KiCad editor has this window's project open: …", and **Check** stops, its Activity row
+       "stopped: KiCad has no board open (this window's project is …/owner/buck): nothing was done", never a
+       traceback. Then open `OWNER/flat/buck` and its PCB editor (its board is also `buck.kicad_pcb`). Expected: the
+       attention row "KiCad has another project open (…/owner/flat/buck), not this window's: …", and **Check**, **Sync
+       rules**, **Jump** and **Pick pads in order** in `OWNER/buck`'s window each stop with "KiCad's open board is
+       another project's (…/owner/flat/buck/buck.kicad_pcb), not this window's (…/owner/buck): nothing was done in
+       either project". **Record:** the rows, the stops, and that neither project's `.pcbc/verify/live/` changed.
     3. Quit KiCad with the window open. Expected: the window closes within a second, and the log of the action that
        opened it (`$TMPDIR/pcbc-kicad/window-pcb.log` for the PCB editor's Physics window) has the line "the physics
        window ends: the KiCad that opened it (pid …) has quit".
        Start KiCad, open the project and press **Physics window**. **Record:** whether the old window closed, that
        log line, and whether the press opened a new window (not "handed to the project's physics window").
+
+## The redesign's own items (docs/window-redesign.md, §37.17)
+
+28. **Cancel.** On `OWNER/MaD_Edge` press **Check** and, while the run strip says step 2, press **Cancel**.
+    **Record:** that the run stops within a second or two, Activity's row "cancelled at step 2 of 3", no `kicad-cli`
+    left running (Activity Monitor), and that the verdicts and Findings are the previous Check's.
+29. **A write during a Check.** Press **Check**; while it runs, Set a field. **Record:** that the Set is written at once
+    (Activity), the run strip's second line says "queued: Check (after the write: …)", and the queued Check runs when
+    the first ends.
+30. **A request's round trip, as an agent beside you would make it.** In Terminal, write
+    `OWNER/flat/buck/.pcbc/window.request/a-1.json` holding
+    `{"schema": "pcbc.window.request/1", "id": "a-1", "action": "set", "key": "Net(EN).volts", "value": "3.3", "cite": "checklist step 30", "expect": "<closure from state.json>"}`.
+    **Record:** `OWNER/flat/buck/.pcbc/window/response/a-1.json` going from queued or running to done, the Activity
+    row "by a-1", and the Check that follows. Then write a-2 with `"action": "remove", "key": "Net(EN)"` and the new
+    closure: **Record** that a-2's answer is `awaiting_owner` and the detail pane asks "A request asks: Remove
+    Net(EN) …?"; press **Keep**: a-2 is `declined`.
+31. **Sync rules' Apply is yours.** Press **Sync rules**. **Record:** the detail pane's list under "Sync rules will make
+    these changes in KiCad's open project:", the warning below it that Ctrl+Z does not undo these changes and closing
+    without saving does not discard them, naming the project's `.kicad_pro` (§37.19), and that nothing is pushed until
+    **Apply**.
+    **Discard** answers a request's sync `declined`.
+32. **Accessibility.** With Accessibility Inspector (Xcode > Open Developer Tool) on the window: **Record** that the
+    Check button's identifier is `pcbc.action.check`, Requirements is an AXOutline whose rows (AXRow) carry each
+    cell's whole text, and the run strip's line (`pcbc.run`) holds its text as its value. Measured in-process in
+    §37.17: buttons and text fields are exposed through their cells, which carry the ids.
 
 When you are done, remove `~/Documents/KiCad/10.99/plugins/pcbc-kicad` if you do not want the buttons, and untick
 Enable KiCad API if you want it off again; pcbc changes neither.

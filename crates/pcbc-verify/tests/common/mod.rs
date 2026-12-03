@@ -59,6 +59,7 @@ pub fn opts() -> Options {
         baseline: None,
         kicad: Err(Box::new(pcbc_model::Fact::error("sch.no_kicad", "a full run's circuit is the arbiter's"))),
         board: None,
+        progress: false,
     }
 }
 

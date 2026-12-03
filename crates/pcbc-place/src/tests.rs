@@ -668,9 +668,9 @@ Path("SIG", "U1.IN", "J2.P1", length_mm = 10, source = "x")"#;
     assert!((b - 5.0).abs() < 1e-9, "{b}");
 }
 
-/// A Bus's (or a Pair's) length budget holds each member: a member of more than two pads by its one Path's stations,
-/// with a verdict of its own (refutation round 4: such members were dropped and a Pair's length had no verdict).
-/// Fails when a member of more than two pads is skipped.
+/// A Bus's (or a Pair's) length budget holds each member: a member of more than two pads by its one Path's stations
+/// (refutation round 4: such members were dropped). Its length is KiCad DRC's, no verdict (§37.18): placement's bound
+/// is an error fact. Fails when a member of more than two pads is skipped.
 #[test]
 fn a_bus_members_length_is_bounded_through_its_path() {
     let extra = r#"DUAL = part("parts/dual")
@@ -680,9 +680,8 @@ Bus("SIG", "OUT", length_mm = 1, source = "x")"#;
     let core = "Place(\"U1\", at=(10, 10))\nPlace(\"J2\", at=(21, 9.5))\nPlace(\"J1\", at=(10, 30))\n";
     let (out, _) = run_with(&board(extra, RAIL), core, &dual_files());
     let f = out.facts.iter().find(|f| f.code == "place.length_bound").unwrap_or_else(|| panic!("{:#?} {:#?}", out.facts, out.record.lengths));
-    assert!(f.message.starts_with("Bus("), "{f:?}");
-    let v = out.verdicts.iter().find(|v| v.property == pcbc_model::Property::Length && v.req.starts_with("Bus(")).expect("a Bus length verdict");
-    assert_eq!((v.status, v.stage), (pcbc_model::Status::Fail, pcbc_model::Stage::Place));
+    assert!(f.message.starts_with("Bus(") && f.is_error(), "{f:?}");
+    assert!(out.verdicts.iter().all(|v| !v.req.starts_with("Bus(") || v.property == pcbc_model::Property::Statement), "{:#?}", out.verdicts);
 }
 
 /// A fiducial whose corner spot is blocked walks inward only as far as the inset from the far side: a keep-out across

@@ -182,7 +182,10 @@ fn compile_text_speaks_the_jsons_words_and_hides_nothing() {
     assert!(text.contains("clearance [GND] to [BOOT]: volts 19.36 V"), "{text}");
     let sw = ratings.iter().find(|l| l.contains("pin_volts_max[SW]")).unwrap();
     assert!(sw.contains(": pass (12.36 V"), "{sw}");
-    assert!(text.contains("verdicts:\n") && text.contains("Rail(VIN) clearance: not_checked at verify"), "{text}");
+    assert!(text.contains("verdicts:\n") && text.contains("Rail(VIN) tolerance: not_checked at verify"), "{text}");
+    // A clearance is KiCad DRC's, no verdict (§37.18): BOOT, which states only its volts, ends in its statement verdict.
+    assert!(!text.contains(") clearance: "), "{text}");
+    assert!(text.contains("NetReq(BOOT) statement: not_checked at spec: not judged: it states no property pcbc judges: its clearance is KiCad DRC's, beside pcbc"), "{text}");
     let (_, doc) = compile("buck/buck.star");
     let sw =
         doc["compiled"]["ratings"].as_array().unwrap().iter().find(|r| r["rating"] == "pin_volts_max[SW]").unwrap();

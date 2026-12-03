@@ -492,7 +492,7 @@ fn show_gives_the_rows_the_rules_and_the_scope() {
     );
     assert_eq!((doc["circuit"]["record"].as_str(), doc["kicad_rules"]["state"].as_str()), (Some("equal"), Some("absent")));
     let sha = doc["closure"]["sha"].as_str().unwrap().to_string();
-    let canary = |h: &str| format!("(version 1)\n# pcbc begin 000000000000\n(rule \"pcbc canary: KiCad checks 0 of 1 physics requirements here (0 are GAP); 1, and part proving, ratings and circuit needs, are judged only by Verify physics [physics {h}]\"\n  (constraint assertion \"A.Reference != 'C1'\"))\n# pcbc end\n");
+    let canary = |h: &str| format!("(version 1)\n# pcbc begin 000000000000\n(rule \"pcbc canary: KiCad checks 0 of 1 physics requirements here (0 are GAP); 1, and part proving, ratings and circuit needs, are judged only by pcbc's Check [physics {h}]\"\n  (constraint assertion \"A.Reference != 'C1'\"))\n# pcbc end\n");
     std::fs::write(p.dir.join("buck.kicad_dru"), canary(&sha[..12])).unwrap();
     assert_eq!(show(&p)["kicad_rules"], serde_json::json!({ "state": "current", "physics": &sha[..12] }));
     std::fs::write(p.dir.join("buck.kicad_dru"), canary("0123456789ab")).unwrap();

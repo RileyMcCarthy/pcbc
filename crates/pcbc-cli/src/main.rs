@@ -217,6 +217,10 @@ enum Command {
         /// revision (its tree verified in the same mode). The exit code is then 1 only on a regression.
         #[arg(long)]
         baseline: Option<String>,
+        /// Name each phase on stderr as it starts ("pcbc verify: phase <i> of <n>: <name>"), for the KiCad plugin's
+        /// run strip. The record is the same.
+        #[arg(long)]
+        progress: bool,
         #[arg(long)]
         json: bool,
     },
@@ -436,8 +440,8 @@ fn main() -> ExitCode {
             draw(&board, DrawCall { net, pts, layer, width, link, via_drill, via_diameter, dry }, json)
         }
         Command::Rip { board, targets, dry, json } => rip(&board, &targets, dry, json),
-        Command::Verify { project, physics, board, record_dir, fast, keep_run, kicad_timeout, baseline, json } => {
-            verify(&project, physics.as_deref(), VerifyCall { fast, keep_run, timeout: kicad_timeout, baseline, board, record_dir }, json)
+        Command::Verify { project, physics, board, record_dir, fast, keep_run, kicad_timeout, baseline, progress, json } => {
+            verify(&project, physics.as_deref(), VerifyCall { fast, keep_run, timeout: kicad_timeout, baseline, board, record_dir, progress }, json)
         }
         Command::Fab { .. } => not_yet("fab", "7"),
         Command::Build { .. } => not_yet("build", "2-7"),
@@ -1208,6 +1212,7 @@ struct VerifyCall {
     baseline: Option<String>,
     board: Option<PathBuf>,
     record_dir: String,
+    progress: bool,
 }
 
 /// `pcbc verify` (§25.10, §32.8, §34.6): the record and the review lens written into the project's record directory,
@@ -1225,7 +1230,15 @@ fn verify(project: &Path, physics: Option<&Path>, call: VerifyCall, json: bool) 
         Some(Err(f)) => pcbc_verify::Judged::NoKicad(f.clone()),
     };
     let baseline = call.baseline.as_deref().map(pcbc_verify::Baseline::named);
-    let opts = pcbc_verify::Options { keep_run: call.keep_run, version: VERSION.into(), build: BUILD.into(), baseline, kicad: pcbc_ext::circuit::kicad(), board: call.board };
+    let opts = pcbc_verify::Options {
+        keep_run: call.keep_run,
+        version: VERSION.into(),
+        build: BUILD.into(),
+        baseline,
+        kicad: pcbc_ext::circuit::kicad(),
+        board: call.board,
+        progress: call.progress,
+    };
     let v = pcbc_verify::verify(project, physics, judged, &opts);
     let dir = if project.is_dir() { project.to_path_buf() } else { project.parent().map(Path::to_path_buf).unwrap_or_default() };
     let mut write_fact = None;

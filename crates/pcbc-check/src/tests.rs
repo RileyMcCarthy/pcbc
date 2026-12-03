@@ -551,9 +551,11 @@ fn isolation_takes_peak_and_rms_apart() {
     let both = board("Isolation(a = [\"VIN\"], b = [\"3V3\"], volts = 400, volts_rms = 283, insulation = \"basic\", source = \"x\")\n");
     let r = check(&both);
     let iso: Vec<_> = r.verdicts.iter().filter(|v| v.req.starts_with("Isolation")).collect();
-    assert_eq!(iso.iter().map(|v| v.property).collect::<Vec<_>>(), [Property::Clearance, Property::Creepage]);
-    // With the environment given, compile derives no IEC 60664-1 spacing yet, so no later stage has a limit to
-    // hold: the verdict says so instead of naming KiCad DRC.
+    // An Isolation's clearance and creepage are KiCad DRC's (§37.18): pcbc judges nothing of it, so its one verdict is
+    // the statement's, saying why.
+    assert_eq!(iso.iter().map(|v| v.property).collect::<Vec<_>>(), [Property::Statement]);
+    // With the environment given, the statement verdict says DRC holds the spacing, and that compile derives no IEC
+    // 60664-1 spacing for it yet.
     let env = format!("{HEAD}Isolation(a = [\"VIN\"], b = [\"3V3\"], volts = 400, volts_rms = 283, insulation = \"basic\", source = \"x\")\n")
         .replace("Board(fab = jlcpcb_2l_1oz)", "Board(fab = jlcpcb_2l_1oz, pollution_degree = 2, overvoltage_category = 2, source = \"x\")");
     let d = load(&[
@@ -564,11 +566,13 @@ fn isolation_takes_peak_and_rms_apart() {
     ]);
     let r = check(&d);
     let iso: Vec<_> = r.verdicts.iter().filter(|v| v.req.starts_with("Isolation")).collect();
-    assert_eq!(iso.len(), 2, "{:#?}", r.facts);
-    for v in iso {
-        assert_eq!(v.stage, Stage::Compile, "{v:?}");
-        assert!(v.reason.starts_with("not derived:") && !v.reason.contains("DRC"), "{}", v.reason);
-    }
+    assert_eq!(iso.len(), 1, "{:#?}", r.facts);
+    assert_eq!((iso[0].property, iso[0].stage), (Property::Statement, Stage::Spec));
+    assert!(
+        iso[0].reason.contains("its clearance and creepage are KiCad DRC's") && iso[0].reason.contains("does not derive an Isolation's spacing yet"),
+        "{}",
+        iso[0].reason
+    );
 }
 
 #[test]

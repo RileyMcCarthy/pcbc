@@ -1,12 +1,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The plugin's steps (docs/rust-architecture.md §34.3, §34.5, §34.6), with no window: what a pressed action hands the
-window (its project, and the scope of its editor's selection), the three checks, the rules write after a physics
-write, and a row's jump. Each asks KiCad through `actions`, runs the pcbc binary, decides through `shim` and returns
-plain values or a `Result` the window shows. The only files they write are under the project's `.pcbc/` (the live
-board) and what pcbc itself writes; none of the owner's project files, no commit and no marker."""
+"""The plugin's steps (docs/rust-architecture.md §34.3, §34.5, §34.6, docs/window-redesign.md §4), with no window:
+what a pressed action hands the window (its project, and the scope of its editor's selection), the one Check, Sync
+rules as its plan and its apply, the rules write after a physics write, and a row's jump. Each asks KiCad through
+`actions`, runs the pcbc binary, decides through `shim` and returns plain values or a `Result`. Every KiCad call goes
+through `ipc`, a callable that runs a function of the client where the client's one owner runs it (the window's IPC
+thread; `inline(client)` runs it here). The only files they write are under the project's `.pcbc/` (the live board)
+and what pcbc itself writes; none of the owner's project files, no commit, no marker and no KiCad DRC task."""
+import hashlib
 import os
+import signal
 import subprocess
 import tempfile
+import threading
 import time
 
 import actions
@@ -14,24 +19,81 @@ import shim
 from kiapi.client import Refused
 
 
-class Result:
-    """What an action found: its rows (pcbc's findings, then KiCad's markers), notes (what was not done, and why),
-    pcbc's document, and the time each step took."""
+def inline(client):
+    """An `ipc` that runs each call here, on `client`: for the tests and for a press with no window."""
+    return lambda fn: fn(client)
 
-    def __init__(self, action, project, board):
+
+class Result:
+    """What an action found: notes (what was not done, and why), pcbc's document, Sync's plan and its list, what was
+    pushed, the live board's sha a Check judged, and the time each step took."""
+
+    def __init__(self, action, project, board, stem=None):
         self.action = action
         self.project = project
         self.board = board
+        self.stem = stem
         self.summary = ""
-        self.rows = []
         self.notes = []
         self.doc = None
         self.plan = None
+        self.live = None
+        self.lines = []
         self.pushed = []
+        self.live_sha = None
+        self.steps = None
+        self.progress = None
         self.timing_ms = {}
 
     def timed(self, step, t0):
         self.timing_ms[step] = round((time.perf_counter() - t0) * 1e3, 1)
+
+
+class Cancelled(Exception):
+    """An action the owner (or a request) cancelled; the message names it."""
+
+
+class Cancel:
+    """Cancel for a running action (docs/window-redesign.md §4): set at once from any thread. Each pcbc it runs is in
+    a process group of its own, which Cancel terminates whole, KiCad's CLI children included; pcbc writes its record
+    through a staging directory renamed into place under its lock, so the record before survives."""
+
+    def __init__(self):
+        self._set = threading.Event()
+        self._lock = threading.Lock()
+        self._procs = set()
+
+    def set(self):
+        with self._lock:
+            self._set.set()
+            procs = list(self._procs)
+        for p in procs:
+            _terminate(p)
+
+    def is_set(self):
+        return self._set.is_set()
+
+    def attach(self, p):
+        with self._lock:
+            self._procs.add(p)
+            now = self._set.is_set()
+        if now:
+            _terminate(p)
+
+    def detach(self, p):
+        with self._lock:
+            self._procs.discard(p)
+
+    def check(self, what):
+        if self.is_set():
+            raise Cancelled(what)
+
+
+def _terminate(p):
+    try:
+        os.killpg(p.pid, signal.SIGTERM)
+    except (ProcessLookupError, PermissionError):
+        pass
 
 
 def own_dir(project):
@@ -45,25 +107,51 @@ def own_dir(project):
     return own
 
 
-def write_atomic(path, text):
+def write_atomic(path, text, what="the live board"):
     """`text` at `path`, through a file beside it renamed over it; a write the system refuses stops the action."""
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".live-")
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".new-")
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
         os.replace(tmp, path)
     except OSError as e:
-        raise shim.Stop(f"the live board was not written to {path}: {e}") from None
+        raise shim.Stop(f"{what} was not written to {path}: {e}") from None
 
 
-def run_pcbc(argv, command, env=None):
-    """pcbc's JSON document (`shim.pcbc_result`); a binary the system cannot run stops the action."""
+def run_pcbc(argv, command, env=None, cancel=None, on_line=None):
+    """pcbc's JSON document (`shim.pcbc_result`); a binary the system cannot run stops the action. pcbc runs in a
+    process group of its own, so `cancel` (a `Cancel`) can end it with its children, and raises `Cancelled` once it
+    has; each line pcbc writes to stderr goes to `on_line` as it comes."""
     try:
-        p = subprocess.run(argv, capture_output=True, text=True, env=shim.pcbc_env(env if env is not None else os.environ))
+        p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace",
+                             env=shim.pcbc_env(env if env is not None else os.environ), start_new_session=True)
     except OSError as e:
         raise shim.Stop(f"pcbc at {argv[0]} could not be run: {e}") from None
-    return shim.pcbc_result(p.returncode, p.stdout, p.stderr, command)
+    if cancel is not None:
+        cancel.attach(p)
+    err = []
+
+    def drain():
+        for line in p.stderr:
+            err.append(line)
+            if on_line is not None:
+                on_line(line.rstrip("\n"))
+
+    reader = threading.Thread(target=drain, name="pcbc-stderr", daemon=True)
+    reader.start()
+    try:
+        out = p.stdout.read()
+        p.wait()
+        reader.join()
+    finally:
+        p.stdout.close()
+        p.stderr.close()
+        if cancel is not None:
+            cancel.detach(p)
+    if cancel is not None:
+        cancel.check(f"pcbc {command}")
+    return shim.pcbc_result(p.returncode, out, "".join(err), command)
 
 
 def documents(client, kind="pcb"):
@@ -140,9 +228,10 @@ def selection_scope(client, editor, doc):
 
 
 def request(client, action, editor):
-    """What a pressed action hands the window: its project, and the request (the action, the editor, the scope of
-    the editor's selection for the Physics window; an empty scope otherwise). A selection KiCad refuses (busy, or no
-    GUI) leaves the scope empty and says why."""
+    """What a pressed action hands the window: its project, and the request in the one format (`pcbc.window.request/1`:
+    its id, the action, and for the Physics window the editor and the scope of the editor's selection). A selection
+    KiCad refuses (busy, or no GUI) leaves the scope empty and says why. Check and Sync rules act in the window's
+    editor; the press names its editor all the same, which the window's first request takes."""
     path, stem, doc = editor_project(client, editor)
     scope = shim.empty_scope()
     if action == "window":
@@ -150,7 +239,7 @@ def request(client, action, editor):
             scope = selection_scope(client, editor, doc)
         except Refused as e:
             scope["notes"].append(shim.refusal(e.command, e.status, e.message))
-    return path, stem, {"action": action, "editor": editor, "scope": scope}
+    return path, stem, {"id": f"kicad-{time.time_ns()}-{os.getpid()}", "action": action, "editor": editor, "scope": scope}
 
 
 def jump(client, editor, names, board, sheet):
@@ -199,66 +288,112 @@ def jump(client, editor, names, board, sheet):
     return len(kiids)
 
 
-def verify_physics(client, pcbc, project, env=None):
-    """Verify physics in the window of `project` (§34.6): the live board through `SaveDocumentToString` into
-    `.pcbc/live/`, fast verify of it on the saved project, then KiCad's DRC as a task; pcbc's findings first, then
-    KiCad's markers. A DRC KiCad refuses (routing, a DRC already running) leaves pcbc's findings and says why. The task
-    runs only on a board that holds no DRC exclusion: it keeps only the exclusions whose violation it reports again,
-    and KiCad writes what it kept to `.kicad_pro` at the next save or close (§34.1), so on a board with exclusions the
-    window says so instead. KiCad's open board must be the window's project's (`window_board`)."""
-    t0 = time.perf_counter()
+def jump_finding(client, project, uuids):
+    """A finding's jump (§34.6): `FocusOnItems` on its board items, in the window's board."""
+    if not uuids:
+        raise shim.Stop("this finding has no place on the board")
+    board = window_board(client, project)[2]
+    actions.focus(client, actions.document("pcb", board_filename=board), uuids)
+    return len(uuids)
+
+
+# The steps of each action the run strip counts (docs/window-redesign.md §4 Steps). A Check's steps are the board read,
+# pcbc verify's phases as it names them (`verify --progress`: pcbc_verify::PHASES_FULL, eight in a full run), and the
+# rows read again; with a pcbc that names no phase, its run is one step.
+BOARD_STEP = "reading the live board from KiCad"
+ROWS_STEP = "reading the rows again"
+VERIFY_STEP = "pcbc verify: the circuit from KiCad's export, the judge, KiCad's ERC and DRC on pcbc's copy"
+FULL_PHASES = 8
+CHECK_STEPS = (BOARD_STEP, VERIFY_STEP, ROWS_STEP)
+SYNC_STEPS = ("compile --write-rules", "KiCad reads the rules", "plan", "waiting for your Apply", "push", "reading the rows again")
+WRITE_STEPS = ("pcbc spec", "rules write", "reading the rows again")
+
+
+def _no_step(_i, _n, _name, _key=None):
+    pass
+
+
+def progress_supported(pcbc, env=None):
+    """Whether this pcbc names its phases as it runs (`verify --progress`, read from `pcbc verify --help`): a pcbc
+    built before it does not, and its Check is then one step."""
+    try:
+        p = subprocess.run([pcbc, "verify", "--help"], capture_output=True, text=True, env=shim.pcbc_env(env if env is not None else os.environ), timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return "--progress" in p.stdout
+
+
+def live_board_text(client, project):
+    """(project directory, stem, board file, the live board's text): the window's own board as KiCad holds it now
+    (`SaveDocumentToString`), or a stop naming both projects (§34.3.1)."""
     path, stem, board = window_board(client, project)
-    r = Result("Verify physics", path, board)
+    return path, stem, board, actions.board_text(client, board)
+
+
+def board_sha(text):
+    """The sha pcbc records of a board it judged (the sha256 of the file's bytes, pcbc_verify `live_board`)."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def check(ipc, pcbc, project, env=None, on_step=_no_step, cancel=None, progress=None):
+    """Check in the window of `project` (docs/window-redesign.md decision 1, §34.6): KiCad's live board through
+    `SaveDocumentToString` into `.pcbc/live/`, then pcbc verify's one mode on it (the circuit from KiCad's export of the
+    saved sheet, KiCad's ERC, DRC and parity on pcbc's isolated copy under the compiled rules), its record under
+    `.pcbc/verify/live`. No KiCad DRC runs in the owner's session, so no marker reaches the open board and no DRC
+    exclusion is dropped (§37.16). KiCad's open board must be the window's project's (`window_board`).
+    `on_step(i, n, words, key)` is told each step as it starts: with `progress` (`progress_supported`, asked here after
+    the board is read when None, so pcbc runs only for the window's own board; `r.progress` holds the answer), each of
+    pcbc's phases as pcbc names it, `key` the phase's name in the record's `timing_ms`. The caller reads the rows again,
+    the last step (`r.steps`)."""
+    steps = 2 + (1 if progress is False else FULL_PHASES)
+    t0 = time.perf_counter()
+    on_step(1, steps, BOARD_STEP, "board")
+    path, stem, board, text = ipc(lambda c: live_board_text(c, project))
+    r = Result("Check", path, board, stem)
     try:
         own_dir(path)
     except OSError as e:
         raise shim.Stop(f"{os.path.join(path, '.pcbc')} was not made: {e}") from None
-    write_atomic(os.path.join(path, shim.live_board(stem)), actions.board_text(client, board))
+    write_atomic(os.path.join(path, shim.live_board(stem)), text)
+    r.live_sha = board_sha(text)
     r.timed("board", t0)
+    if cancel is not None:
+        cancel.check("Check")
+    if progress is None:
+        progress = progress_supported(pcbc, env)
+        steps = 2 + (FULL_PHASES if progress else 1)
+    r.progress = progress
     t = time.perf_counter()
-    r.doc = run_pcbc(shim.verify_live(pcbc, path, stem), "verify", env)
-    r.timed("pcbc", t)
-    r.summary = shim.summary(r.doc)
-    r.rows = shim.pcbc_rows(r.doc)
-    t = time.perf_counter()
-    try:
-        held = actions.board_rules(client, board).get("exclusions", [])
-        if held:
-            r.notes.append(shim.drc_exclusions_held(len(held)))
-        else:
-            drc = actions.run_drc(client, board)
-            if isinstance(drc, tuple):
-                r.notes.append(shim.drc_failed(*drc))
-            else:
-                r.rows.extend(shim.kicad_rows(drc))
-    except Refused as e:
-        r.notes.append(shim.drc_not_run(e.status, e.message))
-    r.timed("drc", t)
+    if progress:
+        def said(line):
+            phase = shim.progress_phase(line)
+            if phase is not None:
+                i, n, name = phase
+                r.steps = 2 + n
+                on_step(1 + i, 2 + n, shim.PHASE_WORDS.get(name, name), name)
+
+        r.steps = steps
+        r.doc = run_pcbc(shim.check_command(pcbc, path, stem, progress=True), "verify", env, cancel=cancel, on_line=said)
+    else:
+        on_step(2, steps, VERIFY_STEP, "total")
+        r.steps = steps
+        r.doc = run_pcbc(shim.check_command(pcbc, path, stem), "verify", env, cancel=cancel)
+    r.timed("verify", t)
     r.timed("total", t0)
     return r
 
 
-def full_check(client, pcbc, project, env=None):
-    """Full check in the window of `project` (§34.6): full verify of the saved project, its record under
-    `.pcbc/verify/live/`; KiCad's open board must be the window's project's (`window_board`)."""
-    t0 = time.perf_counter()
-    path, _, board = window_board(client, project)
-    r = Result("Full check", path, board)
-    r.doc = run_pcbc(shim.full_check(pcbc, path), "verify", env)
-    r.summary = shim.summary(r.doc)
-    r.rows = shim.pcbc_rows(r.doc)
-    r.timed("total", t0)
-    return r
-
-
-def _compiled(client, pcbc, path, stem, board, r, env):
-    """compile writes the rules; KiCad parses the rules file it wrote (when its board is open); the file holds the
-    block compile wrote. Notes go on `r`."""
-    r.doc = run_pcbc(shim.compile_rules(pcbc, path), "compile", env)
+def _compile(pcbc, path, r, env, cancel=None):
+    """compile writes the rules (§34.5 step 1); its facts on the rules and the project go on `r`."""
+    r.doc = run_pcbc(shim.compile_rules(pcbc, path), "compile", env, cancel=cancel)
     r.summary = f"rules written: {', '.join(os.path.basename(w) for w in r.doc.get('written', [])) or 'none changed'}"
     r.notes.extend(shim.sync_facts(r.doc))
+
+
+def _rules_read(ipc, path, stem, board, r):
+    """KiCad parses the rules file compile wrote (when its board is open); the file holds the block compile wrote."""
     if board is not None:
-        status, error_text = actions.custom_rules(client, board)
+        status, error_text = ipc(lambda c: actions.custom_rules(c, board))
         said = shim.rules_status(stem, status, error_text)
         if said:
             r.notes.append(said)
@@ -297,62 +432,66 @@ def _push(client, path, stem, board, r, live, board_rules):
         r.notes.append(shim.refusal(e.command, e.status, e.message))
 
 
-def sync_rules(client, pcbc, project, approve, env=None):
-    """Sync rules in the window of `project` (§34.5): compile writes the rules; KiCad parses the rules file it wrote;
-    with the project open in KiCad, the `.kicad_pro` writes compile could not make and KiCad does not already hold go
-    out live once the owner approves their list (`approve` takes the list's lines and answers yes or no; an empty list
-    asks nothing): the `pcbc:*` classes and patterns, and only where a minimum or a severity is due, the board rules
-    KiCad holds with those alone changed. KiCad's open board must be the window's project's (`window_board`): its
-    classes, patterns and board rules are KiCad's open project's, whichever that is."""
+def sync_plan(ipc, pcbc, project, env=None, on_step=_no_step, cancel=None):
+    """Sync rules' first half in the window of `project` (§34.5, docs/window-redesign.md §3 Sync review): compile
+    writes the rules; KiCad parses the rules file it wrote; with the project open in KiCad, the plan of the `.kicad_pro`
+    writes compile could not make and KiCad does not already hold, and the list the owner reads before Apply
+    (`r.lines`, empty when there is nothing to push: then nothing is asked). KiCad's open board must be the window's
+    project's (`window_board`): its classes, patterns and board rules are KiCad's open project's, whichever that is."""
     t0 = time.perf_counter()
-    path, stem, board = window_board(client, project)
-    r = Result("Sync rules", path, board)
-    _compiled(client, pcbc, path, stem, board, r, env)
+    path, stem, board = ipc(lambda c: window_board(c, project))
+    r = Result("Sync rules", path, board, stem)
+    on_step(1, len(SYNC_STEPS), SYNC_STEPS[0])
+    _compile(pcbc, path, r, env, cancel)
     r.timed("compile", t0)
+    on_step(2, len(SYNC_STEPS), SYNC_STEPS[1])
+    _rules_read(ipc, path, stem, board, r)
     if shim.open_in_kicad(r.doc):
-        live = _plan(client, path, stem, board, r)
-        lines = shim.sync_list(r.plan, stem)
-        if r.plan["lines"] and not approve(lines):
-            r.notes.append("the live changes were not applied")
-        elif r.plan["lines"]:
-            _push(client, path, stem, board, r, live, board_rules=True)
+        on_step(3, len(SYNC_STEPS), SYNC_STEPS[2])
+        r.live = ipc(lambda c: _plan(c, path, stem, board, r))
+        r.lines = shim.sync_list(r.plan, stem) if r.plan["lines"] else []
         r.notes.extend(f"not pushed: {k}" for k in r.plan["kept"])
     r.timed("total", t0)
     return r
 
 
-def rules_write(client, pcbc, path, stem, env=None):
+def sync_apply(ipc, project, r):
+    """Sync rules' second half, once the owner pressed Apply on `r.lines` (§34.5 step 2): the plan is made again, and
+    pushed only when its list is still the one approved, since KiCad may have changed under the question; otherwise
+    nothing is pushed and the new list is returned to be asked again. Returns (the new Result, pushed)."""
+    path, stem, board = ipc(lambda c: window_board(c, project))
+    fresh = Result("Sync rules", path, board, stem)
+    fresh.doc = r.doc
+    live = ipc(lambda c: _plan(c, path, stem, board, fresh))
+    fresh.lines = shim.sync_list(fresh.plan, stem) if fresh.plan["lines"] else []
+    if fresh.lines != r.lines:
+        fresh.notes.append("KiCad's project changed since the list was made: nothing was pushed; the list is new")
+        return fresh, False
+    ipc(lambda c: _push(c, path, stem, board, fresh, live, board_rules=True))
+    fresh.notes.extend(f"not pushed: {k}" for k in fresh.plan["kept"])
+    return fresh, True
+
+
+def rules_write(ipc, pcbc, path, stem, env=None):
     """The rules write after every physics write of the window (§34.3.4): compile writes the rules and KiCad parses
     them, then, with the project open, the `pcbc:*` classes and patterns go out live with no prompt, since they touch
     only pcbc's namespace; a raised minimum or severity waits for the owner's Sync. With no board of the project open
     (none, or another project's, whose classes KiCad's calls would reach), the live steps wait for the PCB editor, and
     say so."""
     t0 = time.perf_counter()
-    boards = documents(client)
+    boards = ipc(lambda c: documents(c))
     d = shim.own_doc(boards, path, "pcb")
     board = d["board_filename"] if d else None
-    r = Result("Rules write", path, board)
-    _compiled(client, pcbc, path, stem, board, r, env)
+    r = Result("Rules write", path, board, stem)
+    _compile(pcbc, path, r, env)
+    _rules_read(ipc, path, stem, board, r)
     if shim.open_in_kicad(r.doc):
         if board is None:
             r.notes.append(f"pcbc's classes go to KiCad at the next Sync rules in the PCB editor: {shim.not_open(boards, path, 'pcb')}")
         else:
-            live = _plan(client, path, stem, board, r)
-            _push(client, path, stem, board, r, live, board_rules=False)
+            live = ipc(lambda c: _plan(c, path, stem, board, r))
+            ipc(lambda c: _push(c, path, stem, board, r, live, board_rules=False))
             if shim.board_rules_due(r.plan):
                 r.notes.append("a raised minimum or severity waits for Sync rules")
     r.timed("total", t0)
     return r
-
-
-def board_lines(pcbc, path, board_file, record_dir, env=None):
-    """pcbc's `board.lines` of one board file judged on the saved project (fast verify into a record directory of the
-    window's own); None when this run wrote none (a physics file that does not load), never an earlier run's."""
-    lines = os.path.join(path, record_dir, "board.lines")
-    if os.path.exists(lines):
-        os.remove(lines)
-    run_pcbc([pcbc, "verify", path, "--board", board_file, "--fast", "--record-dir", record_dir, "--json"], "verify", env)
-    if not os.path.exists(lines):
-        return None
-    with open(lines, encoding="utf-8") as f:
-        return f.read()

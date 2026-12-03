@@ -464,7 +464,7 @@ fn a_net_no_part_drives_has_no_voltage() {
 }
 
 /// `a_clearance_not_derived_is_never_hidden_behind_those_that_are`: ±12 V and 100 V rails on four layers with no
-/// altitude: the outer clearance above 30 V is not derived, the rails' verdicts stop at compile naming it, and a fact
+/// altitude: the outer clearance above 30 V is not derived, `clearance_limits` names why for each rail, and a fact
 /// names every pair it leaves open; at 12 V alone nothing is raised.
 #[test]
 fn a_clearance_not_derived_is_never_hidden_behind_those_that_are() {
@@ -476,19 +476,21 @@ fn a_clearance_not_derived_is_never_hidden_behind_those_that_are() {
     );
     let p12_hv = row(&out, "P12", "HV");
     assert!(matches!(&p12_hv.external, Outcome::NotDerived { missing, .. } if missing == &["Board(altitude_m=)"]));
-    for rail in ["Rail(P12)", "Rail(HV)"] {
-        let v = out.verdicts.iter().find(|v| v.req == rail && v.property == Property::Clearance).unwrap();
-        assert_eq!(v.stage, Stage::Compile, "{v:#?}");
-        assert!(v.reason.contains("Board(altitude_m=)"), "{}", v.reason);
-        let ext = v.evidence.iter().find(|m| m.name.contains("external"));
-        match rail {
-            "Rail(P12)" => assert!(ext.expect("the derived rows stay as evidence").name.contains("of those derived")),
-            _ => assert!(ext.is_none(), "{:#?}", v.evidence),
+    // No verdict carries a clearance (§37.18): KiCad's DRC holds it by the rules Sync writes. The limits compile
+    // derives for each rail, and why any is not derived, are `clearance_limits`'.
+    assert!(out.verdicts.iter().all(|v| v.property != Property::Clearance));
+    for net in ["P12", "HV"] {
+        let (evidence, missing) = pcbc_compile::clearance_limits(net, &out.compiled);
+        assert!(missing.as_deref().is_some_and(|m| m.contains("Board(altitude_m=)")), "{missing:?}");
+        let ext = evidence.iter().find(|m| m.name.contains("external"));
+        match net {
+            "P12" => assert!(ext.expect("the derived rows stay as evidence").name.contains("of those derived")),
+            _ => assert!(ext.is_none(), "{evidence:#?}"),
         }
-        assert!(v.evidence.iter().any(|m| m.name.contains("internal")), "inner copper is derived: {:#?}", v.evidence);
+        assert!(evidence.iter().any(|m| m.name.contains("internal")), "inner copper is derived: {evidence:#?}");
     }
-    let v3 = out.verdicts.iter().find(|v| v.req == "Rail(3V3)" && v.property == Property::Clearance).unwrap();
-    assert_eq!(v3.stage, Stage::Compile, "3V3 to HV is above 30 V too: {v3:#?}");
+    let (_, v3) = pcbc_compile::clearance_limits("3V3", &out.compiled);
+    assert!(v3.is_some(), "3V3 to HV is above 30 V too");
     let f = out.facts.iter().find(|f| f.code == "clearance.not_derived").expect("a fact");
     assert!(f.message.contains("Board(altitude_m=)"), "{}", f.message);
     assert_eq!(f.severity, Severity::Error, "a clearance compile cannot derive stops the build");
@@ -496,9 +498,9 @@ fn a_clearance_not_derived_is_never_hidden_behind_those_that_are() {
     assert!(f.items.iter().all(|i| !i.starts_with("internal")), "inner copper needs no altitude: {:?}", f.items);
     let low = compile("jlcpcb_4l_1oz", &[], "");
     assert!(low.facts.iter().all(|f| f.code != "clearance.not_derived"));
-    let v = low.verdicts.iter().find(|v| v.req == "Rail(VIN)" && v.property == Property::Clearance).unwrap();
-    assert_eq!(v.stage, Stage::Verify);
-    assert!(v.evidence.iter().all(|m| !m.name.contains("of those derived")));
+    let (evidence, missing) = pcbc_compile::clearance_limits("VIN", &low.compiled);
+    assert!(missing.is_none(), "{missing:?}");
+    assert!(!evidence.is_empty() && evidence.iter().all(|m| !m.name.contains("of those derived")));
 }
 
 /// `a_parts_own_pins_are_judged_by_the_component_lead_columns`: a second LDO on 48 V (+5 %: 50.4 V) has VIN's pad 0.4
@@ -781,9 +783,10 @@ fn a_bus_skew_length_holds_only_for_members_of_one_velocity() {
     assert!(!t.one_velocity);
     assert!((value(&t.length) - 13.9779).abs() < 0.0001, "{t:#?}");
     assert!(t.length.derived().unwrap().notes.iter().any(|n| n.contains("one velocity")), "{t:#?}");
-    let v = out.verdicts.iter().find(|v| v.property == Property::Skew).unwrap();
-    assert!(v.reason.contains("as time"), "{}", v.reason);
-    assert!(v.evidence[0].name.contains("one velocity"), "{:#?}", v.evidence);
+    // A Bus's skew is KiCad DRC's, by the rule of this length (§37.18): no verdict, its statement verdict says so.
+    let mine: Vec<_> = out.verdicts.iter().filter(|v| v.req.starts_with("Bus(")).collect();
+    assert_eq!(mine.iter().map(|v| v.property).collect::<Vec<_>>(), [Property::Statement], "{mine:#?}");
+    assert!(mine[0].reason.contains("its skew and length are KiCad DRC's"), "{}", mine[0].reason);
 }
 
 /// `an_ipc2221_extrapolation_is_stated`: 30 A at 20 °C on In2.Cu is past IPC-2221B's charts (wider than 10.16 mm, on

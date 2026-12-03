@@ -1,29 +1,45 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The physics window (docs/rust-architecture.md §34.3): wxPython in the action's own process (KiCad's wx is another
-process's, §34.3.1). It draws a `session.Session` and decides nothing: its rows, banners and scope come from `pcbc
-spec show` through `shim`, every edit is a pcbc verb (the rules write after each), and every stop is shown in it and
-named on its status line, never left as a traceback alone."""
+"""The physics window (docs/rust-architecture.md §34.3, docs/window-redesign.md): wxPython in the action's own process
+(KiCad's wx is another process's, §34.3.1). It draws one document, the session's `shim.state_doc`, posted to it with
+`wx.CallAfter`, and decides nothing; every button goes through the session's one `dispatch`. Five regions: A, the top
+bar; B, the attention list; C, the notebook of Requirements (a native tree), Findings and Activity; D, the detail of
+the selection, where every edit happens, inline; E, the run strip. Native controls only, so accessibility reads every
+row and cell; no button opens a modal (Locate's file dialog aside), so a press returns at once."""
 import ctypes
 import ctypes.util
 import sys
+import time
 import traceback
 
 import wx
+import wx.dataview as dv
 
 import session as sessions
 import shim
 from kiapi.client import Refused, Unanswered
 
 STOPS = (shim.Stop, Refused, Unanswered)
-FINDING_COLUMNS = [("who", 60), ("severity", 70), ("code", 190), ("text", 520), ("measure", 200), ("source", 360)]
-PHYSICS_COLUMNS = [("statement", 280), ("field", 230), ("source", 480), ("where", 170), ("verdict", 300)]
-GREY = wx.Colour(130, 130, 130)
-RED = wx.Colour(190, 30, 30)
-AMBER = wx.Colour(160, 100, 0)
-PHYSICS_TAB, FINDINGS_TAB = 0, 1
-SIZE = (1500, 760)
-NOTES_LINES = 4
-BANNER_BUTTONS = {"sync": "Sync rules", "accept": "Accept", "init": "Create physics file", "verify": "Verify physics", "locate": "Locate pcbc", "errors": "Show all errors"}
+SIZE = (1500, 860)
+TABS = ("requirements", "findings", "activity")
+# Column widths, in points. The tree reads as physical requirements (the owner, 2026-11-29): what each requires, what
+# was measured, the status and who judged it; pcbc's reason and the place in the physics file are the detail pane's.
+# The outline's last column takes only the room left: with the sash at SASH of the width, the columns before By leave
+# it its longest word ("statement") on a 1372 pt display, the narrowest measured (the GUI pass of f2e1661 saw By cut to
+# one letter there), and the findings' text starts well inside its pane. The owner can widen any column or drag the
+# sash.
+SASH = 0.6
+TREE_COLUMNS = [("Requirement", 240), ("Required", 115), ("Measured", 95), ("Status", 180), ("By", 110)]
+NARROWEST = 1372
+PICK_HINT = "Click the pads in the board in feed order; press Pick pads in order again to stop."
+FINDING_COLUMNS = [("Severity", 55), ("From", 75), ("Code", 120), ("Requirement", 140), ("Measured vs limit", 120), ("Text", 560), ("Place", 240)]
+ACTIVITY_COLUMNS = [("Time", 75), ("By", 120), ("Action", 260), ("Result", 760), ("Took", 70)]
+FROM_CHOICES = ["All", "pcbc", "KiCad DRC", "KiCad ERC"]
+FILTER_CHOICES = [("all", "All"), ("attention", "Needs attention")]
+ACTION_BUTTONS = {"sync": "Sync rules", "accept": "Accept", "init": "Create physics file", "check": "Check", "locate": "Locate pcbc", "errors": "Show all"}
+# Dark-mode variants of shim.COLOURS (the doc names the light ones only): each lighter, to keep its contrast on a dark
+# background.
+DARK = {"red": (255, 120, 120), "amber": (235, 175, 70), "grey": (165, 165, 165), "green": (90, 205, 130)}
+PAGES = ("empty", "check", "input", "statement", "finding", "add", "sync", "errors", "text")
 
 
 def fit(size, area):
@@ -40,18 +56,11 @@ def pointer_area():
     return wx.Display(max(wx.Display.GetFromPoint(wx.GetMousePosition()), 0)).GetClientArea().Get()
 
 
-def modal(dialog):
-    """A dialog shown modal over the window that opened it: macOS puts a dialog with no position, and a native alert,
-    where it chooses, which can be another display."""
-    dialog.CentreOnParent()
-    return dialog.ShowModal()
-
-
-def ask(parent, text, title, style):
-    """A question or a warning over the window, in wx's own message dialog (the native alert cannot be placed): the
-    button pressed, wx.ID_YES, wx.ID_NO or wx.ID_OK."""
-    with wx.GenericMessageDialog(parent, text, title, style) as d:
-        return modal(d)
+def _objc():
+    objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc"))
+    objc.objc_getClass.restype = ctypes.c_void_p
+    objc.sel_registerName.restype = ctypes.c_void_p
+    return objc
 
 
 def bring_to_front(frame):
@@ -61,164 +70,167 @@ def bring_to_front(frame):
     frame.Iconize(False)
     frame.Raise()
     if sys.platform == "darwin":
-        objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc"))
-        objc.objc_getClass.restype = ctypes.c_void_p
-        objc.sel_registerName.restype = ctypes.c_void_p
-        send = objc.objc_msgSend
-        send.restype = ctypes.c_void_p
-        send.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        objc = _objc()
+        send = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(ctypes.cast(objc.objc_msgSend, ctypes.c_void_p).value)
         app = send(objc.objc_getClass(b"NSApplication"), objc.sel_registerName(b"sharedApplication"))
         activate = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool)(ctypes.cast(objc.objc_msgSend, ctypes.c_void_p).value)
         activate(app, objc.sel_registerName(b"activateIgnoringOtherApps:"), True)
 
 
-def listing(parent, title, intro, lines, accept=None):
-    """Lines too many for a message, read-only under `intro`, over the window: with `accept`, that button and Cancel
-    (True when accepted); without, Close."""
-    with wx.Dialog(parent, title=title, style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER) as d:
-        sizer = wx.BoxSizer(wx.VERTICAL)
-        sizer.Add(wx.StaticText(d, label=intro), 0, wx.ALL, 8)
-        sizer.Add(wx.TextCtrl(d, value="\n".join(lines), style=wx.TE_MULTILINE | wx.TE_READONLY, size=(720, 360)), 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
-        buttons = wx.StdDialogButtonSizer()
-        if accept:
-            buttons.AddButton(wx.Button(d, wx.ID_OK, accept))
-        buttons.AddButton(wx.Button(d, wx.ID_CANCEL, "Cancel" if accept else "Close"))
-        buttons.Realize()
-        sizer.Add(buttons, 0, wx.ALL | wx.ALIGN_RIGHT, 8)
-        d.SetSizerAndFit(sizer)
-        return modal(d) == wx.ID_OK
+def ax_element(handle):
+    """The accessibility element AX clients see for a native view: the view, or, for a control AppKit leaves to its
+    cell (a button, a text field), that cell (`NSAccessibilityUnignoredDescendant`)."""
+    appkit = ctypes.cdll.LoadLibrary("/System/Library/Frameworks/AppKit.framework/AppKit")
+    appkit.NSAccessibilityUnignoredDescendant.restype = ctypes.c_void_p
+    appkit.NSAccessibilityUnignoredDescendant.argtypes = [ctypes.c_void_p]
+    return appkit.NSAccessibilityUnignoredDescendant(handle) or handle
 
 
-def approve(parent, lines):
-    """Sync's list of live changes, shown before anything is pushed; Apply or Cancel (§34.5 step 2)."""
-    return listing(parent, "pcbc: Sync rules", "Sync rules will make these changes in KiCad's open project:", lines, accept="Apply")
+def ax(win, ident, label=None):
+    """A control named for accessibility (§5): `accessibilityIdentifier` and `accessibilityLabel` set through the
+    Objective-C runtime (wx sets neither) on its native view and on the element AX clients see for it (a button's or a
+    text field's cell, measured: the view itself is ignored), and its tooltip, which macOS gives as AXHelp."""
+    win.SetToolTip(label or ident)
+    if sys.platform != "darwin":
+        return
+    objc = _objc()
+    handle = win.GetHandle()
+    if not handle:
+        return
+    msg = ctypes.cast(objc.objc_msgSend, ctypes.c_void_p).value
+    make = ctypes.PYFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p)(msg)
+    give = ctypes.PYFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(msg)
+    string = objc.objc_getClass(b"NSString")
+    utf8 = objc.sel_registerName(b"stringWithUTF8String:")
+    for target in dict.fromkeys((handle, ax_element(handle))):
+        give(target, objc.sel_registerName(b"setAccessibilityIdentifier:"), make(string, utf8, ident.encode("utf-8")))
+        if label:
+            give(target, objc.sel_registerName(b"setAccessibilityLabel:"), make(string, utf8, label.encode("utf-8")))
 
 
-class SetDialog(wx.Dialog):
-    """One field's new value: Starlark text, GAP where GAP may stand, or removed; and its citation, which the window
-    requires for a number (§34.3.4, question 6)."""
-
-    def __init__(self, parent, row, field):
-        super().__init__(parent, title=f"pcbc: set {field['name']} of {row['id']}", style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
-        self.answer = None
-        sizer = wx.BoxSizer(wx.VERTICAL)
-        about = f"{field['name']}: {field['type']}. {field['doc']}\nNow: {field['value'] or '(absent)'}"
-        if field["source"]:
-            about += f"\nSource now: {field['source']}"
-        sizer.Add(wx.StaticText(self, label=about), 0, wx.ALL, 8)
-        grid = wx.FlexGridSizer(2, 2, 6, 6)
-        grid.AddGrowableCol(1)
-        grid.Add(wx.StaticText(self, label="Value"), 0, wx.ALIGN_CENTER_VERTICAL)
-        self.value = wx.TextCtrl(self, value=field["value"] if field["state"] == "set" else "", size=(520, -1))
-        grid.Add(self.value, 1, wx.EXPAND)
-        need = "required: the value holds a number" if field["cite"] else "where the value comes from"
-        grid.Add(wx.StaticText(self, label=f"Source ({need})"), 0, wx.ALIGN_CENTER_VERTICAL)
-        self.cite = wx.TextCtrl(self, size=(520, -1))
-        grid.Add(self.cite, 1, wx.EXPAND)
-        sizer.Add(grid, 0, wx.EXPAND | wx.ALL, 8)
-        buttons = wx.BoxSizer(wx.HORIZONTAL)
-        for label, what, shown in (("Set", "value", True), ("GAP", "GAP", field["gap"]), ("Remove field", "-", field["state"] != "absent"), ("Cancel", None, True)):
-            if shown:
-                b = wx.Button(self, label=label)
-                b.Bind(wx.EVT_BUTTON, lambda _e, w=what: self.done(w))
-                buttons.Add(b, 0, wx.LEFT, 6)
-        sizer.Add(buttons, 0, wx.ALL | wx.ALIGN_RIGHT, 8)
-        self.SetSizerAndFit(sizer)
-
-    def done(self, what):
-        if what == "value":
-            self.answer = (self.value.GetValue(), self.cite.GetValue())
-        elif what is not None:
-            self.answer = (what, "")
-        self.EndModal(wx.ID_OK if self.answer else wx.ID_CANCEL)
+def colour(name):
+    """A word's colour (shim.COLOURS), its dark variant when the system draws dark."""
+    if name is None:
+        return None
+    dark = wx.SystemSettings.GetAppearance().IsDark()
+    return wx.Colour(*(DARK if dark else shim.COLOURS)[name])
 
 
-class AddDialog(wx.Dialog):
-    """A statement to add: its kind (what the scope offers first, §34.3.2), its nets, pads or part in order (a Path's
-    stations with Up and Down), its fields and its source."""
+def readonly(parent, lines=1, ident=None):
+    """A read-only text: its words sit in AXValue, and can be copied (§5 Accessibility)."""
+    style = wx.TE_READONLY | wx.BORDER_NONE | (wx.TE_MULTILINE if lines > 1 else 0)
+    t = wx.TextCtrl(parent, style=style)
+    t.SetBackgroundColour(parent.GetBackgroundColour())
+    if lines > 1:
+        t.SetMinSize((-1, t.GetCharHeight() * lines + 6))
+    if ident:
+        ax(t, ident)
+    return t
 
-    def __init__(self, parent, offers, kinds):
-        super().__init__(parent, title="pcbc: add a statement", style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
-        self.kinds = kinds
-        self.offers = offers + [(k, []) for k in sorted(kinds) if k not in {o[0] for o in offers}]
-        self.answer = None
-        sizer = wx.BoxSizer(wx.VERTICAL)
-        labels = [f"{k}({', '.join(p)})" if p else k for k, p in self.offers]
-        self.choice = wx.Choice(self, choices=labels)
-        self.choice.Bind(wx.EVT_CHOICE, lambda _e: self.pick(self.choice.GetSelection()))
-        sizer.Add(self.choice, 0, wx.EXPAND | wx.ALL, 8)
-        self.doc = wx.StaticText(self, label="")
-        sizer.Add(self.doc, 0, wx.LEFT | wx.RIGHT, 8)
-        row = wx.BoxSizer(wx.HORIZONTAL)
-        self.positionals = wx.ListBox(self, size=(360, 140))
-        row.Add(self.positionals, 1, wx.EXPAND)
-        side = wx.BoxSizer(wx.VERTICAL)
-        for label, step in (("Up", -1), ("Down", 1)):
-            b = wx.Button(self, label=label)
-            b.Bind(wx.EVT_BUTTON, lambda _e, s=step: self.move(s))
-            side.Add(b, 0, wx.BOTTOM, 4)
-        self.extra = wx.TextCtrl(self, style=wx.TE_PROCESS_ENTER)
-        self.extra.SetHint("net, REF:NUMBER or part, Enter")
-        self.extra.SetMinSize(self.extra.GetSizeFromTextSize(self.extra.GetTextExtent(self.extra.GetHint()).x))  # its hint whole
-        self.extra.Bind(wx.EVT_TEXT_ENTER, self.append)
-        side.Add(self.extra, 0, wx.EXPAND)
-        row.Add(side, 0, wx.LEFT, 6)
-        sizer.Add(row, 1, wx.EXPAND | wx.ALL, 8)
-        self.fields = wx.TextCtrl(self, style=wx.TE_MULTILINE, size=(-1, 120))
-        self.fields.SetHint("one field per line: name = value")
-        sizer.Add(self.fields, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
-        self.source = wx.TextCtrl(self)
-        self.source.SetHint("source: where its numbers come from (required)")
-        sizer.Add(self.source, 0, wx.EXPAND | wx.ALL, 8)
-        buttons = wx.StdDialogButtonSizer()
-        ok = wx.Button(self, wx.ID_OK, "Add")
-        ok.Bind(wx.EVT_BUTTON, self.done)
-        buttons.AddButton(ok)
-        buttons.AddButton(wx.Button(self, wx.ID_CANCEL))
-        buttons.Realize()
-        sizer.Add(buttons, 0, wx.ALL | wx.ALIGN_RIGHT, 8)
-        self.SetSizerAndFit(sizer)
-        self.doc_width = self.GetClientSize().width - 16
-        self.choice.SetSelection(0)
-        self.pick(0)
 
-    def pick(self, at):
-        """A kind picked: its description wrapped to the dialog's width, the dialog as tall as it then needs."""
-        kind, positionals = self.offers[at]
-        d = self.kinds[kind]
-        names = [p["name"] for p in d["positional"]] + ([f"{d['variadic']['name']}…"] if d.get("variadic") else [])
-        self.doc.SetLabel(f"{d['doc']}\nIn order: {', '.join(names) or 'none'}. Fields: {', '.join(f['name'] for f in d['named'] if f['name'] != 'source')}.")
-        self.doc.Wrap(self.doc_width)
-        self.positionals.Set(positionals)
-        self.Fit()
+class Key:
+    """A tree item's object: the row's stable key, one object per key so wx's item stays the same."""
 
-    def move(self, step):
-        at = self.positionals.GetSelection()
-        items = list(self.positionals.GetItems())
-        to = at + step
-        if at < 0 or not 0 <= to < len(items):
-            return
-        items[at], items[to] = items[to], items[at]
-        self.positionals.Set(items)
-        self.positionals.SetSelection(to)
+    def __init__(self, key):
+        self.key = key
 
-    def append(self, _event):
-        if self.extra.GetValue().strip():
-            self.positionals.Append(self.extra.GetValue().strip())
-            self.extra.SetValue("")
 
-    def done(self, _event):
-        fields = []
-        for line in self.fields.GetValue().splitlines():
-            if line.strip():
-                k, _, v = line.partition("=")
-                fields.append((k.strip(), v.strip()))
-        self.answer = (self.offers[self.choice.GetSelection()][0], list(self.positionals.GetItems()), fields, self.source.GetValue())
-        self.EndModal(wx.ID_OK)
+class TreeModel(dv.PyDataViewModel):
+    """The Requirements tree's model (§6): nodes keyed by the document's stable keys, told to the native control by
+    `shim.tree_diff`, item by item, never cleared."""
+
+    def __init__(self):
+        super().__init__()
+        self.nodes = {}
+        self.kids = {None: []}
+        self.keys = {}
+        self.order = []
+
+    def item(self, key):
+        if key is None:
+            return dv.NullDataViewItem
+        if key not in self.keys:
+            self.keys[key] = Key(key)
+        return self.ObjectToItem(self.keys[key])
+
+    def key(self, item):
+        return self.ItemToObject(item).key if item else None
+
+    def GetColumnCount(self):
+        return len(TREE_COLUMNS)
+
+    def GetColumnType(self, col):
+        return "string"
+
+    def IsContainer(self, item):
+        return not item or bool(self.kids.get(self.key(item)))
+
+    def HasContainerColumns(self, item):
+        return True
+
+    def GetParent(self, item):
+        node = self.nodes.get(self.key(item))
+        return self.item(node["parent"]) if node and node["parent"] is not None else dv.NullDataViewItem
+
+    def GetChildren(self, parent, children):
+        for k in self.kids.get(self.key(parent), []):
+            children.append(self.item(k))
+        return len(self.kids.get(self.key(parent), []))
+
+    def GetValue(self, item, col):
+        node = self.nodes.get(self.key(item))
+        return node["cols"][col] if node else ""
+
+    def SetValue(self, value, item, col):
+        return False
+
+    def GetAttr(self, item, col, attr):
+        node = self.nodes.get(self.key(item))
+        if not node:
+            return False
+        look = node["looks"][col]
+        if not (look["colour"] or look["bold"] or look["italic"]):
+            return False
+        if look["colour"]:
+            attr.SetColour(colour(look["colour"]))
+        attr.SetBold(look["bold"])
+        attr.SetItalic(look["italic"])
+        return True
+
+    def update(self, new):
+        """The tree made `new` (`shim.tree_nodes`) in place: deleted rows first (children before parents), then added
+        ones each at its place among its siblings (parents first), then changed ones; selection, expansion and scroll
+        of what stays are kept. Returns the keys added."""
+        ops = shim.tree_diff(self.order, new)
+        for key, parent in ops["deleted"]:
+            if key in self.kids.get(parent, []):
+                self.kids[parent].remove(key)
+            self.nodes.pop(key, None)
+            self.kids.pop(key, None)
+            self.ItemDeleted(self.item(parent), self.item(key))
+            self.keys.pop(key, None)
+        final = {}
+        for n in new:
+            final.setdefault(n["parent"], []).append(n["key"])
+        place = {k: i for seq in final.values() for i, k in enumerate(seq)}
+        by = {n["key"]: n for n in new}
+        for key, parent in ops["added"]:
+            seq = self.kids.setdefault(parent, [])
+            at = sum(1 for k in seq if place.get(k, 0) < place[key])
+            seq.insert(at, key)
+            self.nodes[key] = by[key]
+            self.kids.setdefault(key, [])
+            self.ItemAdded(self.item(parent), self.item(key))
+        for n in new:
+            self.nodes[n["key"]] = n
+        for key in ops["changed"]:
+            self.ItemChanged(self.item(key))
+        self.order = new
+        return [k for k, _ in ops["added"]]
 
 
 class PhysicsWindow(wx.Frame):
-    """The project's physics window: its scope, banners, the physics rows and the findings of the last check."""
+    """The project's physics window: one document drawn in five regions (docs/window-redesign.md §1)."""
 
     def __init__(self, s, lock=None):
         pos, size = fit(SIZE, pointer_area())
@@ -227,56 +239,362 @@ class PhysicsWindow(wx.Frame):
         self.lock = lock
         self.ended = False
         self.failing = {}
-        self.entries = []
+        self.doc = None
+        self.received = time.monotonic()
+        self.attention = None
+        self.finding_rows = []
+        self.finding_sig = None
+        self.activity_shown = 0
+        self.selected = None
+        self.page = "empty"
+        self.bound = None
+        self.pending = None
+        self.add_expect = None
         self.order = []
+        self.seen = set()
+        self.opened = set()
+        self.question_seen = None
         panel = wx.Panel(self)
         self.panel = panel
         sizer = wx.BoxSizer(wx.VERTICAL)
-        self.scope_text = wx.StaticText(panel, label="")
-        sizer.Add(self.scope_text, 0, wx.ALL, 6)
-        self.banner_box = wx.BoxSizer(wx.VERTICAL)
-        sizer.Add(self.banner_box, 0, wx.LEFT | wx.RIGHT, 6)
-        bar = wx.BoxSizer(wx.HORIZONTAL)
-        self.buttons = {}
-        for key, label in (("verify", "Verify physics"), ("full", "Full check"), ("sync", "Sync rules"), ("set", "Set…"), ("add", "Add…"), ("remove", "Remove"), ("jump", "Jump"), ("whole", "Whole file"), ("locate", "Locate pcbc")):
-            b = wx.Button(panel, label=label)
-            b.Bind(wx.EVT_BUTTON, lambda _e, k=key: self.guarded(getattr(self, f"on_{k}")))
-            bar.Add(b, 0, wx.RIGHT, 4)
-            self.buttons[key] = b
-        self.pick_toggle = wx.ToggleButton(panel, label="Pick in order")
-        self.pick_toggle.Bind(wx.EVT_TOGGLEBUTTON, lambda _e: self.guarded(self.on_pick))
-        bar.Add(self.pick_toggle, 0, wx.RIGHT, 4)
-        sizer.Add(bar, 0, wx.ALL, 6)
-        self.book = wx.Notebook(panel)
-        self.physics = wx.ListCtrl(self.book, style=wx.LC_REPORT | wx.LC_SINGLE_SEL)
-        for i, (name, width) in enumerate(PHYSICS_COLUMNS):
-            self.physics.InsertColumn(i, name, width=width)
-        self.physics.Bind(wx.EVT_LIST_ITEM_ACTIVATED, lambda _e: self.guarded(self.on_set))
-        self.findings = wx.ListCtrl(self.book, style=wx.LC_REPORT | wx.LC_SINGLE_SEL)
-        for i, (name, width) in enumerate(FINDING_COLUMNS):
-            self.findings.InsertColumn(i, name, width=width)
-        self.findings.Bind(wx.EVT_LIST_ITEM_ACTIVATED, lambda _e: self.guarded(self.on_jump))
-        self.book.AddPage(self.physics, "Physics")
-        self.book.AddPage(self.findings, "Findings")
-        sizer.Add(self.book, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 6)
-        # The notes: wrapped to the window's width, NOTES_LINES tall and scrolled past that, so a long note neither runs
-        # under the status bar nor takes the rows' height.
-        self.notes = wx.TextCtrl(panel, style=wx.TE_MULTILINE | wx.TE_READONLY | wx.BORDER_NONE)
-        self.notes.SetMinSize((-1, self.notes.GetCharHeight() * NOTES_LINES + 4))
-        self.notes.SetBackgroundColour(panel.GetBackgroundColour())
-        sizer.Add(self.notes, 0, wx.EXPAND | wx.ALL, 6)
+        sizer.Add(self._top_bar(panel), 0, wx.EXPAND | wx.ALL, 6)
+        self.attention_box = wx.BoxSizer(wx.VERTICAL)
+        sizer.Add(self.attention_box, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 6)
+        self.split = wx.SplitterWindow(panel, style=wx.SP_LIVE_UPDATE | wx.SP_3D)
+        self.split.SetMinimumPaneSize(240)
+        self.book = wx.Notebook(self.split)
+        self._requirements(self.book)
+        self._findings(self.book)
+        self._activity(self.book)
+        self.detail = wx.ScrolledWindow(self.split, style=wx.VSCROLL)
+        self.detail.SetScrollRate(0, 12)
+        self._detail(self.detail)
+        self.split.SplitVertically(self.book, self.detail, int(size[0] * SASH))
+        sizer.Add(self.split, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 6)
+        sizer.Add(self._run_strip(panel), 0, wx.EXPAND | wx.ALL, 6)
         panel.SetSizer(sizer)
-        self.status = self.CreateStatusBar()
         self.timer = wx.Timer(self)
         self.Bind(wx.EVT_TIMER, lambda _e: self.guarded(self.on_poll, "poll"), self.timer)
         self.pick_timer = wx.Timer(self)
         self.Bind(wx.EVT_TIMER, lambda _e: self.guarded(self.on_pick_poll, "pick"), self.pick_timer)
         self.Bind(wx.EVT_CLOSE, self.on_close)
+        self.book.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGED, self.on_tab)
 
-    # Every handler runs guarded: a stop is said in the window and on its status line.
+    # A: the top bar. Its labels never change.
+
+    def _top_bar(self, parent):
+        bar = wx.BoxSizer(wx.HORIZONTAL)
+        self.buttons = {}
+        for key, label, ident in (("check", "Check", "pcbc.action.check"), ("sync", "Sync rules", "pcbc.action.sync")):
+            b = wx.Button(parent, label=label)
+            b.Bind(wx.EVT_BUTTON, lambda _e, k=key: self.guarded(lambda: self.press(k)))
+            ax(b, ident, label)
+            bar.Add(b, 0, wx.RIGHT, 4)
+            self.buttons[key] = b
+        bar.Add(wx.StaticLine(parent, style=wx.LI_VERTICAL), 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 6)
+        self.scope_text = wx.StaticText(parent, label="Scope: whole file")
+        self.scope_text.SetToolTip(shim.SCOPE_HINT)
+        bar.Add(self.scope_text, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 6)
+        whole = wx.Button(parent, label="Whole file")
+        whole.Bind(wx.EVT_BUTTON, lambda _e: self.guarded(self.on_whole))
+        ax(whole, "pcbc.scope.whole", "Whole file")
+        whole.SetToolTip(shim.SCOPE_HINT)
+        self.buttons["whole"] = whole
+        bar.Add(whole, 0, wx.RIGHT, 4)
+        bar.Add(wx.StaticLine(parent, style=wx.LI_VERTICAL), 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 6)
+        add = wx.Button(parent, label="Add requirement…")
+        add.Bind(wx.EVT_BUTTON, lambda _e: self.guarded(self.on_add))
+        ax(add, "pcbc.action.add", "Add requirement…")
+        self.buttons["add"] = add
+        bar.Add(add, 0, wx.RIGHT, 4)
+        bar.AddStretchSpacer()
+        bar.Add(wx.StaticText(parent, label="Show"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
+        self.filter = wx.Choice(parent, choices=[label for _, label in FILTER_CHOICES])
+        self.filter.SetSelection(0)
+        self.filter.Bind(wx.EVT_CHOICE, lambda _e: self.guarded(self.on_filter))
+        ax(self.filter, "pcbc.filter", "Show")
+        bar.Add(self.filter, 0)
+        return bar
+
+    # C: the notebook.
+
+    def _requirements(self, book):
+        self.tree = dv.DataViewCtrl(book, style=dv.DV_ROW_LINES | dv.DV_VERT_RULES | dv.DV_SINGLE)
+        self.model = TreeModel()
+        self.tree.AssociateModel(self.model)
+        for i, (name, width) in enumerate(TREE_COLUMNS):
+            self.tree.AppendTextColumn(name, i, width=width, mode=dv.DATAVIEW_CELL_INERT)
+        self.tree.Bind(dv.EVT_DATAVIEW_SELECTION_CHANGED, lambda _e: self.guarded(self.on_tree_select))
+        self.tree.Bind(dv.EVT_DATAVIEW_ITEM_ACTIVATED, lambda _e: self.guarded(self.on_tree_activate))
+        self.tree.Bind(dv.EVT_DATAVIEW_ITEM_EXPANDED, lambda e: self.opened.add(self.model.key(e.GetItem())))
+        self.tree.Bind(dv.EVT_DATAVIEW_ITEM_COLLAPSED, lambda e: self.opened.discard(self.model.key(e.GetItem())))
+        self.tree.Bind(wx.EVT_CHAR_HOOK, self.on_tree_key)
+        ax(self.tree, "pcbc.requirements", "Requirements")
+        book.AddPage(self.tree, "Requirements")
+
+    def _findings(self, book):
+        page = wx.Panel(book)
+        s = wx.BoxSizer(wx.VERTICAL)
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        self.findings_head = wx.StaticText(page, label="No Check record yet")
+        row.Add(self.findings_head, 1, wx.ALIGN_CENTER_VERTICAL)
+        row.Add(wx.StaticText(page, label="From"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
+        self.finding_from = wx.Choice(page, choices=FROM_CHOICES)
+        self.finding_from.SetSelection(0)
+        self.finding_from.Bind(wx.EVT_CHOICE, lambda _e: self.guarded(lambda: self.draw_findings(force=True)))
+        ax(self.finding_from, "pcbc.findings.from", "From")
+        row.Add(self.finding_from, 0)
+        s.Add(row, 0, wx.EXPAND | wx.ALL, 4)
+        self.findings = dv.DataViewListCtrl(page, style=dv.DV_ROW_LINES | dv.DV_SINGLE)
+        for name, width in FINDING_COLUMNS:
+            self.findings.AppendTextColumn(name, width=width)
+        self.findings.Bind(dv.EVT_DATAVIEW_SELECTION_CHANGED, lambda _e: self.guarded(self.on_finding_select))
+        self.findings.Bind(dv.EVT_DATAVIEW_ITEM_ACTIVATED, lambda _e: self.guarded(self.on_jump))
+        ax(self.findings, "pcbc.findings", "Findings")
+        s.Add(self.findings, 1, wx.EXPAND)
+        page.SetSizer(s)
+        book.AddPage(page, "Findings")
+
+    def _activity(self, book):
+        self.activity = dv.DataViewListCtrl(book, style=dv.DV_ROW_LINES | dv.DV_SINGLE)
+        for name, width in ACTIVITY_COLUMNS:
+            self.activity.AppendTextColumn(name, width=width)
+        ax(self.activity, "pcbc.activity", "Activity")
+        book.AddPage(self.activity, "Activity")
+
+    # D: the detail pane, a page per kind of selection.
+
+    def _wrapped(self, parent, sizer, bold=False):
+        t = wx.StaticText(parent, label="")
+        if bold:
+            t.SetFont(t.GetFont().Bold())
+        sizer.Add(t, 0, wx.EXPAND | wx.BOTTOM, 4)
+        self.wraps.append(t)
+        return t
+
+    def _button(self, parent, sizer, label, ident, handler):
+        b = wx.Button(parent, label=label)
+        b.Bind(wx.EVT_BUTTON, lambda _e: self.guarded(handler))
+        ax(b, ident, label)
+        sizer.Add(b, 0, wx.RIGHT, 4)
+        return b
+
+    def _detail(self, scrolled):
+        self.wraps = []
+        self.wrapped = {}
+        self.pages = wx.Simplebook(scrolled)
+        self.page_index = {}
+        for name in PAGES:
+            p = wx.Panel(self.pages)
+            p.SetSizer(wx.BoxSizer(wx.VERTICAL))
+            getattr(self, f"_page_{name}")(p, p.GetSizer())
+            self.page_index[name] = self.pages.GetPageCount()
+            self.pages.AddPage(p, name)
+        s = wx.BoxSizer(wx.VERTICAL)
+        s.Add(self.pages, 1, wx.EXPAND | wx.ALL, 8)
+        scrolled.SetSizer(s)
+        scrolled.Bind(wx.EVT_SIZE, self.on_detail_size)
+
+    def _page_empty(self, p, s):
+        self._wrapped(p, s).SetLabel("Select a row: its detail shows here.")
+
+    def _page_text(self, p, s):
+        self.text_head = self._wrapped(p, s, bold=True)
+        self.text_body = readonly(p, 8)
+        s.Add(self.text_body, 1, wx.EXPAND)
+
+    def _page_check(self, p, s):
+        self.check_head = self._wrapped(p, s, bold=True)
+        self.check_word = self._wrapped(p, s, bold=True)
+        self.check_limits = self._wrapped(p, s)
+        s.Add(wx.StaticText(p, label="pcbc's reason"), 0)
+        self.check_reason = readonly(p, 4)
+        s.Add(self.check_reason, 0, wx.EXPAND | wx.BOTTOM, 6)
+        self.check_more = readonly(p, 8)
+        s.Add(self.check_more, 1, wx.EXPAND | wx.BOTTOM, 6)
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        self._button(p, row, "Jump", "pcbc.detail.jump", self.on_jump)
+        s.Add(row, 0)
+
+    def _page_input(self, p, s):
+        self.in_head = self._wrapped(p, s, bold=True)
+        self.in_chip = self._wrapped(p, s)
+        self.in_doc = self._wrapped(p, s)
+        self.in_type = self._wrapped(p, s)
+        self.in_lock = self._wrapped(p, s)
+        grid = wx.FlexGridSizer(cols=3, vgap=6, hgap=6)
+        grid.AddGrowableCol(1)
+        grid.Add(wx.StaticText(p, label="Value"), 0, wx.ALIGN_TOP | wx.TOP, 4)
+        box = wx.BoxSizer(wx.VERTICAL)
+        self.in_value = wx.TextCtrl(p, style=wx.TE_PROCESS_ENTER)
+        self.in_lines = wx.TextCtrl(p, style=wx.TE_MULTILINE, size=(-1, 90))
+        self.in_choice = wx.Choice(p)
+        for c in (self.in_value, self.in_lines, self.in_choice):
+            box.Add(c, 0, wx.EXPAND)
+            ax(c, "pcbc.detail.value", "Value")
+        self.in_value.Bind(wx.EVT_TEXT, self.on_form_edit)
+        self.in_lines.Bind(wx.EVT_TEXT, self.on_form_edit)
+        self.in_choice.Bind(wx.EVT_CHOICE, self.on_form_edit)
+        grid.Add(box, 1, wx.EXPAND)
+        self.in_unit = wx.StaticText(p, label="")
+        grid.Add(self.in_unit, 0, wx.ALIGN_TOP | wx.TOP, 4)
+        grid.Add(wx.StaticText(p, label="Source"), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.in_source = wx.TextCtrl(p)
+        self.in_source.Bind(wx.EVT_TEXT, self.on_form_edit)
+        ax(self.in_source, "pcbc.detail.source", "Source")
+        grid.Add(self.in_source, 1, wx.EXPAND)
+        grid.Add((0, 0))
+        s.Add(grid, 0, wx.EXPAND | wx.BOTTOM, 4)
+        self.in_required = self._wrapped(p, s)
+        self.in_now = self._wrapped(p, s)
+        self.in_use = wx.Button(p, label="Use the source now")
+        self.in_use.Bind(wx.EVT_BUTTON, lambda _e: self.guarded(self.on_use_source))
+        ax(self.in_use, "pcbc.detail.use_source", "Use the source now")
+        s.Add(self.in_use, 0, wx.BOTTOM, 6)
+        self.in_conflict = self._wrapped(p, s)
+        self.in_conflict.SetForegroundColour(colour("amber"))
+        self.in_again = wx.Button(p, label="Start again")
+        self.in_again.Bind(wx.EVT_BUTTON, lambda _e: self.guarded(self.on_revert))
+        s.Add(self.in_again, 0, wx.BOTTOM, 6)
+        self.in_refused = readonly(p, 3)
+        self.in_refused.SetForegroundColour(colour("red"))
+        s.Add(self.in_refused, 0, wx.EXPAND | wx.BOTTOM, 6)
+        self.in_refused.Hide()
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        self.in_set = self._button(p, row, "Set ⌘⏎", "pcbc.detail.set", self.on_set)
+        self.in_gap = self._button(p, row, "GAP", "pcbc.detail.gap", lambda: self.on_set("GAP"))
+        self.in_remove = self._button(p, row, "Remove field", "pcbc.detail.remove_field", lambda: self.on_set("-"))
+        self._button(p, row, "Revert", "pcbc.detail.revert", self.on_revert)
+        s.Add(row, 0)
+        p.Bind(wx.EVT_CHAR_HOOK, self.on_form_key)
+
+    def _page_statement(self, p, s):
+        self.st_head = self._wrapped(p, s, bold=True)
+        self.st_rollup = self._wrapped(p, s)
+        self.st_lock = self._wrapped(p, s)
+        self.st_body = readonly(p, 6)
+        s.Add(self.st_body, 1, wx.EXPAND | wx.BOTTOM, 6)
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        self._button(p, row, "Jump", "pcbc.detail.jump", self.on_jump)
+        self.st_ask = self._button(p, row, "Remove requirement…", "pcbc.detail.remove", self.on_remove_ask)
+        s.Add(row, 0, wx.BOTTOM, 6)
+        self.st_confirm = self._wrapped(p, s)
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        self.st_yes = self._button(p, row, "Remove", "pcbc.detail.remove", lambda: self.on_remove_answer(True))
+        self.st_no = self._button(p, row, "Keep", "pcbc.detail.keep", lambda: self.on_remove_answer(False))
+        s.Add(row, 0)
+
+    def _page_finding(self, p, s):
+        self.fi_head = self._wrapped(p, s, bold=True)
+        self.fi_body = readonly(p, 10)
+        s.Add(self.fi_body, 1, wx.EXPAND | wx.BOTTOM, 6)
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        self._button(p, row, "Jump", "pcbc.detail.jump", self.on_jump)
+        s.Add(row, 0)
+
+    def _page_add(self, p, s):
+        self._wrapped(p, s, bold=True).SetLabel("Add requirement")
+        self.add_kind = wx.Choice(p)
+        self.add_kind.Bind(wx.EVT_CHOICE, lambda _e: self.guarded(self.on_add_kind))
+        s.Add(self.add_kind, 0, wx.EXPAND | wx.BOTTOM, 4)
+        self.add_doc = self._wrapped(p, s)
+        s.Add(wx.StaticText(p, label="Stations, in order"), 0)
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        self.add_stations = wx.ListBox(p, size=(-1, 110))
+        row.Add(self.add_stations, 1, wx.EXPAND)
+        side = wx.BoxSizer(wx.VERTICAL)
+        for label, handler in (("Up", lambda: self.on_station_move(-1)), ("Down", lambda: self.on_station_move(1)), ("Delete", self.on_station_delete)):
+            b = wx.Button(p, label=label)
+            b.Bind(wx.EVT_BUTTON, lambda _e, h=handler: self.guarded(h))
+            side.Add(b, 0, wx.BOTTOM, 4)
+        row.Add(side, 0, wx.LEFT, 6)
+        s.Add(row, 0, wx.EXPAND | wx.BOTTOM, 4)
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        self.add_entry = wx.TextCtrl(p, style=wx.TE_PROCESS_ENTER)
+        self.add_entry.SetHint("net, REF:NUMBER or part, Enter")
+        self.add_entry.SetMinSize(self.add_entry.GetSizeFromTextSize(self.add_entry.GetTextExtent(self.add_entry.GetHint()).x))
+        self.add_entry.Bind(wx.EVT_TEXT_ENTER, lambda _e: self.guarded(self.on_station_append))
+        row.Add(self.add_entry, 1, wx.EXPAND | wx.RIGHT, 6)
+        self.pick_toggle = wx.ToggleButton(p, label="Pick pads in order")
+        self.pick_toggle.Bind(wx.EVT_TOGGLEBUTTON, lambda _e: self.guarded(self.on_pick))
+        row.Add(self.pick_toggle, 0)
+        s.Add(row, 0, wx.EXPAND | wx.BOTTOM, 6)
+        self.add_pick_hint = self._wrapped(p, s)
+        self.add_grid = wx.FlexGridSizer(cols=3, vgap=4, hgap=6)
+        self.add_grid.AddGrowableCol(1)
+        s.Add(self.add_grid, 0, wx.EXPAND | wx.BOTTOM, 6)
+        self.add_fields = []
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        row.Add(wx.StaticText(p, label="Source"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 6)
+        self.add_source = wx.TextCtrl(p)
+        self.add_source.SetHint("where its numbers come from (required)")
+        ax(self.add_source, "pcbc.detail.source", "Source")
+        row.Add(self.add_source, 1, wx.EXPAND)
+        s.Add(row, 0, wx.EXPAND | wx.BOTTOM, 6)
+        self.add_refused = readonly(p, 3)
+        self.add_refused.SetForegroundColour(colour("red"))
+        s.Add(self.add_refused, 0, wx.EXPAND | wx.BOTTOM, 6)
+        self.add_refused.Hide()
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        self._button(p, row, "Add", "pcbc.detail.add", self.on_add_send)
+        self._button(p, row, "Cancel", "pcbc.detail.cancel", self.on_add_cancel)
+        s.Add(row, 0)
+        self.add_page = p
+
+    def _page_sync(self, p, s):
+        self._wrapped(p, s, bold=True).SetLabel(shim.SYNC_INTRO)
+        self.sy_list = readonly(p, 10)
+        s.Add(self.sy_list, 1, wx.EXPAND | wx.BOTTOM, 6)
+        self.sy_warning = self._wrapped(p, s)
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        self._button(p, row, "Apply", "pcbc.detail.apply", lambda: self.on_sync_answer(True))
+        self._button(p, row, "Discard", "pcbc.detail.discard", lambda: self.on_sync_answer(False))
+        s.Add(row, 0)
+
+    def _page_errors(self, p, s):
+        self.er_head = self._wrapped(p, s, bold=True)
+        self.er_body = readonly(p, 20)
+        s.Add(self.er_body, 1, wx.EXPAND)
+
+    # E: the run strip, in place of wx's status bar.
+
+    def _run_strip(self, parent):
+        s = wx.BoxSizer(wx.VERTICAL)
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        self.run_line = readonly(parent, ident="pcbc.run")
+        row.Add(self.run_line, 1, wx.ALIGN_CENTER_VERTICAL)
+        self.gauge = wx.Gauge(parent, range=3, size=(120, -1))
+        row.Add(self.gauge, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 6)
+        self.spinner = wx.ActivityIndicator(parent)
+        row.Add(self.spinner, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 6)
+        self.cancel = wx.Button(parent, label="Cancel")
+        self.cancel.Bind(wx.EVT_BUTTON, lambda _e: self.guarded(lambda: self.press("cancel")))
+        ax(self.cancel, "pcbc.run.cancel", "Cancel")
+        row.Add(self.cancel, 0, wx.LEFT, 6)
+        s.Add(row, 0, wx.EXPAND)
+        # The counts and the done line, which wraps to a third line in a narrow window (its changes since the last
+        # Check), so E keeps three lines for them.
+        self.run_counts = readonly(parent, 3)
+        s.Add(self.run_counts, 0, wx.EXPAND | wx.TOP, 2)
+        self.notice = readonly(parent, 2)
+        self.notice.SetForegroundColour(colour("red"))
+        s.Add(self.notice, 0, wx.EXPAND | wx.TOP, 2)
+        for w in (self.gauge, self.spinner, self.cancel):
+            w.Hide()
+        return s
+
+    # Every handler runs guarded: a stop is said in E's notice line, in Activity and in the log.
+
+    def said_in(self, ctrl, text):
+        """A refusal under a form in the detail pane, shown only while it has words, so an empty one takes no room
+        there. (E's notice keeps its height: the rows never change height when a stop is said, §37.15.)"""
+        ctrl.ChangeValue(text)
+        if ctrl.IsShown() != bool(text):
+            ctrl.Show(bool(text))
+            self.relayout()
 
     def say(self, text):
-        self.status.SetStatusText(text)
+        self.notice.ChangeValue(text)
         print(text, flush=True)
 
     def guarded(self, handler, tick=None):
@@ -299,247 +617,671 @@ class PhysicsWindow(wx.Frame):
             self.failing[tick] = said
         if trace:
             print(trace, end="", file=sys.stderr, flush=True)
-        self.say(said)
-        self.notes.ChangeValue(said + (" (traceback in the log)" if trace else ""))
+        self.say(said + (" (traceback in the log)" if trace else ""))
 
-    # Drawing.
+    def press(self, action, rid=None, **fields):
+        """A button: one request through the session's dispatcher, as the owner's."""
+        rid = rid or self.s.owner_id()
+        self.s.dispatch({"action": action, "id": rid, **fields})
+        return rid
 
-    def draw(self):
-        s = self.s
-        self.scope_text.SetLabel(shim.scope_line(s.scope) + ("" if not s.scope["notes"] else "  (" + "; ".join(s.scope["notes"]) + ")"))
-        self.banner_box.Clear(True)
-        for text, button in s.banners():
-            line = wx.BoxSizer(wx.HORIZONTAL)
-            line.Add(wx.StaticText(self.panel, label=text), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
-            if button:
-                b = wx.Button(self.panel, label=BANNER_BUTTONS[button])
-                b.Bind(wx.EVT_BUTTON, lambda _e, k=button: self.guarded(getattr(self, f"on_{k}")))
-                line.Add(b, 0)
-            self.banner_box.Add(line, 0, wx.BOTTOM, 2)
-        self.physics.DeleteAllItems()
-        self.entries = []
-        for r in s.rows():
-            at = self.physics.GetItemCount()
-            lock = "" if r["editable"] else f"  [read-only: {r['read_only']}]"
-            self.physics.InsertItem(at, ", ".join(r["ids"]) + lock)
-            self.physics.SetItem(at, 3, r["at"])
-            self.physics.SetItem(at, 4, r["verdict"])
-            if r["verdict_state"] == "stale":
-                self.physics.SetItemTextColour(at, GREY)
-            self.entries.append((r, None))
-            for fact in r["facts"]:
-                at = self.physics.GetItemCount()
-                self.physics.InsertItem(at, "")
-                self.physics.SetItem(at, 1, fact["line"])
-                self.physics.SetItemTextColour(at, RED if fact["error"] else AMBER)
-                self.entries.append((r, None))
-            for f in r["fields"]:
-                at = self.physics.GetItemCount()
-                field, source, flock = shim.field_line(f)
-                self.physics.InsertItem(at, "")
-                self.physics.SetItem(at, 1, field + flock)
-                self.physics.SetItem(at, 2, source)
-                if f["state"] == "absent":
-                    self.physics.SetItemTextColour(at, GREY)
-                self.entries.append((r, f))
-        if s.show and s.show.get("ok"):
-            e = s.show["editable"]
-            self.status.SetStatusText(f"{e['fields']} of {e['of']} field(s) editable; closure {s.show['closure']['sha'][:12]}")
+    def awaited(self):
+        """The id of a write the form waits on, taken before the press: its answer may come back before `press`
+        returns."""
+        self.pending = self.s.owner_id()
+        return self.pending
+
+    # Drawing: the document, posted by the session.
+
+    def post(self, doc, move=None):
+        """The session's way in, from any thread."""
+        wx.CallAfter(self.render, doc, move)
+
+    def render(self, doc, move=None):
+        if self.ended:
+            return
+        self.doc = doc
+        self.received = time.monotonic()
+        self.scope_text.SetLabel(doc["scope"]["text"])
+        busy = doc["busy"]
+        self.buttons["whole"].Enable(not shim.whole_file(doc["scope"]))
+        for k in ("check", "sync"):
+            self.buttons[k].Enable(busy is None)
+        self.draw_attention(doc["attention"])
+        self.draw_tree()
+        self.draw_findings()
+        self.draw_activity()
+        c = doc["counts"]
+        self.book.SetPageText(1, f"Findings {c['errors']} E · {c['warnings']} W")
+        self.draw_run()
+        q = doc["question"]
+        if q and q != self.question_seen:
+            self.question_seen = q
+            if q["kind"] == "sync":
+                self.show_page("sync")
+            elif q["kind"] == "remove":
+                move = {"tab": "requirements", "selected": q["key"]}
+        elif not q:
+            self.question_seen = None
+        if move:
+            self.apply_move(move)
+        else:
+            self.refresh_page()
         self.panel.Layout()
 
-    def draw_findings(self):
-        """The last check's findings (P1's rows), its summary and notes, and the time each step took."""
+    def draw_attention(self, items):
+        if items == self.attention:
+            return
+        self.attention = items
+        self.attention_box.Clear(True)
+        for i, a in enumerate(items):
+            line = wx.BoxSizer(wx.HORIZONTAL)
+            t = wx.StaticText(self.panel, label=a["text"])
+            ax(t, f"pcbc.attention.{i}", a["text"])
+            line.Add(t, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+            if a["action"]:
+                b = wx.Button(self.panel, label=ACTION_BUTTONS[a["action"]])
+                b.Bind(wx.EVT_BUTTON, lambda _e, k=a["action"]: self.guarded(lambda: self.on_attention(k)))
+                ax(b, f"pcbc.attention.{i}.action", ACTION_BUTTONS[a["action"]])
+                line.Add(b, 0)
+            self.attention_box.Add(line, 0, wx.EXPAND | wx.BOTTOM, 2)
+        self.panel.Layout()
+
+    def tree_filter(self):
+        return FILTER_CHOICES[self.filter.GetSelection()][0]
+
+    def draw_tree(self):
+        """The tree made the document's in place (§3: selection, expansion and scroll kept): a statement seen for the
+        first time opens; every row the owner left open is open again after rows under it come and go, which the native
+        outline can close."""
+        nodes = shim.tree_nodes(self.doc, self.tree_filter(), set(self.doc.get("changed") or []))
+        added = self.model.update(nodes)
+        for k in added:
+            node = self.model.nodes[k]
+            if node["kind"] == "statement" and k not in self.seen:
+                self.opened.add(k)
+            self.seen.add(k)
+        for k in list(self.opened):
+            if k in self.model.nodes and self.model.kids.get(k) and not self.tree.IsExpanded(self.model.item(k)):
+                self.tree.Expand(self.model.item(k))
+        if self.selected and self.selected in self.model.nodes and self.tree.GetSelection() != self.model.item(self.selected):
+            if self.book.GetSelection() == 0 and self.page not in ("add", "sync", "errors"):
+                self.tree.Select(self.model.item(self.selected))
+
+    def visible_findings(self):
+        want = FROM_CHOICES[self.finding_from.GetSelection()]
+        return [f for f in self.doc["findings"] if want == "All" or f["from"] == want]
+
+    def draw_findings(self, force=False):
+        rows = self.visible_findings()
+        sig = [tuple(f.get(k) for k in ("key", "severity", "from", "code", "req", "measure", "text", "place")) for f in rows]
+        record = self.doc.get("record")
+        self.findings_head.SetLabel(f"From the Check record of {record['at']}" if record else "No Check record yet")
+        if sig == self.finding_sig and not force:
+            return
+        self.finding_sig = sig
+        keep = self.selected if self.selected in {f["key"] for f in rows} else None
         self.findings.DeleteAllItems()
-        result = self.s.findings
-        if result is None:
-            return
-        for row in result.rows:
-            at = self.findings.GetItemCount()
-            self.findings.InsertItem(at, row["who"])
-            for i, (name, _) in enumerate(FINDING_COLUMNS[1:], start=1):
-                self.findings.SetItem(at, i, str(row.get(name) or ""))
-        head = [result.summary] + result.notes
-        if result.action == "Verify physics":
-            head.append("Verdicts: live board, saved sheet and project. Verify physics re-runs KiCad's DRC.")
-        self.notes.ChangeValue("\n".join(h for h in head if h))
-        self.status.SetStatusText(" ".join(f"{k} {v} ms" for k, v in result.timing_ms.items()))
+        self.finding_rows = rows
+        for f in rows:
+            where = shim.subject_words(f["req"]) if f.get("req") else (f.get("physics") or "")
+            self.findings.AppendItem([f["severity"], f["from"], f["code"] or "", where, f.get("measure") or "", f["text"], f.get("place") or ""])
+        if keep:
+            self.findings.SelectRow([f["key"] for f in rows].index(keep))
 
-    def reload(self):
-        with wx.BusyCursor():
-            self.s.refresh()
-            self.s.check_unsaved()
-        self.draw()
+    def draw_activity(self):
+        rows = self.doc["activity"]
+        if len(rows) < self.activity_shown:
+            self.activity.DeleteAllItems()
+            self.activity_shown = 0
+        for a in rows[self.activity_shown:]:
+            self.activity.AppendItem([a["at"], a["by"], a["action"], a["result"], a.get("took") or ""])
+        if len(rows) > self.activity_shown and self.activity.GetItemCount():
+            self.activity.EnsureVisible(self.activity.RowToItem(self.activity.GetItemCount() - 1))
+        self.activity_shown = len(rows)
 
-    def handle(self, request):
-        """A request: the Physics window's new scope, shown on the Physics tab, or a check run in the window (shown on
-        the Findings tab); the window comes to the front."""
-        self.s.apply(request)
-        if request["action"] == "window":
-            self.reload()
-            self.book.SetSelection(PHYSICS_TAB)
+    def draw_run(self):
+        """E: the record behind the verdicts and the counts; while an action runs, its step, its time and the step's
+        time in the run before, a gauge by whole steps and a spinner, Cancel, and what is queued."""
+        doc = self.doc
+        busy = doc["busy"]
+        last = doc.get("last") or {}
+        if busy:
+            label = {"check": "Check", "sync": "Sync rules", "apply": "Sync rules · Apply"}.get(busy["action"], busy["action"])
+            elapsed = (busy.get("elapsed_ms") or 0) / 1e3 + (time.monotonic() - self.received)
+            before = f"last run {busy['last_ms'] / 1e3:.1f} s" if busy.get("last_ms") else "no earlier run"
+            self.run_line.ChangeValue(f"{label} · step {busy['step']} of {busy['of']}: {busy['name']} · {elapsed:.1f} s ({before})")
+            self.gauge.SetRange(max(busy["of"], 1))
+            self.gauge.SetValue(max(busy["step"] - 1, 0))
+            for w in (self.gauge, self.spinner, self.cancel):
+                w.Show()
+            self.spinner.Start()
+            self.cancel.Enable(bool(busy.get("cancellable")))
+            queued = "; ".join(f"queued: {q['action'].capitalize()} ({q['why']})" for q in doc.get("queued") or [])
+            self.run_counts.ChangeValue((queued + " · " if queued else "") + "the previous verdicts stay until it lands")
         else:
-            self.guarded({"verify": self.on_verify, "full": self.on_full, "sync": self.on_sync}[request["action"]])
-        bring_to_front(self)
+            self.spinner.Stop()
+            for w in (self.gauge, self.spinner, self.cancel):
+                w.Hide()
+            self.run_line.ChangeValue(shim.record_line(doc.get("record")))
+            text = shim.counts_line(doc["counts"], doc.get("record") is not None)
+            if last.get("action") == "check" and last.get("ok") is not None and last.get("timing_ms"):
+                t = last["timing_ms"]
+                parts = shim.timing_text(t)
+                text += f"\ndone {last['ended']} in {t.get('total', 0) / 1e3:.1f} s" + (f" ({parts})" if parts else "")
+                if last.get("changes"):
+                    text += " · since the previous Check: " + "; ".join(shim.change_text(c) for c in last["changes"])
+            elif last.get("said") and last.get("action") in ("check", "sync"):
+                text += f"\n{last['action']}: {last['said']}"
+            self.run_counts.ChangeValue(text)
+        self.run_line.GetParent().Layout()
 
-    # Polling: its KiCad, requests, and the files the rows read (§34.3.1, §34.3.3).
+    # The selection, and the detail it shows.
 
-    def on_poll(self):
-        """A poll, and the window's end once the KiCad that opened it is gone: found by the poll, or by the session's
-        watch while a call was in flight (the call's failure is then that, and not said)."""
-        try:
-            self.poll()
-        except STOPS + (sessions.Gone,):
-            if self.s.gone is None:
-                raise
-            self.end(self.s.gone)
-
-    def poll(self):
-        """Its KiCad first; while KiCad does not answer, nothing more is asked. Then requests; then a file the rows
-        read changed (the rows read again, the edits judged again), or else a modified flag of KiCad's changed (the
-        edits judged again): §34.3.3's "unsaved edits" while KiCad holds them."""
-        self.s.reach()
-        for request in sessions.take_requests(self.s.project):
-            self.handle(request)
-        if not self.s.pcbc:
+    def apply_move(self, move):
+        """A tab and row a request (or a Physics window press) selects: the window follows, as the owner would; a press
+        in KiCad brings it to the front."""
+        if move.get("raise"):
+            bring_to_front(self)
+        if "tab" not in move:
+            self.refresh_page()
             return
-        if self.s.changed():
-            self.reload()
-        elif self.s.edits_changed():
-            with wx.BusyCursor():
-                self.s.check_unsaved()
-            self.draw()
+        tab = move.get("tab") or "requirements"
+        self.book.ChangeSelection(TABS.index(tab))
+        key = move.get("selected")
+        if key and tab == "requirements" and key in self.model.nodes:
+            item = self.model.item(key)
+            self.tree.Select(item)
+            self.tree.EnsureVisible(item)
+        if key and tab == "findings":
+            keys = [f["key"] for f in self.finding_rows]
+            if key in keys:
+                self.findings.SelectRow(keys.index(key))
+        self.selected = key
+        self.show_selected(key)
 
-    # The selection.
+    def on_tab(self, event):
+        event.Skip()
+        self.s.set_ui(tab=TABS[event.GetSelection()])
 
-    def selected(self):
-        at = self.physics.GetFirstSelected()
-        if at < 0:
-            raise shim.Stop("select a row first")
-        return self.entries[at]
+    def on_filter(self):
+        self.s.set_ui(filter=self.tree_filter())
+        self.draw_tree()
 
-    # The writes, each followed by the rules write (§34.3.4).
+    def on_tree_select(self):
+        item = self.tree.GetSelection()
+        key = self.model.key(item) if item else None
+        if key is None:
+            return
+        self.selected = key
+        self.show_selected(key)
 
-    def written(self, doc, rules):
-        if doc.get("ok"):
-            said = f"wrote {doc.get('at') or doc.get('physics')}"
-            if rules is not None:
-                said += "; " + (rules.summary or "") + ("; " + "; ".join(rules.notes) if rules.notes else "")
-            self.say(said)
-            self.notes.ChangeValue(said)
+    def on_finding_select(self):
+        row = self.findings.GetSelectedRow()
+        if row < 0:
+            return
+        self.selected = self.finding_rows[row]["key"]
+        self.show_selected(self.selected)
+
+    def show_page(self, name):
+        self.page = name
+        self.pages.ChangeSelection(self.page_index[name])
+        self.s.set_ui(page=name, selected=self.selected)
+        self.on_detail_size(None)
+
+    def show_selected(self, key):
+        """The page of the selection's kind, filled from the document."""
+        if key is None:
+            self.show_page("empty")
+            return
+        kind, entry, statement = shim.find(self.doc, key)
+        if kind is None and key.endswith(shim.ABSENT_GROUP):
+            stmt = shim.find(self.doc, key[: -len(shim.ABSENT_GROUP)])[1]
+            names = [i["name"] for i in stmt["inputs"] if i["state"] == "absent"] if stmt else []
+            self.text_head.SetLabel(f"{len(names)} inputs not stated: open one to state it")
+            self.text_body.ChangeValue("\n".join(names))
+            self.show_page("text")
+            return
+        if kind is None:
+            self.show_page("empty")
+            return
+        getattr(self, f"fill_{kind}")(entry, statement)
+
+    def refresh_page(self):
+        """The page shown, drawn again from a new document; an Input form the owner typed in keeps his text."""
+        if self.page in ("check", "input", "statement", "finding", "text") and self.selected:
+            self.show_selected(self.selected)
+        elif self.page == "sync":
+            q = self.doc.get("question")
+            if q and q["kind"] == "sync":
+                self.fill_sync(q)
+            else:
+                self.show_page("empty")
+        elif self.page == "add":
+            self.check_add_result()
+
+    def fill_fact(self, f, r):
+        self.text_head.SetLabel(f"{r['subject']} · {f['code']} ({f['severity']})")
+        self.text_body.ChangeValue(f"{f['message']}\n\nat {f['at'] or r['at']}")
+        self.show_page("text")
+
+    def fill_check(self, c, r):
+        self.check_head.SetLabel(f"{r['subject']} · {c['property']}")
+        self.check_word.SetLabel(f"{c['word']} · by {c['by_text']}" + ("  (changed by the last Check)" if c["key"] in (self.doc.get("changed") or []) else ""))
+        self.check_limits.SetLabel(f"required {c['required'] or '(no limit stated)'} · measured {c['measured_text'] or 'nothing'}")
+        self.check_word.SetForegroundColour(colour(c["look"]["colour"]) or wx.NullColour)
+        self.check_reason.ChangeValue(c["reason"])
+        lines = []
+        if c.get("checker"):
+            lines.append(f"checker: {c['checker']}")
+        for m in c.get("evidence") or []:
+            measured = shim._quantity(m.get("measured")) or "nothing measured"
+            limit = shim._quantity(m.get("limit"))
+            lines.append(f"{m.get('name')}: {measured}" + (f" against {limit} ({m.get('keep', '').replace('_', ' ')})" if limit else ""))
+        for k in c.get("findings") or []:
+            f = shim.find(self.doc, k)[1]
+            if f:
+                lines.append(f"finding {k}: {f['text']}")
+        lines.append(shim.stated_at(r))
+        self.check_more.ChangeValue("\n".join(lines))
+        self.show_page("check")
+
+    def fill_statement(self, r, _r=None):
+        self.st_head.SetLabel(r["subject"])
+        self.st_rollup.SetLabel(r["rollup"])
+        self.st_lock.SetLabel(shim.stated_at(r) + (f"; read-only: {r['read_only']}" if r["read_only"] else ""))
+        body = [f"pcbc: {r['note']}"] if r.get("note") else []
+        if r.get("source"):
+            body.append(f"source: {r['source']}")
+        body.extend(f"{f['code']} ({f['severity']}): {f['message']}" for f in r["facts"])
+        self.st_body.ChangeValue("\n".join(body))
+        q = self.doc.get("question")
+        asked = q if q and q["kind"] == "remove" and q["key"] == r["key"] else None
+        confirming = asked or (self.page == "statement" and getattr(self, "st_confirm_key", None) == r["key"])
+        self.st_confirm.SetLabel(("A request asks: " if asked else "") + f"Remove {r['key']} ({r['at']})? The commit gate reports baseline.requirement_removed (W)." if confirming else "")
+        for w in (self.st_yes, self.st_no):
+            w.Show(bool(confirming))
+        self.st_ask.Enable(r["editable"] and not confirming)
+        self.show_page("statement")
+
+    def fill_finding(self, f, _r=None):
+        self.fi_head.SetLabel(f"{f['severity']} · {f['from']} · {f['code'] or ''}")
+        lines = [f["text"], ""]
+        if f.get("measure"):
+            lines.append(f"measured: {f['measure']}")
+        if f.get("req"):
+            lines.append(f"requirement: {f['req']}" + (f" ({f['physics']})" if f.get("physics") else ""))
+        elif f.get("physics"):
+            lines.append(f"at {f['physics']}")
+        if f.get("place"):
+            lines.append(f"place: {f['place']}")
+        self.fi_body.ChangeValue("\n".join(lines))
+        self.show_page("finding")
+
+    # The Input page: the Set form (§3).
+
+    def fill_input(self, i, r):
+        """The Set form bound to a field: rebound clean on a new document; with the owner's text in it, the text kept
+        and, when the physics file changed since the edit began, said."""
+        closure = self.doc.get("closure")
+        if self.bound and self.bound["key"] == i["key"] and self.bound["dirty"]:
+            self.bound["entry"] = i
+            changed = closure != self.bound["closure"]
+            self.in_conflict.SetLabel(f"the physics file changed since this edit began ({(self.bound['closure'] or '')[:4]}… → {(closure or '')[:4]}…): Set will be refused as edit.conflict" if changed else "")
+            self.in_again.Show(changed)
+            self.check_set_result()
+            self.show_page("input")
+            return
+        self.bound = {"key": i["key"], "closure": closure, "entry": i, "dirty": False, "statement": r["key"]}
+        self.in_head.SetLabel(f"{r['subject']} · {i['name']}   {i['word']}")
+        chip = {"set": f"set · cited by {i['by']}", "owed": f"owes {(i['owes'] or {}).get('fact')} ({(i['owes'] or {}).get('severity')})", "gap": "GAP: spec.gap (error)", "absent": "not stated: Set adds it"}[i["state"]]
+        self.in_chip.SetLabel(chip)
+        self.in_doc.SetLabel(i["doc"])
+        self.in_type.SetLabel(i["type"])
+        self.in_lock.SetLabel(f"read-only: {i['read_only']}" if not i["editable"] else "")
+        choices = shim.value_choices(i["schema"])
+        lines = shim.multiline(i["schema"])
+        self.in_choice.Show(bool(choices))
+        self.in_lines.Show(not choices and lines)
+        self.in_value.Show(not choices and not lines)
+        text = i["text"] if i["state"] == "set" and i["text"] is not None else ""
+        if choices:
+            self.in_choice.Set(choices)
+            self.in_choice.SetSelection(choices.index(text) if text in choices else wx.NOT_FOUND)
+        self.in_value.ChangeValue(text)
+        self.in_lines.ChangeValue(text)
+        self.in_unit.SetLabel(i["unit"] or "")
+        self.in_source.ChangeValue("")
+        self.in_required.SetLabel("required: the value is a number" if i["cite_required"] else "")
+        src = i["source"]
+        self.in_now.SetLabel(f"Source now ({src['from']}): {src['text']}" if src.get("text") else "")
+        self.in_use.Show(bool(src.get("text")))
+        self.in_conflict.SetLabel("")
+        self.in_again.Hide()
+        self.said_in(self.in_refused, "")
+        self.in_gap.Show(i["gap_allowed"])
+        self.in_remove.Show(i["state"] != "absent")
+        for w in (self.in_value, self.in_lines, self.in_choice, self.in_source, self.in_set, self.in_gap, self.in_remove, self.in_use):
+            w.Enable(i["editable"])
+        self.enable_set()
+        self.show_page("input")
+
+    def form_value(self):
+        if self.in_choice.IsShown():
+            at = self.in_choice.GetSelection()
+            return self.in_choice.GetString(at) if at != wx.NOT_FOUND else ""
+        return (self.in_lines if self.in_lines.IsShown() else self.in_value).GetValue()
+
+    def enable_set(self):
+        i = self.bound and self.bound["entry"]
+        if not i:
+            return
+        self.in_set.Enable(i["editable"] and (not i["cite_required"] or bool(self.in_source.GetValue().strip())))
+
+    def on_form_edit(self, event):
+        event.Skip()
+        if self.bound:
+            self.bound["dirty"] = True
+        self.enable_set()
+
+    def on_form_key(self, event):
+        key = event.GetKeyCode()
+        if key in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER) and event.CmdDown():
+            self.guarded(self.on_set)
+        elif key == wx.WXK_ESCAPE:
+            self.guarded(self.on_revert)
         else:
-            lines = shim.facts_said(doc)
-            self.say(lines[0] if lines else "pcbc refused the write")
-            ask(self, "\n".join(lines) or "pcbc refused the write", "pcbc: not written", wx.OK | wx.ICON_WARNING)
-        self.s.check_unsaved()
-        self.draw()
+            event.Skip()
 
-    def on_set(self):
-        row, field = self.selected()
-        if field is None:
-            raise shim.Stop("select one of the statement's fields to set it")
-        if not field["editable"]:
-            raise shim.Stop(f"{row['id']} {field['name']} is read-only: {field['read_only']}")
-        expect = self.s.expect()
-        with SetDialog(self, row, field) as d:
-            if modal(d) != wx.ID_OK:
-                return
-            value, cite = d.answer
-        self.written(*self.s.set_field(row["id"], field, value, cite, expect))
+    def on_use_source(self):
+        """The source now copied into Source: the owner's deliberate act, never done for him (§34.3.4)."""
+        src = self.bound["entry"]["source"]
+        self.in_source.SetValue(src.get("text") or "")
+
+    def on_revert(self):
+        if self.bound:
+            self.bound["dirty"] = False
+            self.show_selected(self.bound["key"])
+
+    def on_set(self, value=None):
+        if not self.bound:
+            raise shim.Stop("select a field first")
+        i = self.bound["entry"]
+        if not i["editable"]:
+            raise shim.Stop(f"{i['key']} is read-only: {i['read_only']}")
+        value = self.form_value() if value is None else value
+        cite = "" if value in ("GAP", "-") else self.in_source.GetValue()
+        self.said_in(self.in_refused, "")
+        self.press("set", rid=self.awaited(), key=i["key"], value=value, cite=cite, expect=self.bound["closure"])
+
+    def check_set_result(self):
+        last = self.doc.get("last") or {}
+        if self.pending and last.get("request") == self.pending:
+            self.pending = None
+            if last["ok"]:
+                self.bound["dirty"] = False
+                self.show_selected(self.bound["key"])
+            else:
+                self.said_in(self.in_refused, "\n".join(last.get("facts") or [last.get("said") or "refused"]))
+
+    # The Statement page: Jump and the inline Remove confirm.
+
+    def on_remove_ask(self):
+        kind, r, _ = shim.find(self.doc, self.selected)
+        if kind != "statement":
+            raise shim.Stop("select a statement to remove it")
+        self.st_confirm_key = r["key"]
+        self.st_expect = self.doc.get("closure")
+        self.fill_statement(r)
+
+    def on_remove_answer(self, yes):
+        q = self.doc.get("question")
+        key = self.selected
+        self.st_confirm_key = None
+        if q and q["kind"] == "remove" and q["key"] == key:
+            self.press("answer", kind="remove", yes=yes)
+        elif yes:
+            self.press("remove", key=key, expect=getattr(self, "st_expect", None) or self.doc.get("closure"))
+        self.show_selected(key)
+
+    # The Add page (§3).
 
     def on_add(self):
-        expect = self.s.expect()
-        with AddDialog(self, self.s.offers(), shim.statements(self.s.lang)) as d:
-            if modal(d) != wx.ID_OK:
-                return
-            statement, positionals, fields, source = d.answer
-        self.written(*self.s.add(statement, positionals, fields, source, expect))
+        if not self.s.lang:
+            raise shim.Stop("pcbc's language is not read yet: no statement to add")
+        self.add_expect = self.doc.get("closure") if self.doc else None
+        if not self.add_expect:
+            raise shim.Stop("the physics file's rows are not read: nothing to write against")
+        kinds = shim.statements(self.s.lang)
+        offers = [(o["statement"], o["positionals"]) for o in self.doc["offers"]]
+        self.add_offers = offers + [(k, []) for k in sorted(kinds) if k not in {o[0] for o in offers}]
+        self.add_kind.Set([f"{k}({', '.join(p)})" if p else k for k, p in self.add_offers])
+        self.add_kind.SetSelection(0)
+        self.add_source.ChangeValue("")
+        self.said_in(self.add_refused, "")
+        self.on_add_kind()
+        self.show_page("add")
 
-    def on_remove(self):
-        row, _ = self.selected()
-        expect = self.s.expect()
-        question = f"Remove {row['id']} ({row['at']}) from the physics file? Under the commit gate a requirement removed is baseline.requirement_removed (W)."
-        if ask(self, question, "pcbc: remove", wx.YES_NO | wx.ICON_QUESTION) == wx.ID_YES:
-            self.written(*self.s.remove(row["id"], expect))
+    def on_add_kind(self):
+        kind, positionals = self.add_offers[self.add_kind.GetSelection()]
+        d = shim.statements(self.s.lang)[kind]
+        names = [p["name"] for p in d.get("positional", [])] + ([f"{d['variadic']['name']}…"] if d.get("variadic") else [])
+        self.add_doc.SetLabel(f"{d['doc']}\nIn order: {', '.join(names) or 'none'}.")
+        self.add_stations.Set(positionals)
+        self.add_grid.Clear(True)
+        named = [f for f in d.get("named", []) if f["name"] != "source"]
+        named.sort(key=lambda f: (not f.get("required"), not f.get("absent")))
+        self.add_fields = []
+        for f in named:
+            mark = " *" if f.get("required") else (" (owes " + f["absent"]["fact"] + ")" if f.get("absent") else "")
+            self.add_grid.Add(wx.StaticText(self.add_page, label=f"{f['name']}{mark}"), 0, wx.ALIGN_CENTER_VERTICAL)
+            t = wx.TextCtrl(self.add_page)
+            t.SetToolTip(f"{f.get('type', '')}: {f.get('doc', '')}")
+            self.add_grid.Add(t, 1, wx.EXPAND)
+            self.add_grid.Add(wx.StaticText(self.add_page, label=(f.get("schema") or {}).get("unit") or ""), 0, wx.ALIGN_CENTER_VERTICAL)
+            self.add_fields.append((f["name"], t))
+        self.on_detail_size(None)
 
-    def on_init(self):
-        self.written(*self.s.init())
+    def on_station_move(self, step):
+        at = self.add_stations.GetSelection()
+        items = list(self.add_stations.GetItems())
+        to = at + step
+        if at < 0 or not 0 <= to < len(items):
+            return
+        items[at], items[to] = items[to], items[at]
+        self.add_stations.Set(items)
+        self.add_stations.SetSelection(to)
 
-    def on_accept(self):
-        self.written(*self.s.accept())
+    def on_station_delete(self):
+        at = self.add_stations.GetSelection()
+        if at >= 0:
+            self.add_stations.Delete(at)
 
-    def on_errors(self):
-        """Every error of the physics file no row shows; the banners say the first few."""
-        lines = [shim.fact_line(f) for f in (self.s.show or {}).get("unbound", [])]
-        listing(self, "pcbc: the physics file's errors", f"The physics file has {len(lines)} error(s) no row shows:", lines)
+    def on_station_append(self):
+        if self.add_entry.GetValue().strip():
+            self.add_stations.Append(self.add_entry.GetValue().strip())
+            self.add_entry.ChangeValue("")
 
-    # The checks, in the window.
+    def on_add_send(self):
+        kind = self.add_offers[self.add_kind.GetSelection()][0]
+        fields = [(name, t.GetValue()) for name, t in self.add_fields if t.GetValue().strip()]
+        self.said_in(self.add_refused, "")
+        self.press("add", rid=self.awaited(), statement=kind, positionals=list(self.add_stations.GetItems()), fields=fields, source=self.add_source.GetValue(), expect=self.add_expect)
 
-    def ran(self, check):
-        """A check in the window: its findings shown, the rows read again (their verdicts are its record's)."""
-        with wx.BusyCursor():
-            check()
-        self.reload()
-        self.draw_findings()
-        self.book.SetSelection(FINDINGS_TAB)
+    def check_add_result(self):
+        last = self.doc.get("last") or {}
+        if self.pending and last.get("request") == self.pending:
+            self.pending = None
+            if last["ok"]:
+                self.pick_toggle.SetValue(False)
+                self.pick_timer.Stop()
+                self.show_page("empty")
+            else:
+                self.said_in(self.add_refused, "\n".join(last.get("facts") or [last.get("said") or "refused"]))
 
-    def on_verify(self):
-        self.ran(self.s.verify)
+    def on_add_cancel(self):
+        self.pick_toggle.SetValue(False)
+        self.on_pick()
+        self.back_to_row()
 
-    def on_full(self):
-        self.ran(self.s.full)
-
-    def on_sync(self):
-        self.ran(lambda: self.s.sync(lambda lines: approve(self, lines)))
-
-    # Scope and jumps.
-
-    def on_whole(self):
-        self.s.scope = shim.empty_scope()
-        self.reload()
-
-    def on_jump(self):
-        try:
-            if self.book.GetSelection() == FINDINGS_TAB:
-                at = self.findings.GetFirstSelected()
-                if at < 0:
-                    raise shim.Stop("select a finding first")
-                self.say(f"focused {self.s.jump_finding(self.s.findings.rows[at])} item(s)")
-                return
-            row, _ = self.selected()
-            self.say(f"focused {self.s.jump(row['names'])} item(s) of {row['id']}")
-        except Refused as e:
-            self.say(shim.refusal(e.command, e.status, e.message))
+    def back_to_row(self):
+        """The detail of the row the tree still shows selected, after a page of no row (Add, Sync's review) is left; the
+        empty page when none is. (The GUI re-check of 00d2c21: Sync's answer left "Select a row" beside a row still
+        selected, and clicking that row again brought nothing back, as its selection did not change.)"""
+        self.show_selected(self.selected)
 
     def on_pick(self):
+        """Pick pads in order on or off. Its instruction is a plain line under the button while it picks, gone when it
+        stops (the GUI pass of f2e1661: it was E's red notice, the error line, and stayed after picking stopped)."""
         if self.pick_toggle.GetValue():
             self.order = []
             self.pick_timer.Start(int(sessions.PICK_S * 1000))
-            self.say("Pick in order: click the Path's pads in feed order; press Pick in order again to stop")
+            self.add_pick_hint.SetLabel(PICK_HINT)
         else:
             self.pick_timer.Stop()
-            self.reload()
+            self.add_pick_hint.SetLabel("")
+        self.relayout()
 
     def on_pick_poll(self):
-        try:
-            self.order, nets = self.s.pick(self.order)
-        except Refused as e:
-            self.say(shim.refusal(e.command, e.status, e.message))
+        self.s.pick(self.order, lambda order, nets, refused: wx.CallAfter(self.picked, order, nets, refused))
+
+    def picked(self, order, nets, refused):
+        if refused:
+            self.say(refused)
             return
-        self.s.scope = {**self.s.scope, "pads": self.order, "pad_nets": {**self.s.scope["pad_nets"], **nets}}
-        self.scope_text.SetLabel(shim.scope_line(self.s.scope))
+        new = [f"{r}:{n}" for r, n in order[len(self.order):]]
+        self.order = order
+        if not new:
+            return
+        kind = self.add_offers[self.add_kind.GetSelection()][0] if self.page == "add" else None
+        if kind == "Path" and not self.add_stations.GetItems() and nets.get(new[0]):
+            self.add_stations.Append(nets[new[0]])
+        for p in new:
+            self.add_stations.Append(p)
+
+    # The Sync review page.
+
+    def fill_sync(self, q):
+        """The list, and below it in a line of its own what Apply cannot take back, naming the project's file (§37.19);
+        a new warning is wrapped anew, since the page was laid out before it was filled."""
+        warning = q.get("warning", "")
+        self.sy_list.ChangeValue("\n".join([line for line in q["lines"] if line != warning] + q.get("notes", [])))
+        if self.wrapped.get(id(self.sy_warning), (self.sy_warning.GetLabel(),))[0] != warning:
+            self.sy_warning.SetLabel(warning)
+            self.relayout()
+
+    def on_sync_answer(self, yes):
+        self.press("answer", kind="sync", yes=yes)
+        self.back_to_row()
+
+    # Attention actions and the rest of the bar.
+
+    def on_attention(self, action):
+        if action in ("check", "sync", "accept", "init"):
+            self.press(action)
+        elif action == "errors":
+            errors = self.doc.get("file_errors") or []
+            self.er_head.SetLabel(f"The physics file has {len(errors)} error(s) no row shows:")
+            self.er_body.ChangeValue("\n".join(errors))
+            self.show_page("errors")
+        elif action == "locate":
+            wx.CallAfter(self.on_locate)
+
+    def on_whole(self):
+        self.press("window", editor=self.doc["editor"] if self.doc else "pcb", scope=shim.empty_scope())
+
+    def on_tree_activate(self):
+        kind = shim.find(self.doc, self.selected)[0] if self.selected else None
+        if kind == "input":
+            self.focus_value()
+        elif kind in ("statement", "check", "fact"):
+            self.on_jump()
+
+    def on_tree_key(self, event):
+        """Return or typing on a field's row focuses Value (§3 Opening a field), typing with its first character."""
+        kind = shim.find(self.doc, self.selected)[0] if self.doc and self.selected else None
+        code = event.GetUnicodeKey()
+        if kind == "input" and self.page == "input" and not (event.CmdDown() or event.ControlDown()) and code != wx.WXK_NONE and code >= 32 and chr(code).isprintable():
+            self.focus_value()
+            target = self.in_lines if self.in_lines.IsShown() else self.in_value
+            if target.IsShown() and target.IsEnabled():
+                target.AppendText(chr(code) if event.ShiftDown() else chr(code).lower())
+            return
+        if kind == "input" and event.GetKeyCode() in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
+            self.focus_value()
+            return
+        event.Skip()
+
+    def focus_value(self):
+        for c in (self.in_choice, self.in_lines, self.in_value):
+            if c.IsShown() and c.IsEnabled():
+                c.SetFocus()
+                return
+
+    def on_jump(self):
+        if self.book.GetSelection() == 1:
+            row = self.findings.GetSelectedRow()
+            if row < 0:
+                raise shim.Stop("select a finding first")
+            self.press("jump", key=self.finding_rows[row]["key"])
+            return
+        if not self.selected:
+            raise shim.Stop("select a row first")
+        self.press("jump", key=self.selected)
 
     def on_locate(self):
+        """Locate pcbc: the native file dialog, the one modal left, opened through CallAfter so the press returns."""
         with wx.FileDialog(self, "Locate pcbc", style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST) as d:
             if d.ShowModal() != wx.ID_OK:
                 return
             chosen = d.GetPath()
-        sessions.save_pcbc(self.s.client, chosen)
-        self.s.pcbc, self.s.why = chosen, None
-        self.reload()
+        self.s.locate(chosen)
+
+    def on_detail_size(self, event):
+        if event is not None:
+            event.Skip()
+        self.relayout()
+
+    def relayout(self):
+        """The detail pane laid out again after its size, its page, or what its page shows changed. The GUI pass of
+        f2e1661 (2026-11-30) saw rows a page added or showed keep their first place until something else laid the frame
+        out: Path's fields stacked at the top, Remove and Keep over the title, a field's words over its value. Each
+        wrapped label is wrapped anew from its own words (wx writes the breaks into the label, so a label first wrapped
+        narrow stayed narrow); the page shown is laid out by its own sizer, which the pane's layout does not reach
+        while the page's size is unchanged; the pane's scrolled size fits the page."""
+        width = self.detail.GetClientSize().width - 32
+        if width > 40:
+            for t in self.wraps:
+                label = t.GetLabel()
+                raw, was = self.wrapped.get(id(t), (None, None))
+                raw = raw if label == was else label
+                t.SetLabel(raw)
+                t.Wrap(width)
+                self.wrapped[id(t)] = (raw, t.GetLabel())
+        page = self.pages.GetCurrentPage()
+        if page is not None:
+            page.InvalidateBestSize()
+        self.pages.InvalidateBestSize()
+        self.detail.FitInside()
+        self.detail.Layout()
+        if page is not None:
+            page.Layout()
+
+    # Polling: its KiCad, requests, and the files the rows read (§34.3.1, §34.3.3), all by the session.
+
+    def on_poll(self):
+        """A poll: the session's tick, the run strip's clock, and the window's end once its KiCad is gone."""
+        try:
+            self.s.tick()
+        except sessions.Gone:
+            self.end(self.s.gone)
+            return
+        if self.doc and self.doc["busy"]:
+            self.draw_run()
 
     def end(self, why):
         """The window's KiCad is gone (§34.3.1): said once, the lock freed at once, so the next press of an action
-        becomes a new window, and the window closed, which ends its process. A dialog of the window's that is open is
+        becomes a new window, and the window closed, which ends its process. Locate's file dialog, if open, is
         cancelled first, and the window closes at the next poll."""
         if not self.ended:
             self.ended = True
@@ -562,6 +1304,7 @@ class PhysicsWindow(wx.Frame):
         self.timer.Stop()
         self.pick_timer.Stop()
         self.free_lock()
+        self.s.stop()
         event.Skip()
 
 
@@ -572,11 +1315,14 @@ def message(text):
 
 
 def run(s, lock, request):
-    """The window: made, given its first request, shown at the front, polled and its KiCad watched until the owner
-    closes it or that KiCad is gone (§34.3.1, `s.gone` then says why)."""
+    """The window: made and shown at once at the front, its engine started, its first request dispatched (the run strip
+    shows it running), polled and its KiCad watched until the owner closes it or that KiCad is gone (§34.3.1,
+    `s.gone` then says why)."""
     app = wx.App(False)
     w = PhysicsWindow(s, lock)
+    bring_to_front(w)
+    s.start(w.post)
+    w.render(s.document())
     w.timer.Start(int(sessions.POLL_S * 1000))
-    w.handle(request)
-    s.watch_kicad()
+    s.dispatch(request)
     app.MainLoop()

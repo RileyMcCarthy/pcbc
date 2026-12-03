@@ -83,11 +83,62 @@ class TheWindowsOwnProject(unittest.TestCase):
 
 class TheCommands(unittest.TestCase):
     def test_each_action_runs_its_pcbc_command(self):
+        """Check is pcbc verify's one mode on the live board (docs/window-redesign.md decision 1): no --fast, the
+        record under .pcbc/verify/live; --progress only when asked for."""
         self.assertEqual(
-            shim.verify_live("/b/pcbc", "/p/buck", "buck"),
-            ["/b/pcbc", "verify", "/p/buck", "--board", ".pcbc/live/buck.kicad_pcb", "--fast", "--record-dir", ".pcbc/verify/live", "--json"],
+            shim.check_command("/b/pcbc", "/p/buck", "buck"),
+            ["/b/pcbc", "verify", "/p/buck", "--board", ".pcbc/live/buck.kicad_pcb", "--record-dir", ".pcbc/verify/live", "--json"],
         )
-        self.assertEqual(shim.full_check("/b/pcbc", "/p/buck"), ["/b/pcbc", "verify", "/p/buck", "--record-dir", ".pcbc/verify/live", "--json"])
+        self.assertEqual(shim.check_command("/b/pcbc", "/p/buck", "buck", progress=True)[-1], "--progress")
+
+    def test_a_requirement_in_words(self):
+        """A row's subject and its limit as the owner reads them (2026-11-29: "more like physical requirement and
+        measured"): the key in words, with no place; the limit with the side it keeps."""
+        for key, words in (("Path(SW:U1.SW>L1.1)", "Path on SW: U1.SW → L1.1"), ("Rail(VIN)", "Rail VIN"), ("Under(U1)", "Under U1"),
+                           ("Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)", "Loop C_IN1.1 → U1.VIN → U1.GND → C_IN1.2"), ("Board", "Board"),
+                           ("Net buck.physics.star:30", "Net buck.physics.star:30")):
+            self.assertEqual(shim.subject_words(key), words)
+        mm = {"value": 0.781437, "unit": "mm"}
+        self.assertEqual(shim.required_text({"limit": mm, "keep": "at_least"}), "≥ 0.781437 mm")
+        self.assertEqual(shim.required_text({"limit": {"value": 6.0, "unit": "mm"}, "keep": "at_most"}), "≤ 6 mm")
+        self.assertEqual(shim.required_text({"limit": {"value": 90.0, "unit": "ohm"}, "keep": {"within": {"lo": 76.5, "hi": 103.5}}}), "76.5–103.5 ohm")
+        self.assertEqual(shim.required_text({"limit": mm}), "0.781437 mm")
+        self.assertEqual((shim.required_text({}), shim.measured_text({"measured": None})), ("", ""))
+        self.assertEqual(shim.measured_text({"measured": {"value": 0.5, "unit": "mm"}}), "0.5 mm")
+        self.assertEqual(shim.stated_at({"key": "Net(SW)", "at": "buck.physics.star:16"}), "Net(SW), stated at buck.physics.star:16")
+        self.assertEqual([shim.stated_at({"key": "Board", "at": at}) for at in ("", None)], ["Board", "Board"])
+
+    def test_a_fail_never_reads_as_a_pass(self):
+        """The GUI pass of f2e1661 (2026-11-30): a Path's topology failed on a zone carrying two links, and its row read
+        Required "≥ 2 count", Measured "2 count", FAIL. A FAIL's row shows a measure that breaks its limit; with none, no
+        numbers but "see reason" (pcbc's reason opens with copper uuids: no cell shows it), the detail keeping both."""
+        two = {"name": "links joined by their own copper", "measured": {"value": 2.0, "unit": "count"}, "limit": {"value": 2.0, "unit": "count"}, "keep": "at_least"}
+        zone = "GND: a zone carries two links (J_IN.2->C_IN2.2 and C_IN2.2->C_OUT1.2): one piece, two currents"
+        v = {"req": "Path(GND:J_IN.2>C_IN2.2>C_OUT1.2)", "property": "topology", "status": "fail", "reason": zone, "by": ["pcbc"], "evidence": [two]}
+        c = shim._check(v, {}, "current")
+        self.assertEqual((c["cells"], c["word"], c["reason"]), (["", "see reason"], "FAIL", zone))
+        self.assertEqual((c["required"], c["measured_text"]), ("≥ 2 count", "2 count"), "the detail's line")
+        thin = {"name": "narrowest", "measured": {"value": 0.5, "unit": "mm"}, "limit": {"value": 0.78, "unit": "mm"}, "keep": "at_least"}
+        c = shim._check({**v, "property": "current", "evidence": [two, thin]}, {}, "current")
+        self.assertEqual(c["cells"], ["≥ 0.78 mm", "0.5 mm"], "the measure that breaks")
+        c = shim._check({**v, "status": "pass"}, {}, "current")
+        self.assertEqual(c["cells"], ["≥ 2 count", "2 count"], "a pass shows its numbers")
+        self.assertEqual([shim.holds({**two, "keep": k}) for k in ("at_least", "at_most", "near", None)], [True, True, None, None])
+        self.assertFalse(shim.holds({**thin, "keep": {"within": {"lo": 0.6, "hi": 0.9}}}))
+
+    def test_a_finished_checks_times_in_the_order_its_steps_ran(self):
+        t = {"total": 5600, "kicad.erc": 1100, "load": 60, "board": 30, "kicad.drc": 1500, "circuit": 1000, "full": 90, "fast": 120, "copy": 8}
+        self.assertEqual(shim.timing_text(t), "circuit 1.0 s · load 0.1 s · judge 0.1 s · KiCad ERC 1.1 s · KiCad DRC 1.5 s · judge on the refill 0.1 s")
+        self.assertEqual(shim.timing_text({}), "")
+
+    def test_a_phase_pcbc_names_as_it_runs(self):
+        """`pcbc verify --progress`'s stderr lines (pcbc_verify `phase`): each read as (i, n, name), and every name a
+        full or fast run gives has its words; any other line is no phase."""
+        self.assertEqual(shim.progress_phase("pcbc verify: phase 6 of 8: kicad.erc"), (6, 8, "kicad.erc"))
+        for line in ("pcbc verify: phase x of 8: circuit", "pcbc verify: phase 1 of 8:", "warning: something", ""):
+            self.assertIsNone(shim.progress_phase(line), line)
+        for name in ("circuit", "load", "read", "fast", "copy", "kicad.erc", "kicad.drc", "full", "verdicts"):
+            self.assertIn(name, shim.PHASE_WORDS)
         self.assertEqual(shim.compile_rules("/b/pcbc", "/p/buck"), ["/b/pcbc", "compile", "/p/buck", "--write-rules", "--json"])
 
     def test_pcbc_runs_with_the_pinned_kicad_cli(self):
@@ -117,56 +168,6 @@ class TheCommands(unittest.TestCase):
         with self.assertRaises(shim.Stop):
             shim.pcbc_result(101, "", "thread 'main' panicked", "verify")
 
-
-class TheRows(unittest.TestCase):
-    def test_one_row_per_open_item_of_the_record(self):
-        rows = shim.pcbc_rows(fixture("verify_live"))
-        self.assertEqual(len(rows), 21)
-        sw = rows[17]
-        self.assertEqual((sw["who"], sw["severity"], sw["code"]), ("pcbc", "fail", "Path(SW:U1.SW>L1.1) current"))
-        self.assertEqual(sw["measure"], "0.5 mm against 0.781437 mm")
-        self.assertTrue(sw["source"].startswith("SPEC-buck item 7 (line 46)"))
-        self.assertEqual(sw["jump"], ["4b45e822-76ff-4cf4-8b32-7f3ae30630c4"])
-        self.assertEqual(sw["physics"], "buck_reqs.star:47")
-        rating = rows[0]
-        self.assertEqual((rating["code"], rating["severity"], rating["jump"], rating["physics"]), ("part.rating_volts", "error", [], "buck.kicad_sch"))
-        self.assertTrue(rating["source"].startswith("TI TPS54202 SLVSD26C"))
-        loop = rows[18]
-        self.assertEqual(len(loop["jump"]), 3)
-        self.assertEqual(loop["where"], "Footprint L1 pad 2, Footprint C_OUT1 pad 1, Footprint J_OUT pad 1")
-
-    def test_one_row_per_kicad_marker_not_excluded(self):
-        result = fixture("drc_result")
-        rows = shim.kicad_rows(result)
-        self.assertEqual(len(rows), 58)
-        angles = [r for r in rows if (r["source"] or "").startswith("pcbc track angles")]
-        self.assertEqual(len(angles), 1)
-        self.assertEqual((angles[0]["code"], angles[0]["severity"], angles[0]["jump"]), ("assertion_failure", "error", ["9e2e8fc3-5006-4ea8-816a-66b822f7f3cb"]))
-        canary = [r for r in rows if (r["source"] or "").startswith("pcbc canary:")]
-        self.assertEqual([r["severity"] for r in canary], ["warning"])
-        self.assertTrue(canary[0]["source"].endswith("[physics 54a93ad6f1e4]"))
-        codes = {r["code"] for r in rows}
-        self.assertEqual(codes, {"assertion_failure", "silk_over_copper", "lib_footprint_issues"})
-        excluded = {"violations": [dict(result["violations"][0], excluded=True)] + result["violations"][1:3]}
-        self.assertEqual(len(shim.kicad_rows(excluded)), 2)
-
-    def test_a_drc_kicad_will_not_run_says_why(self):
-        """KiCad's own words at the pin: `checkForBusy` (api_handler_editor.cpp:223-228) and the task scheduler's refusal
-        of `StartDrcTask` (api_handler_pcb_tasks.cpp:598-604), both AS_BUSY; a DRC the owner already runs is not a
-        refusal but the task ending TS_FAILED (api_handler_pcb_tasks.cpp:234-238)."""
-        self.assertEqual(shim.drc_not_run("AS_BUSY", "KiCad is busy and cannot respond to API requests right now"), "KiCad DRC not run: finish the route")
-        self.assertEqual(shim.drc_not_run("AS_BUSY", "another task is already running"), "KiCad DRC not run: KiCad is running another task")
-        self.assertEqual(shim.drc_not_run("AS_UNHANDLED", "no handler"), "KiCad DRC not run: AS_UNHANDLED no handler")
-        self.assertEqual(shim.drc_failed("TS_FAILED", "another DRC run is already in progress"), "KiCad DRC not run: a DRC is already running")
-        self.assertEqual(shim.drc_failed("TS_FAILED", "DRC tool is not available"), "KiCad DRC did not complete: TS_FAILED DRC tool is not available")
-        self.assertEqual(shim.drc_failed("TS_RUNNING", "still running after 300 s"), "KiCad DRC did not complete: TS_RUNNING still running after 300 s")
-
-    def test_a_board_with_exclusions_gets_no_drc_task_and_is_told_why(self):
-        """The DRC task keeps only the exclusions whose violation it reports again (§34.1), so Verify physics does not
-        start it on a board that holds any, and says so in words that count them."""
-        self.assertEqual(shim.drc_exclusions_held(1), "KiCad DRC not run: the board holds 1 DRC exclusion, and KiCad's DRC task would drop each one whose violation it does not report again; run DRC from Inspect > Design Rules Checker")
-        self.assertIn("holds 2 DRC exclusions,", shim.drc_exclusions_held(2))
-
     def test_a_refusal_is_never_success(self):
         self.assertEqual(shim.refusal("FocusOnItems", "AS_BUSY", ""), "KiCad is busy (finish the route or the dialog): FocusOnItems was not done")
         self.assertEqual(
@@ -174,8 +175,53 @@ class TheRows(unittest.TestCase):
             "KiCad refused SetNetClassAssignments: AS_BAD_REQUEST the requested project buck is not open",
         )
 
-    def test_the_summary_line(self):
-        self.assertEqual(shim.summary(fixture("verify_live")), "failed (fast): 10 requirement(s), 6 pass, 4 fail, 6 not checked; 18 error(s), 59 warning(s)")
+
+class TheFindings(unittest.TestCase):
+    """The Findings tab of the one Check record (docs/window-redesign.md §1 C), on buck kicad-r1's recorded record: 21
+    open items (4 failing verdicts, 17 errors), then the 59 warnings no open item carries; 18 errors and 59 warnings
+    counted as pcbc's summary counts them (judge.width's error is the SW Path's failing verdict's)."""
+
+    def setUp(self):
+        self.record = fixture("verify_live")
+        self.rows = shim.findings(self.record)
+
+    def test_fails_then_errors_then_warnings_each_with_its_measure_and_jump(self):
+        self.assertEqual(len(self.rows), 80)
+        self.assertEqual([r["severity"] for r in self.rows], ["fail"] * 4 + ["error"] * 17 + ["warning"] * 59)
+        sw = self.rows[0]
+        self.assertEqual((sw["from"], sw["code"], sw["req"], sw["property"]), ("pcbc", "judge.width", "Path(SW:U1.SW>L1.1)", "current"))
+        self.assertEqual((sw["measure"], sw["physics"], sw["jump"]), ("0.5 mm against 0.781437 mm", "buck_reqs.star:47", ["4b45e822-76ff-4cf4-8b32-7f3ae30630c4"]))
+        topology = self.rows[1]
+        self.assertEqual((topology["code"], topology["measure"]), ("Path(5V:L1.2>C_OUT1.1>J_OUT.1)#topology", None))
+        self.assertEqual(topology["place"], "Footprint L1 pad 2, Footprint C_OUT1 pad 1, Footprint J_OUT pad 1")
+        rating = next(r for r in self.rows if r["code"] == "part.rating_volts")
+        self.assertEqual((rating["severity"], rating["measure"], rating["physics"], rating["jump"]), ("error", "12 V against 7 V", "buck.kicad_sch", []))
+
+    def test_each_finding_has_a_stable_key_of_its_own(self):
+        keys = [r["key"] for r in self.rows]
+        self.assertEqual(len(set(keys)), len(keys))
+        self.assertEqual(keys, [r["key"] for r in shim.findings(json.loads(json.dumps(self.record)))], "the same record gives the same keys")
+        self.assertTrue(all(k.startswith("p:") for k in keys), "buck's fast record holds no KiCad finding")
+        sw = self.rows[0]
+        self.assertEqual(sw["key"], shim.finding_key(sw))
+        twin = dict(sw)
+        self.assertEqual(shim.finding_key(twin), sw["key"], "a pcbc key hashes code, requirement, property and its first place")
+        twin["text"] = "another sentence"
+        self.assertEqual(shim.finding_key(twin), sw["key"])
+        drc = {"from": "KiCad DRC", "code": "verify.drc", "text": "KiCad DRC error silk_over_copper: …", "uuids": ["b", "a"], "jump": ["b", "a"], "req": None, "property": None}
+        self.assertTrue(shim.finding_key(drc).startswith("k:"))
+        self.assertEqual(shim.finding_key({**drc, "uuids": ["a", "b"]}), shim.finding_key(drc), "KiCad's key sorts its item uuids")
+
+    def test_kicads_drc_and_erc_on_pcbcs_copy_are_named_as_such(self):
+        record = {"open": [{"kind": "fact", "code": "verify.drc", "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped", "facts": [0], "numbers": {},
+                            "places": [{"file": "buck.kicad_pcb", "item": "Footprint C_OUT1 pad 1", "uuid": "dc7e"}], "physics": None, "req": None},
+                           {"kind": "fact", "code": "verify.erc", "fact": "KiCad ERC error unannotated: C_BOOT?", "facts": [1], "numbers": {}, "places": [], "physics": None, "req": None}],
+                  "facts": [{"code": "verify.drc", "severity": "error", "message": "m"}, {"code": "verify.erc", "severity": "error", "message": "m"},
+                            {"code": "verify.sch_pcb", "severity": "warning", "message": "parity", "places": [], "at": None}]}
+        rows = shim.findings(record)
+        self.assertEqual([(r["from"], r["severity"]) for r in rows], [("KiCad DRC", "error"), ("KiCad ERC", "error"), ("KiCad DRC", "warning")])
+        self.assertEqual(rows[0]["jump"], ["dc7e"])
+        self.assertEqual(shim.findings(None), [])
 
 
 def live_rules(severities=None, constraints=None, exclusions=None):
@@ -301,22 +347,22 @@ class TheSync(unittest.TestCase):
         self.assertEqual(len(plan["kept"]), 2)
         self.assertEqual(plan["kept"][1], "severity of via_stitch_overlap: KiCad's API names no check for it")
         listed = shim.sync_list(plan, "buck")
-        self.assertEqual(listed[2], "pattern ^OLD$ removed")
-        self.assertTrue(listed[3].startswith("not pushed: net class pcbc:OLD is no longer compiled"))
+        self.assertEqual(listed[0], "pattern ^OLD$ removed")
+        self.assertTrue(listed[1].startswith("not pushed: net class pcbc:OLD is no longer compiled"))
+        self.assertEqual(listed[-1], shim.apply_warning("buck"))
         self.assertEqual(shim.sync_list({"lines": [], "kept": []}, "buck"), [])
         # With nothing to change nothing is asked, so the notes alone are listed, and no warning.
         self.assertEqual(shim.sync_list({"lines": [], "kept": ["x"]}, "buck"), ["not pushed: x"])
 
-    def test_the_apply_list_opens_with_what_discard_changes_does_not_take_back(self):
+    def test_the_apply_warning_says_discard_changes_does_not_take_a_sync_back(self):
         """Bug 3 of the GUI pass (§37.19): KiCad saves the project's settings as the PCB editor closes, Discard
-        Changes included, so the owner reads that before Apply, at the top of the list, with the file named."""
-        listed = shim.sync_list({"lines": ["pattern ^SW$ -> pcbc:SW"], "kept": []}, "MaD_Edge")
-        self.assertEqual(listed, [
+        Changes included, so the owner reads that before Apply, with the file named. The Sync review shows it in a
+        line of its own below the list (the question's `warning`), and the list ends with it."""
+        self.assertEqual(shim.apply_warning("MaD_Edge"),
             "Ctrl+Z does not undo these changes, and closing without saving does not discard them: KiCad writes them to "
-            "MaD_Edge.kicad_pro at its next save, or as the PCB editor closes, Discard Changes included.",
-            "",
-            "pattern ^SW$ -> pcbc:SW",
-        ])
+            "MaD_Edge.kicad_pro at its next save, or as the PCB editor closes, Discard Changes included.")
+        listed = shim.sync_list({"lines": ["pattern ^SW$ -> pcbc:SW"], "kept": []}, "MaD_Edge")
+        self.assertEqual(listed, ["pattern ^SW$ -> pcbc:SW", shim.apply_warning("MaD_Edge")])
         # The project file holding it as the policy does, there is nothing to say: KiCad loaded it from there.
         self.assertEqual(shim.sync_plan(compiled(severities={"via_stitch_overlap": "error"}), live_rules(), {}, {}, {})["kept"], [])
 
@@ -477,49 +523,277 @@ class PickInOrder(unittest.TestCase):
         self.assertEqual(shim.pick([["U1", "2"]], [["U1", "10"], ["C2", "1"]]), [["U1", "2"], ["C2", "1"], ["U1", "10"]])
 
 
-class ThePhysicsRows(unittest.TestCase):
+GREEN, RED, GREY, AMBER = "green", "red", "grey", "amber"
+
+
+class TheStatusWords(unittest.TestCase):
+    """docs/window-redesign.md §2: each word maps one to one from pcbc's status, its `by` and the record's
+    freshness; the colour only repeats it."""
+
+    def test_the_check_rows_table(self):
+        both, mine = ["pcbc", "kicad"], ["pcbc"]
+        table = [
+            ({"status": "pass", "by": both}, "current", "verified", shim.look(GREEN, bold=True), "KiCad DRC + pcbc"),
+            ({"status": "pass", "by": mine}, "current", "pass", shim.look(GREEN), "pcbc"),
+            ({"status": "fail", "by": mine}, "current", "FAIL", shim.look(RED, bold=True), "pcbc"),
+            ({"status": "fail", "by": both}, "current", "FAIL", shim.look(RED, bold=True), "KiCad DRC + pcbc"),
+            ({"status": "not_checked", "by": both}, "current", "not checked", shim.look(GREY), "—"),
+            ({"status": "pass", "by": both}, "stale_physics", "pass (stale: physics changed)", shim.look(GREY, italic=True), "KiCad DRC + pcbc"),
+            ({"status": "fail", "by": mine}, "board_edited", "FAIL (board edited since)", shim.look(GREY, italic=True), "pcbc"),
+            # pcbc's verdicts carry no `by` yet (§37.17): never verified, and the By column says nothing it was not told.
+            ({"status": "pass"}, "current", "pass", shim.look(GREEN), "—"),
+        ]
+        for verdict, fresh, word, look, by in table:
+            with self.subTest(verdict=verdict, fresh=fresh):
+                self.assertEqual(shim.check_status(verdict, fresh), (word, look))
+                self.assertEqual(shim.by_text(verdict.get("by"), verdict["status"]), by)
+
+    def test_freshness_is_pcbcs_stale_or_the_live_board_against_the_one_judged(self):
+        v = {"stale": False, "board": {"file": ".pcbc/live/buck.kicad_pcb", "sha": "aa"}}
+        self.assertIsNone(shim.freshness(None, "aa"))
+        self.assertEqual(shim.freshness(v, "aa"), "current")
+        self.assertEqual(shim.freshness(v, None), "current", "a board not read yet is not called edited")
+        self.assertEqual(shim.freshness(v, "bb"), "board_edited")
+        self.assertEqual(shim.freshness({**v, "stale": True}, "bb"), "stale_physics")
+
+    def test_an_input_by_its_state(self):
+        rail = {f["name"]: f for f in fixture("show")["statements"][2]["fields"]}
+        word, by, reason, looks = shim.input_status(rail["nominal"])
+        self.assertEqual((word, by, looks[1]), ("12 V", "statement", shim.look(italic=True)))
+        self.assertTrue(reason.startswith("SPEC-buck item 2 (line 40)"))
+        self.assertEqual(shim.input_status(rail["tol_pct"])[:2], ("0 %", "own"))
+        self.assertEqual(shim.input_status(rail["ripple_mv"]), ("owed", "—", "rail.partial (W)", [shim.look(AMBER, bold=True), shim.PLAIN]))
+        self.assertEqual(shim.input_status({**rail["ripple_mv"], "absent": {"fact": "path.no_temp_rise", "severity": "error"}})[0:4:3][1][0], shim.look(RED, bold=True))
+        self.assertEqual(shim.input_status({**rail["peak"]})[:3], ("not stated", "", ""))
+        self.assertEqual(shim.input_status({"state": "gap", "name": "kind"})[:3], ("GAP", "—", "spec.gap (E)"))
+        en = {f["name"]: f for f in fixture("show")["statements"][7]["fields"]}
+        self.assertEqual(shim.input_status(en["kind"])[:3], ('"signal"', "none", ""))
+        self.assertEqual(shim.input_status(en["kind"])[3][1], shim.look(AMBER))
+        self.assertEqual(shim.input_status({**en["kind"], "no_source": True})[2], "spec.no_source (W)")
+
+    def test_a_values_control_by_its_schema(self):
+        self.assertEqual(shim.value_choices({"kind": "bool"}), ["True", "False"])
+        self.assertEqual(shim.value_choices({"kind": "string", "enum": ["signal", "switch"]}), ['"signal"', '"switch"'])
+        self.assertIsNone(shim.value_choices({"kind": "number", "unit": "V"}))
+        self.assertTrue(shim.multiline({"kind": "list"}) and shim.multiline({"kind": "amps_or_draws"}))
+        self.assertFalse(shim.multiline({"kind": "number"}))
+
+
+class TheDocument(unittest.TestCase):
+    """`shim.state_doc` on buck kicad-r1's recorded `spec show` and record (docs/window-redesign.md §5)."""
+
     def setUp(self):
         self.show = fixture("show")
-        self.rows = {r["id"]: r for r in shim.physics_rows(self.show, {("Net", "kind"), ("Rail", "nominal"), ("Rail", "tol_pct")})}
+        self.doc = shim.state_doc({"seq": 7, "pid": 42, "project": "/p/buck", "show": self.show, "gaps": {("Net", "kind")}, "record": fixture("verify_live"),
+                                   "record_at": "2026-11-29 18:13:56", "live_sha": None, "attention": shim.banners(self.show, "pcb", False)})
+        self.reqs = {r["key"]: r for r in self.doc["requirements"]}
 
-    def test_a_row_per_statement_with_its_fields_values_and_sources(self):
-        self.assertEqual(list(self.rows), ["Board", "Ground(GND)", "Rail(VIN)", "Rail(5V)", "Net(SW)", "Net(FB)", "Net(BOOT)", "Net(EN)", "Path(SW:U1.SW>L1.1)", "Path(5V:L1.2>C_OUT1.1>J_OUT.1)", "Path(5V:C_OUT1.1>R_FB_TOP.1)", "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)", "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)", "Under(U1)"])
-        sw = {f["name"]: f for f in self.rows["Net(SW)"]["fields"]}
-        self.assertEqual((sw["kind"]["value"], sw["kind"]["state"], sw["kind"]["source_from"]), ('"switch"', "set", "statement"))
-        self.assertTrue(sw["kind"]["gap"] and not sw["kind"]["cite"])
-        self.assertEqual((sw["volts"]["value"], sw["volts"]["source_from"]), ("12", "own"))
-        self.assertTrue(sw["volts"]["source"].startswith("a synchronous buck's switch node stands at its input"))
-        self.assertTrue(sw["volts"]["cite"] and not sw["volts"]["gap"])
-        self.assertEqual(sw["rise_ps"]["state"], "absent")
-        self.assertEqual(self.rows["Net(SW)"]["at"], "buck.physics.star:16")
+    def test_its_schema_and_keys(self):
+        d = self.doc
+        self.assertEqual((d["schema"], d["seq"], d["pid"], d["closure"], d["accepts"]), ("pcbc.window.state/1", 7, 42, self.show["closure"]["sha"], shim.ACCEPTS))
+        self.assertEqual(d["record"], {"file": ".pcbc/verify/live/fast.json", "at": "2026-11-29 18:13:56", "fresh": "current", "record": "live", "mode": "fast"})
+        self.assertEqual(list(self.reqs)[:5], ["Board", "Ground(GND)", "Rail(VIN)", "Rail(5V)", "Net(SW)"])
+        self.assertEqual(d["attention"], [{"key": "rules.absent", "text": "KiCad has no pcbc rules yet", "action": "sync"}])
+        json.dumps(d)
 
-    def test_a_row_carries_the_facts_no_field_shows(self):
-        """Check's facts on A.2 by its line (the recorded show): SW is a switch net naming no input, FB an analog net
-        with no noise budget; Rail(VIN)'s rail.partial is shown on its owed fields, not again on the row."""
-        sw = self.rows["Net(SW)"]["facts"]
-        self.assertEqual(len(sw), 1)
-        self.assertTrue(sw[0]["line"].startswith("switch.no_input (warning) at buck.physics.star:16: "), sw)
-        self.assertFalse(sw[0]["error"])
-        self.assertTrue(self.rows["Net(FB)"]["facts"][0]["line"].startswith("analog.no_noise (warning) at buck.physics.star:24: "))
-        self.assertEqual(self.rows["Rail(VIN)"]["facts"], [])
-        self.assertEqual({f["state"] for f in self.rows["Rail(VIN)"]["fields"] if f["name"] in ("ripple_mv", "transient_mv", "step_a")}, {"owed"})
-        unbound = shim.physics_rows({"statements": [{**self.show["statements"][4], "facts": [{"code": "spec.unknown_net", "severity": "error", "message": "no net NOPE", "at": {"file": "buck.physics.star", "line": 75, "col": 1}}]}]}, set())
-        self.assertEqual(unbound[0]["facts"], [{"line": "spec.unknown_net (error) at buck.physics.star:75: no net NOPE", "error": True}])
+    def test_each_check_carries_pcbcs_reason_word_for_word_and_the_records_evidence(self):
+        current = {c["key"]: c for c in self.reqs["Path(SW:U1.SW>L1.1)"]["checks"]}["Path(SW:U1.SW>L1.1)#current"]
+        self.assertEqual((current["status"], current["word"], current["reason"]), ("fail", "FAIL", "U1.2->L1.1 fail: 0.5 mm narrowest against 0.781437 mm"))
+        self.assertEqual((current["measured"], current["limit"]), ({"unit": "mm", "value": 0.5}, {"unit": "mm", "value": 0.781437}))
+        self.assertTrue(current["checker"].startswith("exact item cores and the isolated narrow cut"))
+        self.assertEqual(current["findings"], [self.doc["findings"][0]["key"]])
+        span = {c["property"]: c for c in self.reqs["Net(SW)"]["checks"]}["span"]
+        self.assertEqual(span["word"], "pass")
 
-    def test_a_row_carries_its_verdicts_live_or_saved(self):
-        path = self.rows["Path(SW:U1.SW>L1.1)"]
-        self.assertEqual(path["verdict_state"], "live")
-        self.assertTrue(path["verdict"].endswith("(live fast)"), path["verdict"])
-        self.assertIn("current fail", path["verdict"])
-        self.assertEqual(path["names"], {"nets": ["SW"], "pads": ["U1.2", "L1.1"], "parts": ["U1", "L1"]})
-        stale = shim.physics_rows({"statements": [{**self.show["statements"][8], "verdicts": {**self.show["statements"][8]["verdicts"], "stale": True}}]}, set())
-        self.assertEqual(stale[0]["verdict_state"], "stale")
+    def test_inputs_and_facts_of_a_statement(self):
+        sw = self.reqs["Net(SW)"]
+        inputs = {i["name"]: i for i in sw["inputs"]}
+        self.assertEqual((inputs["kind"]["key"], inputs["kind"]["gap_allowed"], inputs["kind"]["cite_required"]), ("Net(SW).kind", True, False))
+        self.assertEqual((inputs["volts"]["word"], inputs["volts"]["source"]["from"], inputs["volts"]["cite_required"], inputs["volts"]["unit"]), ("12 V", "own", True, "V"))
+        self.assertEqual(inputs["rise_ps"]["state"], "absent")
+        self.assertEqual([(f["code"], f["severity"], f["at"]) for f in sw["facts"]], [("switch.no_input", "warning", "buck.physics.star:16")])
+        rail = {i["name"]: i for i in self.reqs["Rail(VIN)"]["inputs"]}
+        self.assertEqual(rail["ripple_mv"]["owes"], {"fact": "rail.partial", "severity": "warning"})
+        self.assertEqual((sw["at"], sw["line"]), ("buck.physics.star:16", "16"))
 
-    def test_a_field_line(self):
-        sw = {f["name"]: f for f in self.rows["Net(SW)"]["fields"]}
-        self.assertEqual(shim.field_line(sw["rise_ps"])[0], "rise_ps =  (absent)")
-        rail = {f["name"]: f for f in self.rows["Rail(VIN)"]["fields"]}
-        self.assertEqual(shim.field_line(rail["tol_pct"])[0], "tol_pct = 0")
+    def test_a_statement_says_counts_never_one_verdict(self):
+        self.assertEqual((self.reqs["Path(SW:U1.SW>L1.1)"]["rollup"], self.reqs["Path(SW:U1.SW>L1.1)"]["look"]), ("1 FAIL · 1 pass", shim.look(RED, bold=True)))
+        self.assertEqual((self.reqs["Rail(VIN)"]["rollup"], self.reqs["Rail(VIN)"]["look"]["colour"]), ("1 not checked, 4 owed", AMBER))
+        self.assertEqual((self.reqs["Board"]["rollup"], self.reqs["Board"]["look"]), ("nothing to check", shim.look(GREY, italic=True)))
+        self.assertEqual(self.reqs["Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)"]["rollup"], "1 pass")
+        none = shim.state_doc({"show": {**self.show, "statements": [{**s, "verdicts": None} for s in self.show["statements"]], "verdicts": None}})
+        self.assertEqual({r["rollup"].split(",")[0] for r in none["requirements"]}, {"not checked yet"})
+        self.assertIsNone(none["record"])
+
+    def test_the_counts_count_checks_and_requirements_apart(self):
+        self.assertEqual(self.doc["counts"], {"requirements": 9, "checks": 12, "pass": 6, "verified": 0, "fail": 4, "not_checked": 2, "stale": 0,
+                                              "owed": 8, "gap": 0, "no_source": 0, "errors": 18, "warnings": 59})
+        self.assertEqual(shim.counts_line(self.doc["counts"]), "12 checks on 9 requirements: 6 pass · 4 FAIL · 2 not checked · 8 owed · 18 errors, 59 warnings")
+        verified = {**self.doc["counts"], "verified": 6, "pass": 10, "gap": 1}
+        self.assertIn("10 pass (6 verified by KiCad)", shim.counts_line(verified))
+        self.assertIn("1 GAP", shim.counts_line(verified))
+
+    def test_the_record_line(self):
+        self.assertEqual(shim.record_line(self.doc["record"]), "Verdicts: Check · live board, saved sheet and project (fast) · 2026-11-29 18:13:56 · current")
+        full = {**self.doc["record"], "mode": "full", "fresh": "stale_physics"}
+        self.assertEqual(shim.record_line(full), "Verdicts: Check · live board, saved sheet and project · 2026-11-29 18:13:56 · STALE: the physics file changed since")
+        self.assertTrue(shim.record_line({**full, "fresh": "board_edited"}).endswith("· the board was edited since"))
+        self.assertEqual(shim.record_line(None), "Verdicts: none yet (no Check of this physics file)")
+
+    def test_a_pass_kicad_backs_is_verified_from_spec_shows_by(self):
+        """Stage 2 (§37.17): `spec show` gives each verdict's `by`; a pass by KiCad and pcbc on a current record is
+        verified, counted apart, and no longer once the board is edited since. (Today pcbc gives `kicad` only to a
+        clearance, which the window does not show, so the span here stands in for a check KiCad backs.)"""
+        show = json.loads(json.dumps(self.show))
+        span = next(v for v in show["statements"][4]["verdicts"]["of"] if v["property"] == "span")
+        span.update(status="pass", by=["kicad", "pcbc"])
+        doc = shim.state_doc({"show": show, "record": fixture("verify_live")})
+        check = next(c for r in doc["requirements"] for c in r["checks"] if c["key"] == "Net(SW)#span")
+        self.assertEqual((check["word"], check["by_text"], check["by"]), ("verified", "KiCad DRC + pcbc", ["kicad", "pcbc"]))
+        self.assertEqual((doc["counts"]["pass"], doc["counts"]["verified"]), (6, 1))
+        self.assertEqual(next(r for r in doc["requirements"] if r["key"] == "Net(SW)")["rollup"], "1 verified")
+        edited = shim.state_doc({"show": show, "record": fixture("verify_live"), "live_sha": "0" * 64})
+        self.assertEqual(edited["counts"]["verified"], 0, "a stale check is never verified")
+
+    def test_a_board_edited_since_greys_every_check(self):
+        edited = shim.state_doc({"show": self.show, "record": fixture("verify_live"), "live_sha": "0" * 64})
+        words = {c["word"] for r in edited["requirements"] for c in r["checks"]}
+        self.assertTrue(all(w.endswith("(board edited since)") for w in words), words)
+        self.assertEqual(edited["record"]["fresh"], "board_edited")
+        self.assertEqual(edited["counts"]["stale"], 12)
+
+    def test_a_saved_record_is_stale_only_when_its_board_file_or_kicad_moved_on(self):
+        """The GUI pass of f2e1661 (2026-11-30): after a terminal `pcbc verify`, every check went grey, "board edited
+        since", with no edit: KiCad's live text of the board is not the file's bytes. A saved record holds while KiCad
+        has no unsaved board edits and the file is the one judged; a live record still holds to the live board's sha."""
+        judged = "a" * 64
+        saved = {"record": "saved", "stale": False, "board": {"file": "buck.kicad_pcb", "sha": judged}}
+        live_text_sha = "b" * 64
+        self.assertEqual(shim.freshness(saved, live_text_sha, {"modified": False, "sha": judged}), "current")
+        self.assertEqual(shim.freshness(saved, live_text_sha, {"modified": True, "sha": judged}), "board_edited")
+        self.assertEqual(shim.freshness(saved, live_text_sha, {"modified": False, "sha": "c" * 64}), "board_edited", "saved again since")
+        self.assertEqual(shim.freshness(saved, None, None), "current", "nothing known yet")
+        live = {**saved, "record": "live", "board": {"file": ".pcbc/live/buck.kicad_pcb", "sha": judged}}
+        self.assertEqual(shim.freshness(live, live_text_sha, {"modified": False, "sha": None}), "board_edited")
+        self.assertEqual(shim.freshness(live, judged, {"modified": True, "sha": None}), "current", "the live board is the one judged")
+
+    def test_kicads_spacing_checks_are_not_the_windows(self):
+        """The window shows what pcbc checks from physical properties (the owner, 2026-11-30): a clearance or a
+        separation, which KiCad's DRC decides from the rules pcbc generates, is no check, no count and no row. The record
+        keeps them, and the statement keeps the inputs they come from."""
+        self.assertTrue(any(v["property"] == "clearance" for s in self.show["statements"] for v in (s.get("verdicts") or {}).get("of") or []))
+        show = json.loads(json.dumps(self.show))
+        sw = show["statements"][4]
+        sw["verdicts"]["of"].append({**sw["verdicts"]["of"][0], "property": "separation", "status": "fail"})
+        doc = shim.state_doc({"show": show, "record": fixture("verify_live")})
+        properties = {c["property"] for r in doc["requirements"] for c in r["checks"]}
+        self.assertFalse(properties & {"clearance", "separation"}, properties)
+        self.assertEqual(doc["counts"]["checks"], 12)
+        self.assertFalse([n for n in shim.tree_nodes(doc) if n["kind"] == "check" and n["key"].endswith(("#clearance", "#separation"))])
+        boot = next(r for r in doc["requirements"] if r["key"] == "Net(BOOT)")
+        self.assertEqual((boot["rollup"], [i["name"] for i in boot["inputs"] if i["state"] == "set"]), ("nothing to check", ["kind", "volts"]))
+        # pcbc itself now gives such a requirement its statement verdict (§37.18): the requirement's note, no check.
+        said = "not judged: it states no property pcbc judges: its clearance is KiCad DRC's, beside pcbc"
+        boot_show = next(s for s in show["statements"] if s["ids"] == ["Net(BOOT)"])
+        boot_show["verdicts"]["of"] = [{"req": "Net(BOOT)", "property": "statement", "status": "not_checked", "reason": said, "by": [], "checker": None, "evidence": []}]
+        boot = next(r for r in shim.state_doc({"show": show, "record": fixture("verify_live")})["requirements"] if r["key"] == "Net(BOOT)")
+        self.assertEqual((boot["checks"], boot["note"], boot["rollup"]), ([], said, "nothing to check"))
+        self.assertIsNone(next(r for r in doc["requirements"] if r["key"] == "Net(SW)")["note"])
+
+    def test_what_changed_between_two_documents(self):
+        after = json.loads(json.dumps(self.doc))
+        after["requirements"][8]["checks"][1]["status"] = "pass"
+        after["requirements"][13]["checks"].append({"key": "Under(U1)#new", "status": "pass"})
+        self.assertEqual(shim.changes(self.doc, after), [{"key": "Path(SW:U1.SW>L1.1)#current", "was": "fail", "now": "pass"}, {"key": "Under(U1)#new", "was": None, "now": "pass"}])
+        self.assertEqual(shim.change_text(shim.changes(self.doc, after)[0]), "Path on SW: U1.SW → L1.1 · current FAIL → pass")
+        self.assertEqual(shim.changes(self.doc, self.doc), [])
+
+    def test_a_key_finds_its_row(self):
+        self.assertEqual(shim.find(self.doc, "Net(SW)")[0], "statement")
+        kind, entry, statement = shim.find(self.doc, "Net(SW).volts")
+        self.assertEqual((kind, entry["name"], statement["key"]), ("input", "volts", "Net(SW)"))
+        self.assertEqual(shim.find(self.doc, "Path(SW:U1.SW>L1.1)#current")[0], "check")
+        self.assertEqual(shim.find(self.doc, self.doc["findings"][3]["key"])[0], "finding")
+        self.assertEqual(shim.find(self.doc, "Net(NOPE)"), (None, None, None))
+
+
+class TheTree(unittest.TestCase):
+    """The Requirements tree (docs/window-redesign.md §1 C) and the diff that updates it in place (§6)."""
+
+    def setUp(self):
+        self.doc = shim.state_doc({"show": fixture("show"), "gaps": set(), "record": fixture("verify_live")})
+        self.nodes = shim.tree_nodes(self.doc)
+
+    def test_a_statement_opens_into_checks_facts_stated_inputs_and_one_node_of_the_rest(self):
+        sw = [n for n in self.nodes if n["key"] == "Net(SW)" or n["parent"] == "Net(SW)" or n["parent"] == "Net(SW).~"]
+        self.assertEqual([(n["kind"], n["cols"][0]) for n in sw], [
+            ("statement", "Net SW"), ("check", "span"), ("fact", "switch.no_input"),
+            ("input", "kind"), ("input", "volts"), ("input", "span_mm"), ("absent_group", "3 inputs not stated"),
+            ("input", "rise_ps"), ("input", "pf_max"), ("input", "noise_mv")])
+        self.assertEqual([n["parent"] for n in sw[-3:]], ["Net(SW).~"] * 3)
+        rail = [n["cols"][0] for n in self.nodes if n["parent"] == "Rail(VIN)"]
+        self.assertEqual(rail[:4], ["tolerance", "ripple_mv", "transient_mv", "step_a"], "owed first, then set")
+        statement = next(n for n in self.nodes if n["key"] == "Path(SW:U1.SW>L1.1)")
+        self.assertEqual(statement["cols"], ["Path on SW: U1.SW → L1.1", "", "", "1 FAIL · 1 pass", ""])
+        self.assertEqual(statement["tooltip"], "stated at buck.physics.star:28", "the place is no row's: the tooltip's and the detail pane's")
+        # Each check reads as a physical requirement: what it requires, what was measured, its status, who judged it.
+        current = next(n for n in self.nodes if n["key"] == "Path(SW:U1.SW>L1.1)#current")
+        self.assertEqual(current["cols"], ["current", "≥ 0.781437 mm", "0.5 mm", "FAIL", "—"])
+        self.assertEqual(current["tooltip"], "U1.2->L1.1 fail: 0.5 mm narrowest against 0.781437 mm")
+        span = next(n for n in self.nodes if n["key"] == "Net(SW)#span")
+        self.assertEqual(span["cols"][:4], ["span", "≤ 6 mm", "5.64665 mm", "pass"])
+        volts = next(n for n in self.nodes if n["key"] == "Net(SW).volts")
+        self.assertEqual(volts["cols"], ["volts", "12 V", "", "", "own"])
+        owed = next(n for n in self.nodes if n["key"] == "Rail(VIN).ripple_mv")
+        self.assertEqual(owed["cols"], ["ripple_mv", "", "", "owed", "—"])
+        self.assertTrue(owed["tooltip"].startswith("allowed ripple, peak to peak"), owed["tooltip"])
+        self.assertEqual(len(self.nodes), 135)
+
+    def test_needs_attention_keeps_fail_not_checked_stale_owed_gap_and_no_source(self):
+        kept = shim.tree_nodes(self.doc, "attention")
+        self.assertEqual({n["kind"] for n in kept}, {"statement", "check", "input"})
+        self.assertTrue(all(n["cols"][3] in ("FAIL", "not checked", "owed") for n in kept if n["kind"] != "statement"), [n["cols"] for n in kept])
+        self.assertNotIn("Board", [n["key"] for n in kept], "a statement with nothing to attend to goes")
+        self.assertEqual(len(kept), 20)
+
+    def test_a_check_changed_by_the_last_run_says_so(self):
+        marked = shim.tree_nodes(self.doc, changed={"Path(SW:U1.SW>L1.1)#current"})
+        self.assertEqual(next(n for n in marked if n["key"] == "Path(SW:U1.SW>L1.1)#current")["cols"][0], "current  (changed)")
+
+    def test_the_diff_deletes_children_first_and_adds_parents_first(self):
+        self.assertEqual(shim.tree_diff(self.nodes, self.nodes), {"deleted": [], "added": [], "changed": []})
+        kept = shim.tree_nodes(self.doc, "attention")
+        down = shim.tree_diff(self.nodes, kept)
+        self.assertEqual((len(down["deleted"]), down["added"], down["changed"]), (115, [], []))
+        depth = {n["key"]: (0 if n["parent"] is None else 1) for n in self.nodes}
+        depth.update({n["key"]: 2 for n in self.nodes if n["parent"] and n["parent"].endswith(".~")})
+        seen = [depth[k] for k, _ in down["deleted"]]
+        self.assertEqual(seen, sorted(seen, reverse=True))
+        up = shim.tree_diff(kept, self.nodes)
+        self.assertEqual(len(up["added"]), 115)
+        at = {k: i for i, (k, _) in enumerate(up["added"])}
+        for k, parent in up["added"]:
+            if parent in at:
+                self.assertLess(at[parent], at[k], k)
+
+    def test_a_changed_row_is_changed_in_place_and_a_moved_one_added_again(self):
+        new = json.loads(json.dumps(self.nodes))
+        i = next(i for i, n in enumerate(new) if n["key"] == "Net(SW).volts")
+        new[i]["cols"][1] = "13 V"
+        self.assertEqual(shim.tree_diff(self.nodes, new), {"deleted": [], "added": [], "changed": ["Net(SW).volts"]})
+        j = next(i for i, n in enumerate(new) if n["key"] == "Net(SW).kind")
+        new[i], new[j] = new[j], new[i]
+        moved = shim.tree_diff(self.nodes, new)
+        self.assertEqual(len(moved["deleted"]), 1)
+        self.assertEqual(moved["added"], [(moved["deleted"][0][0], "Net(SW)")])
+        # A statement that gains its first child is added again, with its child, since the native tree is told once
+        # whether a row has children.
+        ground = next(n for n in self.nodes if n["key"] == "Ground(GND)")
+        grown = self.nodes + [{"key": "Ground(GND)#x", "parent": "Ground(GND)", "kind": "check", "cols": ["x", "pass", "", ""], "looks": [shim.PLAIN] * 4, "tooltip": None}]
+        d = shim.tree_diff(self.nodes, grown)
+        self.assertEqual(d["deleted"], [("Ground(GND)", None)])
+        self.assertEqual(d["added"], [("Ground(GND)", None), ("Ground(GND)#x", "Ground(GND)")])
+        self.assertIsNotNone(ground)
 
 
 class TheWrites(unittest.TestCase):
@@ -588,7 +862,8 @@ class WhatTheWindowSays(unittest.TestCase):
     def test_an_error_no_row_shows_is_said_first(self):
         """A physics file that does not parse: `spec show` answers ok with no rows and the error unbound."""
         show = {"ok": True, "unbound": [{"code": "load.syntax", "severity": "error", "message": "Parse error: unexpected new line", "at": {"file": "buck.physics.star", "line": 75, "col": 6}}], "kicad_rules": {"state": "current"}}
-        self.assertEqual(shim.banners(show, "pcb", {}), [("The physics file has an error: load.syntax (error) at buck.physics.star:75: Parse error: unexpected new line", None)])
+        self.assertEqual(shim.banners(show, "pcb", False), [("file.error.0", "The physics file has an error: load.syntax (error) at buck.physics.star:75: Parse error: unexpected new line", None)])
+        self.assertEqual(shim.state_doc({"show": show})["file_errors"], ["load.syntax (error) at buck.physics.star:75: Parse error: unexpected new line"])
 
     def test_another_kicad_build_is_said(self):
         self.assertIsNone(shim.kicad_build("/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli"))
@@ -597,20 +872,24 @@ class WhatTheWindowSays(unittest.TestCase):
             "KiCad runs from another build (/Applications/KiCad 10/KiCad.app/Contents/MacOS/kicad-cli); pcbc reads the circuit with /Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli", None))
 
     def test_the_banners(self):
-        show = {"kicad_rules": {"state": "stale"}, "circuit": {"record": "changed"}, "scope": {"absent": {"nets": ["NEW"], "pads": [], "parts": []}}, "verdicts": {"stale": True, "record": "live", "mode": "fast"}}
-        self.assertEqual(shim.banners(show, "sch", {"sheet": True, "board": False}), [
-            ("KiCad's rules are stale: Sync rules", "sync"),
-            ("The circuit changed: Accept", "accept"),
-            ("unsaved schematic change: NEW not in the saved sheet", None),
-            ("unsaved edits (sheet): pcbc reads the saved files", None),
-            ("the verdicts (live fast) judged another physics file: Verify physics", "verify"),
+        """The attention list (docs/window-redesign.md §1 B), each with its key and the action of its button. Only the
+        sheet has unsaved edits pcbc does not read: a Check judges the live board."""
+        show = {"kicad_rules": {"state": "stale"}, "circuit": {"record": "changed"}, "scope": {"absent": {"nets": ["NEW"], "pads": [], "parts": []}}, "verdicts": {"stale": True, "record": "live", "mode": "full"}}
+        self.assertEqual(shim.banners(show, "sch", True), [
+            ("rules.stale", "KiCad's rules are stale", "sync"),
+            ("circuit.changed", "The circuit changed", "accept"),
+            ("scope.absent", "unsaved schematic change: NEW not in the saved sheet", None),
+            ("sheet.unsaved", "unsaved schematic edits: pcbc reads the saved sheet and project", None),
+            ("verdicts.stale", "the verdicts judged another physics file", "check"),
         ])
-        self.assertEqual(shim.banners({"kicad_rules": {"state": "absent"}, "scope": {"absent": {"nets": ["NEW"]}}}, "pcb", {"board": True}), [
-            ("KiCad has no pcbc rules yet", "sync"),
-            ("not in the saved sheet's circuit: NEW", None),
-            ("unsaved edits (board): pcbc reads the saved files", None),
+        self.assertEqual(shim.banners({"kicad_rules": {"state": "absent"}, "scope": {"absent": {"nets": ["NEW"]}}}, "pcb", False), [
+            ("rules.absent", "KiCad has no pcbc rules yet", "sync"),
+            ("scope.absent", "not in the saved sheet's circuit: NEW", None),
         ])
-        self.assertEqual(shim.banners({"kicad_rules": {"state": "current"}, "circuit": {"record": "equal"}}, "pcb", {}), [])
+        self.assertEqual(shim.banners({"kicad_rules": {"state": "current"}, "circuit": {"record": "equal"}}, "pcb", False), [])
+        many = [{"code": "part.unbound", "severity": "error", "message": f"U{i}", "at": None} for i in range(5)]
+        self.assertEqual([k for k, _, _ in shim.banners({"unbound": many}, "pcb", False)], ["file.error.0", "file.error.1", "file.error.2", "file.errors.more"])
+        self.assertEqual(shim.banners({"unbound": many}, "pcb", False)[3], ("file.errors.more", "and 2 more error(s) in the physics file: Show all", "errors"))
 
     def test_what_is_offered_for_a_scope(self):
         rows = [{"ids": ["Net(SW)"]}, {"ids": ["Rail(5V)"]}]
@@ -630,8 +909,11 @@ class WhatTheWindowSays(unittest.TestCase):
         self.assertEqual(shim.add_offers(clk, [{"ids": ["Net(CLK_N_1)", "Net(CLK_P_1)"]}], ["CLK_P_1", "CLK_N_1"]), [("Pair", ["CLK_P_1", "CLK_N_1"])])
 
     def test_the_scope_line(self):
-        self.assertEqual(shim.scope_line(shim.empty_scope()), "Scope: the whole physics file (nothing selected). A Path's pads come by shift-click or Pick in order.")
-        self.assertEqual(shim.scope_line({**shim.empty_scope(), "nets": ["SW"], "pads": [["U1", "2"]]}), "Scope: nets SW; pads U1:2. A Path's pads come by shift-click or Pick in order.")
+        """The top bar's scope text; the pads hint is its tooltip (docs/window-redesign.md §1 A)."""
+        self.assertEqual(shim.scope_line(shim.empty_scope()), "Scope: whole file")
+        self.assertEqual(shim.scope_line({**shim.empty_scope(), "nets": ["SW"], "pads": [["U1", "2"]]}), "Scope: nets SW; pads U1:2")
+        self.assertTrue(shim.whole_file(shim.empty_scope()))
+        self.assertFalse(shim.whole_file({**shim.empty_scope(), "parts": ["U1"]}))
 
 
 class WhatTheWindowWatches(unittest.TestCase):
@@ -661,11 +943,45 @@ class WhatTheWindowWatches(unittest.TestCase):
 
 
 class TheHandOver(unittest.TestCase):
+    """One request format, `pcbc.window.request/1` (docs/window-redesign.md §5): a pressed action and an agent write
+    it alike; a request the window cannot read is answered refused with why, never dropped."""
+
+    def read(self, request):
+        return shim.read_request(shim.request_text(request), "file-1")
+
     def test_a_request_reads_back_as_written(self):
         scope = {**shim.empty_scope(), "nets": ["SW"], "notes": ["n"]}
-        self.assertEqual(shim.read_request(shim.request_text("window", "sch", scope)), {"action": "window", "editor": "sch", "scope": scope})
-        for bad in ("", "[]", '{"action": "run", "editor": "pcb"}', '{"action": "verify", "editor": "3d"}'):
-            self.assertIsNone(shim.read_request(bad), bad)
+        self.assertEqual(self.read({"id": "k-1", "action": "window", "editor": "sch", "scope": scope}), ({"id": "k-1", "action": "window", "editor": "sch", "scope": scope}, None))
+        self.assertEqual(self.read({"id": "a-2", "action": "check"}), ({"id": "a-2", "action": "check"}, None))
+        self.assertEqual(self.read({"id": "a-3", "action": "set", "key": "Rail(VIN).ripple_mv", "value": "50", "cite": "TI §7.3", "expect": "ad03"}),
+                         ({"id": "a-3", "action": "set", "key": "Rail(VIN).ripple_mv", "value": "50", "cite": "TI §7.3", "expect": "ad03"}, None))
+        add, why = self.read({"id": "a-4", "action": "add", "statement": "Path", "positionals": ["5V", "L1:2", "C_OUT1:1"], "fields": {"amps": "2"}, "source": "SPEC 7", "expect": "ad03"})
+        self.assertEqual((why, add["fields"], add["positionals"]), (None, [("amps", "2")], ["5V", "L1:2", "C_OUT1:1"]))
+        self.assertEqual(self.read({"action": "cancel"}), ({"id": "file-1", "action": "cancel"}, None), "a request with no id is answered under its file's name")
+        self.assertEqual(self.read({"id": "a-5", "action": "select", "key": "Net(SW)", "tab": "findings"})[0]["tab"], "findings")
+
+    def test_what_cannot_be_read_says_why(self):
+        for text, why in (
+            ("", "not JSON: "),
+            ("[]", "not a JSON object"),
+            ('{"id": "x", "action": "check"}', "schema is None, not pcbc.window.request/1"),
+            (shim.request_text({"id": "x", "action": "verify"}), "action 'verify' is none of window, select, check"),
+            (shim.request_text({"id": "x", "action": "window", "editor": "3d"}), "editor must be one of pcb, sch"),
+            (shim.request_text({"id": "x", "action": "set", "key": "Net(SW).volts", "value": "13"}), "expect must be a non-empty string"),
+            (shim.request_text({"id": "x", "action": "remove", "key": ""}), "key must be a non-empty string; expect must be a non-empty string"),
+            (shim.request_text({"id": "x", "action": "add", "statement": "Net", "positionals": "SW", "source": "s", "expect": "e"}), "positionals must be a list of strings"),
+            (shim.request_text({"id": "x", "action": "select", "key": "Net(SW)", "tab": "physics"}), "tab must be one of requirements, findings, activity"),
+        ):
+            got, said = shim.read_request(text, "file-9")
+            self.assertTrue(said and said.startswith(why), (text, said))
+        self.assertEqual(shim.read_request('{"action": "check"}', "file-9")[0], {"id": "file-9"})
+        self.assertNotIn("answer", shim.ACCEPTS, "an owner's answer to a question never comes from a request file")
+
+    def test_an_answer_names_its_state(self):
+        self.assertEqual(shim.response_doc("a-1", "awaiting_owner", "Remove Net(EN) waits for the owner", [], 12),
+                         {"id": "a-1", "state": "awaiting_owner", "said": "Remove Net(EN) waits for the owner", "facts": [], "state_seq": 12})
+        with self.assertRaises(AssertionError):
+            shim.response_doc("a-1", "maybe", "")
 
 
 class TheJumps(unittest.TestCase):

@@ -206,7 +206,7 @@ fn the_canary_counts_an_under_region_only_with_its_area_at_the_pose() {
     let c = canary(&drawn);
     assert_eq!((c.requirements, c.checked, c.gaps, c.not_drawn.clone()), (16, 8, 0, vec![]));
     assert!(pcbc_verify::under::area_facts(&pcbc_verify::under::areas(&spec.design, &drawn)).is_empty());
-    assert!(c.name().contains("part proving, ratings and circuit needs, are judged only by Verify physics"));
+    assert!(c.name().contains("part proving, ratings and circuit needs, are judged only by pcbc's Check"));
     let moved_area: Vec<(f64, f64)> = AT_POSE.iter().map(|(x, y)| (x + 1.0, *y)).collect();
     let near_area: Vec<(f64, f64)> = AT_POSE.iter().map(|(x, y)| (x + 0.01, *y)).collect();
     for (case, k) in [
@@ -245,13 +245,13 @@ fn the_canary_states_its_counts_and_the_closure() {
     let name = pcbc_verify::canary::Canary::of(&buck, &pcbc_verify::under::areas(&buck.design, &k("buck"))).name();
     assert_eq!(
         name,
-        format!("pcbc canary: KiCad checks 1 of 10 physics requirements here (0 are GAP); 9, and part proving, ratings and circuit needs, are judged only by Verify physics [physics {BUCK_CLOSURE}]")
+        format!("pcbc canary: KiCad checks 1 of 10 physics requirements here (0 are GAP); 9, and part proving, ratings and circuit needs, are judged only by pcbc's Check [physics {BUCK_CLOSURE}]")
     );
     let c3 = spec("c3_usb", "kicad-r1");
     let drawn = c3_board(&rule_area("pcbc Under U1", &AT_POSE, "not_allowed"), "112.5 91");
     assert_eq!(
         pcbc_verify::canary::Canary::of(&c3, &pcbc_verify::under::areas(&c3.design, &drawn)).name(),
-        format!("pcbc canary: KiCad checks 8 of 16 physics requirements here (0 are GAP); 8, and part proving, ratings and circuit needs, are judged only by Verify physics [physics {C3_CLOSURE}]")
+        format!("pcbc canary: KiCad checks 8 of 16 physics requirements here (0 are GAP); 8, and part proving, ratings and circuit needs, are judged only by pcbc's Check [physics {C3_CLOSURE}]")
     );
 }
 

@@ -176,6 +176,27 @@ pub struct Options {
     /// live board, relative to the project's directory unless absolute. The project, its rules and the circuit are the
     /// saved files'.
     pub board: Option<PathBuf>,
+    /// Name each phase on stderr as it starts (`--progress`, `phase`): the KiCad plugin's run strip. The record is the
+    /// same with it or without.
+    pub progress: bool,
+}
+
+/// The phases a run times (`timing_ms`), in the order they start: a full run's, and a fast run's (or one with no
+/// KiCad). `copy` makes pcbc's run copy; `kicad.erc` and `kicad.drc` are KiCad's runs on it (the DRC refills the
+/// zones); `full` judges the board again on KiCad's refill.
+pub const PHASES_FULL: [&str; 8] = ["circuit", "load", "read", "fast", "copy", "kicad.erc", "kicad.drc", "full"];
+pub const PHASES_FAST: [&str; 5] = ["circuit", "load", "read", "fast", "verdicts"];
+
+/// One phase begun, said on stderr with `--progress`: `pcbc verify: phase <i> of <n>: <name>`, numbered in the run's
+/// mode's list. A run that stops early says no more; nothing is said of a phase the list does not hold.
+fn phase(opts: &Options, judged_by: &Judged<'_>, name: &str) {
+    if !opts.progress {
+        return;
+    }
+    let list: &[&str] = if matches!(judged_by, Judged::Full(_)) { &PHASES_FULL } else { &PHASES_FAST };
+    if let Some(i) = list.iter().position(|p| *p == name) {
+        eprintln!("pcbc verify: phase {} of {}: {name}", i + 1, list.len());
+    }
 }
 
 /// The board a run judged: the file read, relative to the project's directory where it stands inside it, and its
@@ -502,6 +523,7 @@ fn steps(project: &Path, physics: Option<&Path>, judged_by: &Judged<'_>, opts: &
         }
         Judged::Full(_) => {}
     }
+    phase(opts, judged_by, "circuit");
     let t = Instant::now();
     let (mut p, pfacts) = match pcbc_ext::project::read(project) {
         Ok(x) => x,
@@ -544,6 +566,7 @@ fn steps(project: &Path, physics: Option<&Path>, judged_by: &Judged<'_>, opts: &
     };
     timing.insert("circuit".into(), ms(t));
     out.tools.insert("kicad-cli".into(), circuit.kicad.clone());
+    phase(opts, judged_by, "load");
     let t = Instant::now();
     let spec = load(&circuit, &physics);
     timing.insert("load".into(), ms(t));
@@ -566,6 +589,7 @@ fn steps(project: &Path, physics: Option<&Path>, judged_by: &Judged<'_>, opts: &
     out.sheet = Some(crate::baseline::Sheet::of(&circuit));
     let spec = out.spec.as_ref().expect("the spec just loaded");
     let facts = &mut out.facts;
+    phase(opts, judged_by, "read");
     let t = Instant::now();
     let board = match p.board() {
         Ok(b) => b,
@@ -583,6 +607,7 @@ fn steps(project: &Path, physics: Option<&Path>, judged_by: &Judged<'_>, opts: &
     };
     timing.insert("read".into(), ms(t));
     out.lens = Some(crate::lens::lines(&k));
+    phase(opts, judged_by, "fast");
     let t = Instant::now();
     let bound = crate::parity::bound(&circuit, &spec.library);
     let parity = crate::parity::parity(&spec.design, &circuit, &bound, &k);
@@ -608,6 +633,7 @@ fn steps(project: &Path, physics: Option<&Path>, judged_by: &Judged<'_>, opts: &
     facts.extend(local_clearances(&spec.numbers, &k));
     timing.insert("fast".into(), ms(t));
     let saved = |facts: &mut Vec<Fact>, timing: &mut BTreeMap<String, f64>| {
+        phase(opts, judged_by, "verdicts");
         let t = Instant::now();
         let v = refined(spec, &j, &k, &pcbc_judge::verdicts::Kicad::default(), &Fill::Saved, facts);
         timing.insert("verdicts".into(), ms(t));
@@ -626,6 +652,7 @@ fn steps(project: &Path, physics: Option<&Path>, judged_by: &Judged<'_>, opts: &
         }
         Judged::Full(a) => *a,
     };
+    phase(opts, judged_by, "copy");
     let t = Instant::now();
     let (run, mut rec) = match run_copy(&p, &k, &j, &r, spec) {
         Ok(x) => x,
@@ -665,13 +692,14 @@ fn steps(project: &Path, physics: Option<&Path>, judged_by: &Judged<'_>, opts: &
     };
     out.tools.insert(tool.tool.clone(), tool.version.clone());
     rec.tool = BTreeMap::from([(tool.tool.clone(), tool.version.clone()), ("path".to_string(), tool.path.clone())]);
-    let answers = arbiter.judge(&run, opts.keep_run.as_deref());
+    let answers = arbiter.judge_saying(&run, opts.keep_run.as_deref(), &|name: &str| phase(opts, judged_by, name));
     rec.ran = true;
     let (kfacts, kicad_info, refilled, kicad_parity) = read_back(&answers, &k, &mut rec, timing);
     facts.extend(kfacts);
     if let Some(findings) = &kicad_parity {
         facts.extend(crate::parity::differs(&parity, findings));
     }
+    phase(opts, judged_by, "full");
     let t = Instant::now();
     match refilled {
         Some(fills) => {
@@ -859,12 +887,7 @@ fn read_back(
                 counts.sch_pcb = drc.counts.sch_pcb;
                 counts.unconnected = drc.counts.unconnected;
                 counts.canary = drc.counts.canary;
-                info = pcbc_judge::verdicts::Kicad {
-                    ran: drc.judged,
-                    clearance_nets: drc.clearance_nets,
-                    clearances: drc.clearances,
-                    unconnected: drc.counts.unconnected,
-                };
+                info = pcbc_judge::verdicts::Kicad { ran: drc.judged, unconnected: drc.counts.unconnected };
                 parity = Some(drc.parity);
             }
             Err(f) => facts.push(*f),

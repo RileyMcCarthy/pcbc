@@ -288,13 +288,16 @@ async function main() {
     ok: false };
   const requests = []; // every Network.requestWillBeSent: { frameId, url, type }
   try {
+    // A cold Chrome on a loaded CI runner took more than 10 s to open its port (the first launch in a shard, after an
+    // hour of KiCad builds): wait up to a minute, within --timeout.
     let port = null;
-    for (let i = 0; i < 200 && !port; i++) {
+    const portBy = Date.now() + Math.min(60, a.timeout) * 1000;
+    while (!port && Date.now() < portBy) {
       const f = join(prof, "DevToolsActivePort");
       if (existsSync(f)) port = readFileSync(f, "utf8").split("\n")[0].trim() || null;
       if (!port) await sleep(50);
     }
-    if (!port) throw new Error("Chrome did not open a DevTools port");
+    if (!port) throw new Error("Chrome did not open a DevTools port in " + Math.min(60, a.timeout) + " s");
     const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
     const cdp = new Cdp(targets.find((t) => t.type === "page").webSocketDebuggerUrl);
     await cdp.open();
@@ -344,16 +347,20 @@ async function main() {
     while (!contexts.has(frameId) && Date.now() < deadline) await sleep(50);
     if (!contexts.has(frameId)) throw new Error("no script context in the review page frame");
     const { ctx, session } = contexts.get(frameId);
-    const ev = async (expression) => {
-      const r = await cdp.send("Runtime.evaluate", { expression, contextId: ctx, returnByValue: true, awaitPromise: true },
-        session);
+    const ev = async (expression, extra = {}) => {
+      const r = await cdp.send("Runtime.evaluate", { expression, contextId: ctx, returnByValue: true, awaitPromise: true,
+        ...extra }, session);
       if (r.exceptionDetails) throw new Error("harness evaluate failed: " + JSON.stringify(r.exceptionDetails));
       return r.result.value;
     };
     // the on-load hosts install their fetch at 'load': open the tab after it, like a person would
     await ev(`new Promise(r => document.readyState === "complete" ? r(true) : addEventListener("load", () => r(true)))`);
     await sleep(100);
-    await ev(`(document.querySelector('nav [data-tab="three"]') || {click(){}}).click(), true`);
+    // Open the 3D tab as a person does: a click that carries user activation. Clicking the <label> focuses its radio
+    // input, and a scripted click has no activation, which Chrome 158 reports from the sandboxed frame as a log error
+    // the page did not cause: "Permissions policy violation: focus-without-user-activation is not allowed in this
+    // document". Runtime.evaluate's userGesture gives the click that activation.
+    await ev(`(document.querySelector('nav [data-tab="three"]') || {click(){}}).click(), true`, { userGesture: true });
     let state = null;
     while (Date.now() < deadline) {
       state = await ev(`(() => { const v = document.getElementById("board-3d"), s = document.getElementById("board-3d-status");

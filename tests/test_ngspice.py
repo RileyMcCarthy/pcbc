@@ -12,6 +12,7 @@ Each test is pinned by a mutation of the code it covers (listed in the commit me
 from __future__ import annotations
 
 import os
+import re
 import stat
 from fractions import Fraction
 from pathlib import Path
@@ -55,7 +56,9 @@ def _shim(tmp_path: Path, monkeypatch) -> Path:
 
 
 def _runs(log: Path) -> list[str]:
-    return log.read_text().splitlines() if log.exists() else []
+    """The deck solves the shim logged (`-b`). An ngspice whose rawfile names no version (ngspice 42) is also asked
+    `-v` once for it (`ngspice._banner_version`), and that is not a solve."""
+    return [ln for ln in log.read_text().splitlines() if " -b " in f"{ln} "] if log.exists() else []
 
 
 # --- known answers -------------------------------------------------------------------------------------------
@@ -77,6 +80,35 @@ def test_a_resistor_bridge_solves_to_its_hand_answer(tmp_path: Path, monkeypatch
     assert v.by.startswith("ngspice-") and str(tmp_path / "shim" / "ngspice") in v.by, v.by
     kept = tmp_path / "bridge"
     assert (kept / "deck.cir").exists() and (kept / "out.raw").exists() and (kept / "deck.map").exists()
+
+
+def test_an_ngspice_whose_rawfile_names_no_version_is_asked_for_it_once(tmp_path: Path, monkeypatch):
+    """ngspice 42 (Ubuntu 24.04's) writes no `Command:` line in its rawfile, where 45.2 and 47 write `Command:
+    ngspice-45.2`; the record then took the default and said plain "ngspice". The version comes from the program's
+    own `-v` banner instead, asked once per program however many decks it solves. The shim here runs the real ngspice
+    and strips that line, as 42 writes it."""
+    import sys
+
+    real = _real_ngspice()
+    d = tmp_path / "shim42"
+    d.mkdir()
+    log = d / "runs.log"
+    strip = (
+        "import pathlib; p = pathlib.Path('out.raw'); h, s, b = p.read_bytes().partition(b'Binary:\\n'); "
+        "p.write_bytes(b''.join(ln for ln in h.splitlines(True) if not ln.startswith(b'Command:')) + s + b)"
+    )
+    sh = d / "ngspice"
+    sh.write_text(f'#!/bin/sh\necho "$PWD $*" >> "{log}"\n"{real}" "$@"\nrc=$?\n[ -f out.raw ] && "{sys.executable}" -c "{strip}"\nexit $rc\n')
+    sh.chmod(sh.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    monkeypatch.setenv(ngspice.ENV, str(sh))
+    res = [("a", "ref", 2.0, "a0")]
+    v = solve(res, [("a", "ref", 1.0)], "ref", tmp_path / "one")
+    assert b"Command:" not in (tmp_path / "one" / "out.raw").read_bytes(), "the shim stands in for ngspice 42"
+    assert v["a"] == pytest.approx(2.0, rel=1e-12)
+    assert re.match(r"ngspice-\d", v.by) and str(sh) in v.by, v.by
+    solve(res, [("a", "ref", 1.0)], "ref", tmp_path / "two")
+    lines = log.read_text().splitlines()
+    assert len(_runs(log)) == 2 and sum(ln.endswith(" -v") for ln in lines) == 1, lines
 
 
 def test_a_copper_strip_has_the_resistance_rho_l_over_w_t(tmp_path: Path, monkeypatch):

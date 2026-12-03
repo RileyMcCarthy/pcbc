@@ -13,6 +13,7 @@ The KiCad-backed tests are marked `kicad` (run with PCBC_REQUIRE_KICAD=1) and sk
 from __future__ import annotations
 
 import filecmp
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -61,6 +62,14 @@ def kat(tmp_path_factory) -> dict[str, list[Run]]:
     if not version.startswith("10."):
         pytest.skip(f"the known answers are KiCad 10's; kicad-cli is {version!r}")
     return run_all(cli, tmp_path_factory.mktemp("kicad_kat"))
+
+
+@pytest.fixture(scope="session")
+def version(kat) -> tuple[int, ...]:
+    """kicad-cli's version as numbers, (10, 0, 8). Where an answer changed between KiCad releases the test pins each
+    measured release's: 10.0.6 (macOS, 2026-10-24) and 10.0.8 (the ubuntu runner, 2026-11-30); 10.0.7 was not
+    measured and is held to neither."""
+    return tuple(int(x) for x in re.findall(r"\d+", kicad_version(_cli()))[:3])
 
 
 def one(kat: dict[str, list[Run]], name: str) -> Run:
@@ -143,16 +152,27 @@ def test_1_fromto_length_on_a_loop_is_not_a_path_length(kat):
 
 
 @pytest.mark.kicad
-def test_2_fromto_scopes_neither_track_width_nor_clearance(kat):
-    """`A.fromTo(...)` in a `track_width` or `clearance` condition is never true: the board breaks both
-    rules on the U1-U2 path (the net-scoped controls fire) and neither scoped rule reports anything, with or
-    without a fromTo length rule in the same file. fromTo is evaluated only by the length checks (length,
-    skew, via_count); `assertion` ignores it too (test_3_assertion_on_layer)."""
+def test_2_fromto_scopes_neither_track_width_nor_clearance(kat, version):
+    """KiCad 10.0.6: `A.fromTo(...)` in a `track_width` or `clearance` condition is never true: the board breaks
+    both rules on the U1-U2 path (the net-scoped controls fire) and neither scoped rule reports anything, with or
+    without a fromTo length rule in the same file. fromTo was evaluated only by the length checks (length, skew,
+    via_count); `assertion` ignored it too (test_3_assertion_on_layer).
+
+    KiCad 10.0.8: fromTo scopes both, to the path's copper. The U1-U2 path's two tracks (0.2 and 0.25 mm) fail
+    the width rule and the 8 mm branch hanging off it does not; of the two HV tracks only HV1, beside the path,
+    is a clearance hit (12 of 12 runs on the runner). The test name is 10.0.6's."""
     assert hits(kat, "w_net") == [(E, "track_width", "w", "0.2000 mm"), (E, "track_width", "w", "0.2000 mm"), (E, "track_width", "w", "0.2500 mm")]
-    assert hits(kat, "w_ft") == []
-    assert hits(kat, "w_ft_with_length") == []
     assert hits(kat, "c_net") == [(E, "clearance", "c", "0.5000 mm"), (E, "clearance", "c", "0.5000 mm")]
-    assert hits(kat, "c_ft") == []
+    if version <= (10, 0, 6):
+        assert hits(kat, "w_ft") == []
+        assert hits(kat, "w_ft_with_length") == []
+        assert hits(kat, "c_ft") == []
+    elif version >= (10, 0, 8):
+        assert hits(kat, "w_ft") == [(E, "track_width", "w", "0.2000 mm"), (E, "track_width", "w", "0.2500 mm")]
+        assert items(kat, "w_ft") == [("Track [SIG] on F.Cu, length 15.0000 mm",)] * 2, "the path's two tracks, not the branch"
+        assert hits(kat, "w_ft_with_length") == hits(kat, "w_ft")
+        assert hits(kat, "c_ft") == [(E, "clearance", "c", "0.5000 mm")]
+        assert items(kat, "c_ft") == [("Track [HV1] on F.Cu, length 8.0000 mm", "Track [SIG] on F.Cu, length 15.0000 mm")]
 
 
 @pytest.mark.kicad
@@ -174,17 +194,25 @@ def test_2_member_of_group_scopes_track_width_and_clearance_and_ungrouped_copper
 
 
 @pytest.mark.kicad
-def test_3_assertion_on_layer(kat):
+def test_3_assertion_on_layer(kat, version):
     """`(constraint assertion "A.Layer == 'F.Cu'")` on tracks flags the one on B.Cu. On every item of the net
     it also flags the via (a via's Layer is not F.Cu); the two through-hole pads pass. Scoped to a link by
-    `memberOfGroup` it works (the group's B.Cu track); scoped by `fromTo` it is silent."""
+    `memberOfGroup` it works (the group's B.Cu track). Scoped by `fromTo` it is silent on KiCad 10.0.6; on 10.0.8
+    it flags the path's B.Cu track and its via, as on every item of the net (15 of 16 runs on the runner,
+    2026-11-30; once it flagged nothing, so either is accepted there)."""
     assert hits(kat, "as_layer_fail") == [(E, "assertion_failure", "lay", None)]
     assert items(kat, "as_layer_fail") == [("Track [SIG] on B.Cu, length 15.0000 mm",)]
     assert hits(kat, "as_layer_pass") == []
     assert items(kat, "as_layer_every_item") == [("Track [SIG] on B.Cu, length 15.0000 mm",), ("Via [SIG] on F.Cu - B.Cu",)]
     assert hits(kat, "as_layer_group") == [(E, "assertion_failure", "lay", None)]
     assert items(kat, "as_layer_group") == [("Track [SIG] on B.Cu, length 15.0000 mm",)]
-    assert hits(kat, "as_layer_fromto") == [], "fromTo never selects anything for an assertion"
+    fromto = hits(kat, "as_layer_fromto")
+    if version <= (10, 0, 6):
+        assert fromto == [], "fromTo never selects anything for an assertion"
+    elif version >= (10, 0, 8):
+        assert fromto in ([], [(E, "assertion_failure", "lay", None)] * 2), fromto
+        if fromto:
+            assert items(kat, "as_layer_fromto") == [("Track [SIG] on B.Cu, length 15.0000 mm",), ("Via [SIG] on F.Cu - B.Cu",)]
 
 
 @pytest.mark.kicad

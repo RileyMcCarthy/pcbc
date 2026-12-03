@@ -24,13 +24,15 @@ TABS = ("requirements", "findings", "activity")
 # Column widths, in points. The tree reads as physical requirements (the owner, 2026-11-29): what each requires, what
 # was measured, the status and who judged it; pcbc's reason and the place in the physics file are the detail pane's.
 # The widths are set for the owner's narrowest display, NARROWEST pt wide, with the sash at SASH of the width (the
-# owner, 2026-12-03: "widen the column"). There Requirement shows whole every statement that names at most two
-# stations, such as "Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH)"; a longer chain ends in "…", so it keeps the
-# kind, the net and the first part with its value, and the detail pane's head gives the whole words. Status holds the
-# longest counts ("1 not checked, 4 owed, 2 GAP", in bold), Required and Measured a limit or a measure with its unit,
-# and By, the last column, which takes only the room left, its longest word ("statement"). A cell needs its words'
-# width and 4 pt, or 13 pt in a top-level row of Requirement, for the disclosure triangle; AppKit draws each column
-# 17 pt wider than its width. The owner can widen any column or drag the sash.
+# owner, 2026-12-03: "widen the column"). There a top-level row of Requirement holds 323 pt of words: every statement
+# of at most two stations that buck and the owner's EdgeBoard state, the longest "Path on SW: U1.SW (TPS54202DDCR) →
+# L1.1 (15uH)" at 316 pt. A longer row, such as a chain of three stations, a numbered second statement ("… #2") or a
+# Path on a long hierarchical net, ends in "…": it keeps the kind, the net and the first part with its value, and the
+# detail pane's head gives the whole words. Status holds the longest counts ("1 not checked, 4 owed, 2 GAP", in bold),
+# Required and Measured a limit or a measure with its unit, and By, the last column, which takes only the room left,
+# its longest word ("statement"). A cell needs its words' width and 4 pt, or 13 pt in a top-level row of Requirement,
+# for the disclosure triangle; AppKit draws each column 17 pt wider than its width. The owner can widen any column or
+# drag the sash.
 SASH = 0.68
 TREE_COLUMNS = [("Requirement", 336), ("Required", 110), ("Measured", 90), ("Status", 200), ("By", 110)]
 NARROWEST = 1372
@@ -270,8 +272,10 @@ class PhysicsWindow(wx.Frame):
         self._requirements(self.book)
         self._findings(self.book)
         self._activity(self.book)
-        self.detail = wx.ScrolledWindow(self.split, style=wx.VSCROLL)
-        self.detail.SetScrollRate(0, 12)
+        # A page wider than the pane, in a window narrower than NARROWEST or with the sash dragged right, scrolls
+        # sideways rather than losing its right edge.
+        self.detail = wx.ScrolledWindow(self.split, style=wx.VSCROLL | wx.HSCROLL)
+        self.detail.SetScrollRate(12, 12)
         self._detail(self.detail)
         self.split.SplitVertically(self.book, self.detail, int(size[0] * SASH))
         sizer.Add(self.split, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 6)
@@ -501,6 +505,9 @@ class PhysicsWindow(wx.Frame):
     def _page_add(self, p, s):
         self._wrapped(p, s, bold=True).SetLabel("Add requirement")
         self.add_kind = wx.Choice(p)
+        # An offer names its pads ("Path(5V, L1:2, C_OUT1:1, …)") and can be wider than the pane: the menu takes the
+        # page's width and no more, cutting the chosen offer's words; its list shows each offer whole.
+        self.add_kind.SetMinSize((0, -1))
         self.add_kind.Bind(wx.EVT_CHOICE, lambda _e: self.guarded(self.on_add_kind))
         s.Add(self.add_kind, 0, wx.EXPAND | wx.BOTTOM, 4)
         self.add_doc = self._wrapped(p, s)

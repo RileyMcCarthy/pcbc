@@ -6,8 +6,9 @@ Built 2026-11-29 (stages 1, 2, 3 and 5, and the headless halves of 4 and 6): doc
 what was built and what differs. Open: pcbc's fast mode (decision 1) and the GUI pass in KiCad. At the owner's word,
 the tree's columns in §1 C became Requirement | Required | Measured | Status | By, with no `:line` on a row (§37.17
 item 10), and the window shows no check KiCad's DRC decides, such as a clearance (item 11). pcbc itself gives those no
-verdict now (§37.18). Each row names its parts by their KiCad values, and the tree's Requirement column shows a
-statement of two stations whole on the owner's narrowest display (§2 Parts by their values, §37.20).
+verdict now (§37.18). Each row names its parts by their KiCad values. On the owner's narrowest display the tree's
+Requirement column shows whole every statement of at most two stations that buck and the EdgeBoard state (§2 Parts by
+their values, §37.20).
 
 The owner's goal: "make the interface more user and AI friendly. Set physical parameters, view what has actually been
 confirmed, and some context on its running progress. A good user interface that feels straightforward to use."
@@ -127,6 +128,9 @@ While a Check runs, E becomes:
 **D. Detail pane**
 - A Simplebook inside a ScrolledWindow, with one page per kind of selection: Check, Input (the Set form), Statement
   (with an inline Remove confirm), Finding, Add form, Sync review, All file errors.
+- A page wider than the pane scrolls sideways. At 1372 pt every page fits; in a narrower window, or with the sash
+  dragged right, the Add page's widest forms do not. The Add page's kind menu is as wide as the page, so a long offer
+  cuts its own words rather than widening the page.
 
 **E. Run strip**
 - Line 1 names the record behind the verdicts, or shows progress while a Check runs.
@@ -181,15 +185,16 @@ or its own reference, or when the saved sheet's circuit does not hold it. A seco
 pcbc's number at the end: "Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH) #2". The values are `spec show`'s `parts`,
 read from the KiCad schematic, so nobody types them (§34.3.3).
 
-The same requirement says the same words everywhere: its row, the detail pane's heads, Findings' Requirement column,
-the Finding page ("requirement: Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH)", then its key and place), the done
-line and Activity. A change is worded when the Check lands, by the parts of the documents before and after it, so a
-removed statement still names its parts' values. On a 1372 pt display the tree's Requirement column shows whole every
-statement that names at most two stations, such as the Path on SW above (the owner, 2026-12-03). A longer chain, such
-as the Loop above, ends in "…": it keeps the kind, the net and the first part with its value, and the detail pane's
-head gives the whole words. Findings' Requirement column is narrower and cuts sooner, the same way. The Statement page
-lists the statement's parts, one per line, the description only when the symbol has one: "U1  TPS54202DDCR — 4.5-28 V
-in, 2 A synchronous buck, 500 kHz, SOT-23-6".
+The same requirement says the same words everywhere: its row, the detail pane's heads, Findings' Requirement column, the
+Finding page ("requirement: Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH)", then its key and place), the done line and
+Activity. A change is worded when the Check lands, by the parts of the documents before and after it, so a removed
+statement still names its parts' values. On a 1372 pt display the tree's Requirement column holds 323 pt of words in a
+statement's row (the owner, 2026-12-03): every statement of at most two stations that buck and the EdgeBoard state, the
+longest the Path on SW above. A longer row ends in "…": a chain of three stations or more, such as the Loop above, a
+numbered second statement, or a Path on a long hierarchical net. It keeps the kind, the net and the first part with its
+value, and the detail pane's head gives the whole words. Findings' Requirement column is narrower and cuts sooner, the
+same way. The Statement page lists the statement's parts, one per line, the description only when the symbol has one:
+"U1  TPS54202DDCR — 4.5-28 V in, 2 A synchronous buck, 500 kHz, SOT-23-6".
 
 **Input rows**
 

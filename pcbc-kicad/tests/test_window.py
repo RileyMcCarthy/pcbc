@@ -512,13 +512,24 @@ class TheWxWindow(unittest.TestCase):
         cls.wx = wx
         cls.app = wx.App(False)
 
-    def window(self, **raw):
+    def window(self, display=None, **raw):
+        """The window drawn from the fake session's document. With `display`, it opens as a press would on a display
+        that many points wide: it sizes itself to the display and places its own sash."""
         import window
 
         s = FakeSession()
-        w = window.PhysicsWindow(s)
+        with mock.patch.object(window, "pointer_area", return_value=(0, 0, display, 900)) if display else contextlib.nullcontext():
+            w = window.PhysicsWindow(s)
         w.render(s.doc(**raw))
+        if display:
+            w.SendSizeEvent()
         return w
+
+    def pane_cut(self, w):
+        """How many points of the detail page's shown controls lie right of the pane's visible edge."""
+        shown = [c for c in w.pages.GetCurrentPage().GetChildren() if c.IsShown()]
+        edge = w.detail.GetScreenRect().GetLeft() + w.detail.GetClientSize().width
+        return max(c.GetScreenRect().GetRight() + 1 for c in shown) - edge
 
     def node(self, w, key):
         item = w.model.item(key)
@@ -696,11 +707,11 @@ class TheWxWindow(unittest.TestCase):
         w.Destroy()
 
     def test_the_add_pages_description_wraps_to_the_pane(self):
-        """Bug 6: a kind's description was cut at its width. On the Add page it wraps to the pane's width and the
-        stations come below it."""
-        w = self.window()
-        w.SetSize((1500, 860))
-        w.SendSizeEvent()
+        """Bug 6: a kind's description was cut at its width. On the Add page, on the narrowest display, it wraps to the
+        pane's width and the stations come below it."""
+        import window
+
+        w = self.window(display=window.NARROWEST)
         w.on_add()
         for at in (w.add_kind.FindString("Under"), w.add_kind.FindString("Ground")):
             w.add_kind.SetSelection(at)
@@ -715,14 +726,16 @@ class TheWxWindow(unittest.TestCase):
     def test_the_detail_pane_lays_itself_out_after_each_change(self):
         """The GUI pass of f2e1661 (2026-11-30): rows a page added or showed kept their first place until something else
         laid the frame out (Path's fields stacked at the top of the pane, Remove and Keep over the title, a field's words
-        over its value and button, the stale edit's line over Set). After each change no two shown widgets of the page
-        overlap, with no Layout called here; a heading wraps to the pane, not to the width it first had, Sync's warning
-        too, though it is set only when its question comes."""
-        w = self.window(question={"kind": "remove", "key": "Net(EN)", "subject": "Net EN", "at": "buck.physics.star:26", "expect": "x",
+        over its value and button, the stale edit's line over Set). On the narrowest display, where the pane is narrowest,
+        after each change no two shown widgets of the page overlap, with no Layout called here, Path's form lies within
+        the pane, and a heading wraps to the pane, not to the width it first had, Sync's warning too, though it is set
+        only when its question comes."""
+        import window
+
+        w = self.window(display=window.NARROWEST,
+                        question={"kind": "remove", "key": "Net(EN)", "subject": "Net EN", "at": "buck.physics.star:26", "expect": "x",
                                   "requests": ["a-2"],
                                   "text": "Remove Net EN, stated at buck.physics.star:26? The commit gate reports baseline.requirement_removed (W)."})
-        w.SetSize((1500, 860))
-        w.SendSizeEvent()
 
         def clash():
             page = w.pages.GetCurrentPage()
@@ -740,6 +753,7 @@ class TheWxWindow(unittest.TestCase):
         w.on_add_kind()
         self.assertEqual(len(w.add_fields), 11)
         self.assertEqual(clash(), [], "Path's fields")
+        self.assertLessEqual(self.pane_cut(w), 0, "Path's form")
         self.assertEqual(len({t.GetPosition().y for _, t in w.add_fields}), len(w.add_fields), "a row per field")
         w.on_add_cancel()
         w.apply_move({"tab": "requirements", "selected": "Net(EN)"})
@@ -788,55 +802,76 @@ class TheWxWindow(unittest.TestCase):
         self.assertEqual(w.page, "empty", "with no row selected the pane says to select one")
         w.Destroy()
 
+    def cell_need(self, w, words, look=shim.PLAIN, inset=4):
+        """The width a tree cell needs to show `words` whole as `look` draws them: their width in the tree's font and
+        `inset`. Screenshots of the shown window measured the inset: 4 pt, and 13 pt in a top-level row of Requirement,
+        for its disclosure triangle; a point less ends the words in "…"."""
+        font = w.tree.GetFont()
+        font = font.Bold() if look["bold"] else font
+        font = font.Italic() if look["italic"] else font
+        return w.tree.GetFullTextExtent(words, font)[0] + inset
+
     def test_by_keeps_its_longest_word_on_the_narrowest_display(self):
         """The GUI pass of f2e1661 (2026-11-30): on a 1372 pt display By, the outline's last column, which takes only the
-        room left, was cut to one letter. With the sash where the window puts it, the columns before By leave it the
-        width of its longest word."""
+        room left, was cut to one letter. Opened on that display, the window places its sash so that the columns before
+        By leave it its longest word, "statement", in italics."""
         import window
 
-        w = self.window()
-        w.SetSize((window.NARROWEST, 860))
-        w.split.SetSashPosition(int(window.NARROWEST * window.SASH))
-        w.SendSizeEvent()
-        left = w.tree.GetClientSize().width - sum(w.tree.GetColumn(i).GetWidth() for i in range(4))
-        # What By shows is what is left less the outline's vertical scroller and each column's spacing and padding
-        # (AppKit's intercell spacing, 3 pt, and the cell's own inset): about 6 pt a column.
-        need = w.tree.GetTextExtent("statement").width + self.wx.SystemSettings.GetMetric(self.wx.SYS_VSCROLL_X) + 6 * len(window.TREE_COLUMNS)
-        self.assertGreater(left, need, (w.tree.GetClientSize(), [w.tree.GetColumn(i).GetWidth() for i in range(5)]))
+        w = self.window(display=window.NARROWEST)
+        widths = [w.tree.GetColumn(i).GetWidth() for i in range(len(window.TREE_COLUMNS))]
+        self.assertGreaterEqual(widths[-1], self.cell_need(w, "statement", shim.look(italic=True)), widths)
         w.Destroy()
 
     def test_a_statement_of_two_stations_shows_whole_on_the_narrowest_display(self):
         """The owner, 2026-12-03, on the 1372 pt display where buck's SW Path read "Path on SW: U1.SW (TPS54202DD…":
-        "widen the column". With the window that wide and the sash where the window puts it, Requirement shows whole
-        every statement that names at most two stations, buck's and the owner's EdgeBoard's; Status every count the two
-        boards give, bold where it is drawn bold; Required and Measured every limit and measure (a list, such as an
-        Under's body, is the detail pane's); By its longest word. Screenshots of the shown window measured what a cell
-        needs: its words' width and 4 pt, and 13 pt in a top-level row of Requirement, for its disclosure triangle; a
-        point less ends the words in "…"."""
+        "widen the column". Opened on that display, the window shows whole in Requirement every statement of at most
+        two stations that buck and the owner's EdgeBoard state; in Status every count the two boards give, bold where it
+        is drawn bold; in Required and Measured every limit and measure (a list, such as an Under's body, is the detail
+        pane's)."""
         import window
 
-        w = self.window()
-        w.SetSize((window.NARROWEST, 860))
-        w.split.SetSashPosition(int(window.NARROWEST * window.SASH))
-        w.SendSizeEvent()
+        w = self.window(display=window.NARROWEST)
         widths = [w.tree.GetColumn(i).GetWidth() for i in range(len(window.TREE_COLUMNS))]
-
-        def need(words, look=shim.PLAIN, inset=4):
-            font = w.tree.GetFont()
-            font = font.Bold() if look["bold"] else font
-            font = font.Italic() if look["italic"] else font
-            return w.tree.GetFullTextExtent(words, font)[0] + inset
-
         two = [n["cols"][0] for n in w.model.order if n["kind"] == "statement" and n["cols"][0].count("→") <= 1]
         self.assertIn("Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH)", two)
         # The owner's EdgeBoard (Hardware/EdgeBoard/KiCad, 2026-12-03): its two-station Path, its longest net, its
         # longest counts.
         for words in [*two, "Path on +5V: L1.2 (68uH/3A) → C8.1 (0.1uF)", "Net /MaD_Edge_Sheet3/SC_SRDY"]:
-            self.assertGreaterEqual(widths[0], need(words, inset=13), (words, widths))
+            self.assertGreaterEqual(widths[0], self.cell_need(w, words, inset=13), (words, widths))
         cells = [(col, n["cols"][col], n["looks"][col]) for n in w.model.order for col in (1, 2, 3) if not n["cols"][col].startswith("[")]
         for col, words, look in [*cells, (3, "1 not checked, 4 owed, 2 GAP", shim.look("red", bold=True))]:
-            self.assertGreaterEqual(widths[col], need(words, look), (words, widths))
-        self.assertGreaterEqual(widths[4], need("statement", shim.look(italic=True)), widths)
+            self.assertGreaterEqual(widths[col], self.cell_need(w, words, look), (words, widths))
+        w.Destroy()
+
+    def test_a_long_offer_leaves_the_add_page_the_panes_width(self):
+        """The review of the wider Requirement column (2026-12-03): the kind's menu was as wide as its longest offer. On
+        the owner's EdgeBoard four pads of one net offer "Path(/MaD_Edge_Sheet3/EN_GND, IC16:2, IC16:8, JP5:2, JP4:2)",
+        which made the Add page wider than the 417 pt pane at 1372 pt, cutting off Up, Down, Delete and the fields'
+        units. The menu takes the page's width and no more, and the page fits the pane."""
+        import window
+
+        w = self.window(display=window.NARROWEST)
+        w.s.lang["physics"]["statements"].append({"statement": "Path", "role": "requirement", "doc": "A current's route.", "positional": [{"name": "net"}],
+                                                   "variadic": {"name": "stations"}, "named": [{"name": "source", "schema": {"kind": "string"}}]})
+        pads = [("IC16", "2"), ("IC16", "8"), ("JP5", "2"), ("JP4", "2")]
+        w.s.scope = {**shim.empty_scope(), "pads": [list(p) for p in pads], "pad_nets": {f"{r}:{n}": "/MaD_Edge_Sheet3/EN_GND" for r, n in pads}}
+        w.render(w.s.doc())
+        w.on_add()
+        self.assertEqual(w.add_kind.GetString(w.add_kind.GetSelection()), "Path(/MaD_Edge_Sheet3/EN_GND, IC16:2, IC16:8, JP5:2, JP4:2)")
+        # The pane gives a page its width less 8 pt each side.
+        self.assertGreater(w.add_kind.GetBestSize().width, w.detail.GetClientSize().width - 16, "the offer is wider than a page")
+        self.assertLessEqual(self.pane_cut(w), 0)
+        w.Destroy()
+
+    def test_a_page_wider_than_the_pane_scrolls_sideways(self):
+        """The review of the wider Requirement column (2026-12-03): in a window narrower than NARROWEST, or with the sash
+        dragged right, the detail pane is narrower than the Add page's form, which lost its right edge (Up, Down, Delete,
+        Pick pads in order) where no scroll reached it. The pane scrolls sideways to the page's right edge."""
+        w = self.window(display=1100)
+        w.on_add()
+        self.assertGreater(self.pane_cut(w), 0, "the page is wider than the pane")
+        w.detail.Scroll(w.detail.GetVirtualSize().width, 0)
+        self.assertLessEqual(self.pane_cut(w), 0)
         w.Destroy()
 
     def test_pick_pads_in_order_says_how_while_it_picks_and_no_more(self):

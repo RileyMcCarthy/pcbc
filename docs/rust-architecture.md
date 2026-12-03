@@ -10961,8 +10961,8 @@ Under `heavy.py`, one run at a time, on the committed tree:
      file so the statement is there to answer (`test_a_requests_key_is_found_in_the_whole_file_whatever_the_scope`).
   3. *By was cut to one letter* on the 1372 pt built-in display: the outline's last column takes only the room left.
      The columns before it are narrower, so By keeps "statement" at that width (`NARROWEST`;
-     `test_by_keeps_its_longest_word_on_the_narrowest_display`, which counts the scroller and each column's spacing
-     and fails on the old widths).
+     `test_by_keeps_its_longest_word_on_the_narrowest_display`, which opens the window as on that display and holds
+     By's width to the word's, §37.20).
   4. *Pick pads in order's instruction* was E's red notice, the error line, and stayed after picking stopped. It is
      a plain line under the button while picking, and gone when picking stops. E keeps three lines for the counts and
      the done line, which wraps in a narrow window.
@@ -11183,8 +11183,8 @@ value. Nobody types anything new: the values come from the schematic pcbc alread
 
 The words are longer: "Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH)" is 316 pt wide, 157 pt without its values.
 On the owner's 1372 pt display the tree's earlier widths cut it to "Path on SW: U1.SW (TPS54202DD…". The owner, on
-2026-12-03: "widen the column". A row that names at most two stations shows whole by default, and a longer chain
-ends in "…".
+2026-12-03: "widen the column". There a statement's row now holds 323 pt of words, which shows whole every statement
+of at most two stations that buck and the EdgeBoard state. A longer row ends in "…".
 - The tree's widths are Requirement 336, Required 110, Measured 90, Status 200 and By 110 pt (`TREE_COLUMNS`). The
   sash starts at 68 % of the window's width (`SASH`).
 - At 1372 pt (`NARROWEST`) the sash stands at 932 pt and the detail pane is 417 pt wide; at 1500 pt, 1020 and 457.
@@ -11203,14 +11203,28 @@ ends in "…".
   - Required: "≥ 0.459063 mm", 98 pt. An Under's lists (its routes 223 pt, its body 301 pt) are cut at any width the
     pane can give; the input's page in the detail pane gives them.
   - Measured: "5.64665 mm", 78 pt. By: "statement", italic, 62 pt.
-- Still cut, ending in "…": every chain of three or more stations. buck's are its VIN Path (579 pt), its 5V Path from
-  L1.2 (406) and its Loop (425). The detail pane's head gives their whole words.
+- Still cut, ending in "…", with the whole words in the detail pane's head:
+  - every chain of three or more stations. buck's are its VIN Path (579 pt), its 5V Path from L1.2 (406) and its Loop
+    (425);
+  - a numbered second statement: "Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH) #2" is 335 pt;
+  - a Path on one of the EdgeBoard's hierarchical nets, which carry all its signals. Its file states none; one from
+    IC14.11 to J21.6 on /MaD_Edge_Sheet3/SC_SRDY would be 495 pt.
 - Findings' Requirement column stays 140 pt: widened, it would push the findings' text off the pane. On buck it
   reads "Path on SW: U1.SW (…" and "Under U1 (TPS5420…"; on the EdgeBoard, "MaD_Edge.physics.s…", and each Rail's
   words (186 to 202 pt) are cut the same way. Its Text column starts about 600 pt into the pane, so the wider pane
   shows about 300 pt of each finding's text at 1372.
 - The narrower detail pane still lays out: at 1372 the Statement page's head fits on one line, U1's part line wraps
-  once, the Check page's text wraps, and the Add page's Path form fits whole.
+  once, and the Check page's text wraps. In the window's 860 pt height every Add form fits its 401 pt page with no
+  scroller; the widest, Pair's, needs 398 pt ("uncoupled_mm (owes pair.no_uncoupled)", its field and "ohm"), and
+  Path's 380.
+- Two things the narrower pane showed, fixed in the review of this change:
+  - The Add page's kind menu was as wide as its longest offer. On the EdgeBoard four pads of EN_GND offer
+    "Path(/MaD_Edge_Sheet3/EN_GND, IC16:2, IC16:8, JP5:2, JP4:2)", which made the page 421 pt wide and cut off Up, Down,
+    Delete and the units. The menu now takes the page's width and no more, and cuts its own words; its list shows each
+    offer whole.
+  - The pane scrolled only up and down, so a page wider than the pane lost its right edge. Pair's form needs a window
+    of 1366 pt at the sash's 68 %, Path's 1310. In a narrower window, or with the sash dragged right, the pane now
+    scrolls sideways.
 
 **Tests**
 - pcbc-cli: `show_gives_each_part_the_file_names_its_value_and_description`. On buck kicad-r1 with §32.A.2, under a
@@ -11232,12 +11246,24 @@ ends in "…".
     lines, Findings' column, the Finding page's text, the done line, and the end ellipsis of both Requirement
     columns.
   - `test_activity_says_what_a_check_changed_in_the_rows_words` (TheEngine).
-  - `test_a_statement_of_two_stations_shows_whole_on_the_narrowest_display`: at 1372 pt, with the sash where the
-    window puts it, each column holds what the measurements above say its words need. Requirement holds buck's
-    statements of at most two stations and the EdgeBoard's +5V Path and longest net; Status every count and the
-    EdgeBoard's, bold; Required and Measured every limit and measure; By "statement". It fails on the first widths
-    (Requirement 240 pt, 329 needed), and with Status 190, the sash at 60 %, Measured 80 or Required 95, each in a
-    scratch copy.
+  - The geometry tests open the window as a press would on a display of the width they name (`pointer_area`
+    patched): it sizes itself and places its own sash. A test that set the sash itself would miss a window that put
+    it elsewhere.
+  - `test_a_statement_of_two_stations_shows_whole_on_the_narrowest_display`: at 1372 pt each column holds what the
+    measurements above say its words need. Requirement holds buck's statements of at most two stations and the
+    EdgeBoard's +5V Path and longest net; Status every count and the EdgeBoard's, bold; Required and Measured every
+    limit and measure. It fails on the first widths (Requirement 240 pt, 329 needed), and with Status 190, Measured 80
+    or Required 95, each in a scratch copy.
+  - `test_by_keeps_its_longest_word_on_the_narrowest_display` (§37.17) holds By's width at 1372 pt to "statement",
+    italic, and 4 pt. It fails with the sash at 60 %, with wx's default sash, and with Requirement 345 pt (By 64, 66
+    needed).
+  - `test_the_detail_pane_lays_itself_out_after_each_change` and `test_the_add_pages_description_wraps_to_the_pane`
+    run at 1372 pt, where the pane is narrowest, and the first holds Path's form within the pane. With the sash at
+    70 % the pane is 389 pt and the first fails its 400 pt floor.
+  - `test_a_long_offer_leaves_the_add_page_the_panes_width`: the EdgeBoard's EN_GND offer at 1372 pt. Without the
+    menu's width it fails, 12 pt of the page past the pane.
+  - `test_a_page_wider_than_the_pane_scrolls_sideways`: at 1100 pt the Add page is 46 pt wider than the pane, and
+    scrolled to its end it shows every control's right edge. Scrolling up and down alone, it fails.
 - Nine mutations of the plugin's side, each in a scratch copy, are all caught.
 - `fixtures/buck_kicad_r1.show.json` and `buck_kicad_r1.verify_live.json` are recorded again, in one `record.py` run
   (`PCBC_LIVE=1`, the pin, this branch's pcbc), so the show's verdicts and the record's are one pcbc's. The show's
@@ -11255,10 +11281,11 @@ ends in "…".
 
 Under `heavy.py`, one run at a time:
 - `cargo test -p pcbc-cli`: 67 pass, 2 ignored. `cargo clippy -p pcbc-cli --all-targets -- -D warnings`: clean.
-- The plugin's suite with `PCBC_LIVE=1`, on this branch's pcbc: 172 tests, all pass but one skipped (protoc's
+- The plugin's suite with `PCBC_LIVE=1`, on this branch's pcbc: 174 tests, all pass but one skipped (protoc's
   version, `test_package`).
 - ruff is clean on every changed Python file.
 
 **Open**
 - The GUI pass in KiCad: CHECKLIST.md step 17 checks a row's values against U1's and L1's Symbol Properties, and that
-  the SW Path's row shows whole on the 1372 pt display.
+  the SW Path's row shows whole on the 1372 pt display. The Add page's menu with a long offer, and the pane's
+  sideways scroller, were seen only in the plugin's own window drawn by AppKit, not in KiCad.

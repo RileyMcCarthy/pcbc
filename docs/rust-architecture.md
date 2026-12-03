@@ -10977,7 +10977,8 @@ Under `heavy.py`, one run at a time, on the committed tree:
 
 **Open**
 - pcbc's fast mode, the owner's decision 1: begun in another session, not part of this build (item 1).
-- Which of the GUI pass's other steps it ran is not said: its report names the steps that passed and the faults.
+- The GUI steps the pass did not run: 7, 8, 11, 13, 14.1, 14.3, 16, 20, 25, 26, 27.1 and 32, 23's schematic and
+  Findings jumps, and 27.3's restart. Each step it ran has its record in CHECKLIST.results.md ("Third pass").
 - §34.3's text is not rewritten beyond §34.3.5 and §34.6; direction §8's wording is not touched.
 
 ### 37.18 pcbc gives no verdict for what KiCad's DRC holds

@@ -11109,4 +11109,12 @@ named: `shim.apply_warning(stem)` is the question's `warning` (`Session._run_syn
 main's order, the warning last, which the page leaves out of the list. The tests follow: `test_shim.py`'s
 `test_the_apply_warning_says_discard_changes_does_not_take_a_sync_back` (in place of the list-opens test) and the list's
 order in `test_what_the_api_cannot_push_is_listed_not_dropped`; `test_window.py`'s Sync review test names
-`buck.kicad_pro`; `test_live.py` asserts the list's last line. The page with these words is not yet checked in the GUI.
+`buck.kicad_pro`; `test_live.py` asserts the list's last line.
+
+After the merge (f5fc8da), with `target/release/pcbc` rebuilt from it: the plugin's suite with `PCBC_LIVE=1` under
+`heavy.py`, 166 tests, 165 pass and one is skipped (`test_package`'s protoc check, libprotoc 25.3 here). The page was
+drawn from inside the window's own process, as §37.17 measures it (`cacheDisplayInRect:`, light appearance): the test
+suite's `FakeSession`, a Sync question for MaD_Edge with 27 changes and one note, at 1500×860 and 1000×640. At both
+sizes the list scrolls, and the warning is whole, `MaD_Edge.kicad_pro` named, inside the pane, below the list and above
+Apply and Discard, and not repeated in the list (`physics-build/sync-review-2026-12-03/`). Not yet seen in KiCad with
+a real Sync: the installed plugin and `~/.cargo/bin/pcbc` are still the pre-redesign ones.

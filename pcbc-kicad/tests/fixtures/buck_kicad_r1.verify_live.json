@@ -3313,7 +3313,7 @@
  "rules_outside": [],
  "schema": "pcbc.verify/2",
  "stamp": {
-  "build": "8a7685eb496de0d8",
+  "build": "4d93e7d931709a18",
   "inputs": {},
   "options": {
    "mode": "fast"
@@ -3450,11 +3450,11 @@
    "components/UniOhm/0402WGF5113TCE/*/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
    "components/UniOhm/0402WGF5113TCE/part.star": "180559b1f267ce2f16810d3d73bcd916403c47ee37fa0feb7bc1fa900baad431",
    "h2h_2026_11.star": "2681209dcd6ec648498f8429f71ecedf0df78af2f3bb624e1e45eb6b994bcade",
-   "project/buck.kicad_dru": "1c5980454e92fd42f0c3055fa6df35280fe675516539e020e06444195acc1291",
+   "project/buck.kicad_dru": "23ab1cc7a58d14ec5e0c5c365e964c9051ed75a8b5ddf54796e96bde9ea58ed5",
    "project/buck.kicad_pro": "82f757025c85876b3be159ed4da033118a604b34130bdf95c21f57f4c3313418",
    "project/buck.kicad_sch": "fecd9a40a736ef57b88e00fd2b59b794a5f93da56c9cf64a5c2d470cf99b8121"
   },
-  "sha": "064063dc3cbf3f49c22db08e6383fc38fd150f5c0283f2a037cb59bd67834943",
+  "sha": "70b308fe66ee6fb20d1753645576fd3b7e6c8b7c110ce3775e1f5280424c8014",
   "stage": "verify",
   "tools": {
    "kicad-cli": "10.99.0-6353-g0ef63a79e8"
@@ -3464,7 +3464,7 @@
   "errors": 18,
   "fail": 4,
   "improvements": 0,
-  "not_checked": 6,
+  "not_checked": 3,
   "notes": 19,
   "pass": 6,
   "regressions": 0,
@@ -3472,36 +3472,20 @@
   "warnings": 59
  },
  "timing_ms": {
-  "circuit": 2.755,
-  "fast": 16.158,
-  "load": 14.337,
-  "read": 2.493,
-  "total": 37.942,
-  "verdicts": 1.758
+  "circuit": 3.279,
+  "fast": 22.503,
+  "load": 19.323,
+  "read": 3.818,
+  "total": 51.939,
+  "verdicts": 2.355
  },
  "unchecked": [
   {
    "blocker": "rail.partial",
    "evidence": [],
-   "property": "clearance",
-   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
-   "req": "Rail(VIN)",
-   "stage": "verify"
-  },
-  {
-   "blocker": "rail.partial",
-   "evidence": [],
    "property": "tolerance",
    "reason": "judged at verify by ngspice (IR drop); check runs before placement",
    "req": "Rail(VIN)",
-   "stage": "verify"
-  },
-  {
-   "blocker": "rail.partial",
-   "evidence": [],
-   "property": "clearance",
-   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
-   "req": "Rail(5V)",
    "stage": "verify"
   },
   {
@@ -3515,18 +3499,10 @@
   {
    "blocker": null,
    "evidence": [],
-   "property": "clearance",
-   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
-   "req": "Net(SW)",
-   "stage": "verify"
-  },
-  {
-   "blocker": null,
-   "evidence": [],
-   "property": "clearance",
-   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
+   "property": "statement",
+   "reason": "not judged: it states no property pcbc judges: its clearance is KiCad DRC's, beside pcbc",
    "req": "Net(BOOT)",
-   "stage": "verify"
+   "stage": "spec"
   }
  ],
  "verdicts": [
@@ -3544,80 +3520,10 @@
     }
    ],
    "checker": null,
-   "evidence": [
-    {
-     "at": null,
-     "hi": null,
-     "items": [],
-     "keep": "at_least",
-     "limit": {
-      "unit": "mm",
-      "value": 0.127
-     },
-     "lo": null,
-     "measured": null,
-     "name": "largest clearance to another net, external copper"
-    }
-   ],
-   "property": "clearance",
-   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
-   "req": "Rail(VIN)",
-   "stage": "verify",
-   "status": "not_checked"
-  },
-  {
-   "affects": [
-    {
-     "col": 9,
-     "file": "buck_reqs.star",
-     "line": 25
-    },
-    {
-     "col": 1,
-     "file": "buck.physics.star",
-     "line": 4
-    }
-   ],
-   "checker": null,
    "evidence": [],
    "property": "tolerance",
    "reason": "judged at verify by ngspice (IR drop); check runs before placement",
    "req": "Rail(VIN)",
-   "stage": "verify",
-   "status": "not_checked"
-  },
-  {
-   "affects": [
-    {
-     "col": 9,
-     "file": "buck_reqs.star",
-     "line": 26
-    },
-    {
-     "col": 1,
-     "file": "buck.physics.star",
-     "line": 4
-    }
-   ],
-   "checker": null,
-   "evidence": [
-    {
-     "at": null,
-     "hi": null,
-     "items": [],
-     "keep": "at_least",
-     "limit": {
-      "unit": "mm",
-      "value": 0.127
-     },
-     "lo": null,
-     "measured": null,
-     "name": "largest clearance to another net, external copper"
-    }
-   ],
-   "property": "clearance",
-   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
-   "req": "Rail(5V)",
    "stage": "verify",
    "status": "not_checked"
   },
@@ -3655,40 +3561,8 @@
      "line": 4
     }
    ],
-   "checker": null,
-   "evidence": [
-    {
-     "at": null,
-     "hi": null,
-     "items": [],
-     "keep": "at_least",
-     "limit": {
-      "unit": "mm",
-      "value": 0.127
-     },
-     "lo": null,
-     "measured": null,
-     "name": "largest clearance to another net, external copper"
-    }
-   ],
-   "property": "clearance",
-   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
-   "req": "Net(SW)",
-   "stage": "verify",
-   "status": "not_checked"
-  },
-  {
-   "affects": [
-    {
-     "col": 9,
-     "file": "buck_reqs.star",
-     "line": 27
-    },
-    {
-     "col": 1,
-     "file": "buck.physics.star",
-     "line": 4
-    }
+   "by": [
+    "pcbc"
    ],
    "checker": "pcbc_geom::span: the farthest two pad centres, exact on integer nm",
    "evidence": [
@@ -3771,25 +3645,11 @@
     }
    ],
    "checker": null,
-   "evidence": [
-    {
-     "at": null,
-     "hi": null,
-     "items": [],
-     "keep": "at_least",
-     "limit": {
-      "unit": "mm",
-      "value": 0.127
-     },
-     "lo": null,
-     "measured": null,
-     "name": "largest clearance to another net, external copper"
-    }
-   ],
-   "property": "clearance",
-   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
+   "evidence": [],
+   "property": "statement",
+   "reason": "not judged: it states no property pcbc judges: its clearance is KiCad DRC's, beside pcbc",
    "req": "Net(BOOT)",
-   "stage": "verify",
+   "stage": "spec",
    "status": "not_checked"
   },
   {
@@ -3809,6 +3669,9 @@
      "file": "buck.physics.star",
      "line": 4
     }
+   ],
+   "by": [
+    "pcbc"
    ],
    "checker": "pcbc link inference on the contact graph (\u00a725.6)",
    "evidence": [
@@ -3852,6 +3715,9 @@
      "file": "buck.physics.star",
      "line": 4
     }
+   ],
+   "by": [
+    "pcbc"
    ],
    "checker": "exact item cores and the isolated narrow cut, on integer nm; 0.01 mm raster with a distance transform where it cannot decide; the minimum cut of the barrels, IPC-2221B's internal curve on each (Brooks and Adam 2021 ch. 9), and the minimum cut of the barrels on the 0.01 mm raster's pieces; widths by Max at 2 A, 10 \u00b0C; the plane on the saved fill",
    "evidence": [
@@ -3911,6 +3777,9 @@
      "line": 4
     }
    ],
+   "by": [
+    "pcbc"
+   ],
    "checker": "pcbc link inference on the contact graph (\u00a725.6)",
    "evidence": [
     {
@@ -3953,6 +3822,9 @@
      "file": "buck.physics.star",
      "line": 4
     }
+   ],
+   "by": [
+    "pcbc"
    ],
    "checker": "exact item cores and the isolated narrow cut, on integer nm; 0.01 mm raster with a distance transform where it cannot decide; the minimum cut of the barrels, IPC-2221B's internal curve on each (Brooks and Adam 2021 ch. 9), and the minimum cut of the barrels on the 0.01 mm raster's pieces; widths by Max at 2 A, 10 \u00b0C; the plane on the saved fill",
    "evidence": [
@@ -4038,6 +3910,9 @@
      "line": 4
     }
    ],
+   "by": [
+    "pcbc"
+   ],
    "checker": "pcbc link inference on the contact graph (\u00a725.6)",
    "evidence": [
     {
@@ -4081,6 +3956,9 @@
      "line": 4
     }
    ],
+   "by": [
+    "pcbc"
+   ],
    "checker": "pcbc link inference on the contact graph (\u00a725.6)",
    "evidence": [
     {
@@ -4123,6 +4001,9 @@
      "file": "buck.physics.star",
      "line": 4
     }
+   ],
+   "by": [
+    "pcbc"
    ],
    "checker": "exact item cores and the isolated narrow cut, on integer nm; 0.01 mm raster with a distance transform where it cannot decide; the minimum cut of the barrels, IPC-2221B's internal curve on each (Brooks and Adam 2021 ch. 9), and the minimum cut of the barrels on the 0.01 mm raster's pieces; widths by Max at 1.36 A, 10 \u00b0C; the plane on the saved fill",
    "evidence": [
@@ -4238,6 +4119,9 @@
      "file": "buck.physics.star",
      "line": 4
     }
+   ],
+   "by": [
+    "pcbc"
    ],
    "checker": "pcbc_physics::loop_measure (Hoer and Love 1965; Ruehli 1972; Grover 1946; Campbell 1915; Paul 2010), an upper bound: [L/1.19, L], on the saved fill",
    "evidence": [
@@ -4370,6 +4254,9 @@
      "file": "buck.physics.star",
      "line": 4
     }
+   ],
+   "by": [
+    "pcbc"
    ],
    "checker": "pcbc_geom::clip: centre lines, vias and fills inside the region, exact on integer nm; fills on the saved fill",
    "evidence": [

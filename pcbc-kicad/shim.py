@@ -908,17 +908,63 @@ def measured_text(m):
     return _quantity((m or {}).get("measured")) or ""
 
 
-def subject_words(key):
-    """A statement's key as words for its row, its place left to the detail pane: `Path(SW:U1.SW>L1.1)` is "Path on
-    SW: U1.SW → L1.1", `Rail(VIN)` "Rail VIN", `Loop(a>b>c)` "Loop a → b → c". A key with no subject is itself."""
-    kind, paren, rest = key.partition("(")
+# The statements whose subject names parts, as pcbc spells their ids (pcbc_model::Subject::key): a Path's stations
+# after its net, a Loop's pads and a Thermal's pad, each `REF.PIN`; an Under's part, `REF`. Every other id names nets.
+PART_SUBJECTS = ("Path", "Loop", "Thermal", "Under")
+
+
+def part_value(ref, parts):
+    """What a part is, as a row says it: its KiCad Value from `parts` (spec show's: reference → value and
+    description); None when the part is not there, or its Value is empty, KiCad's `~` or its reference."""
+    value = (parts.get(ref) or {}).get("value")
+    return value if value and value not in ("~", ref) else None
+
+
+def subject_words(key, parts):
+    """A statement's key as words for its row, its place left to the detail pane, each part it names followed by its
+    value at its first mention (`part_value`): `Path(SW:U1.SW>L1.1)` is "Path on SW: U1.SW (TPS54202DDCR) → L1.1
+    (15uH)", `Under(U1)` "Under U1 (TPS54202DDCR)", `Rail(VIN)` "Rail VIN". A second statement on the same subject,
+    which pcbc numbers (`Path(SW:U1.SW>L1.1)#2`), keeps its number at the end: "… → L1.1 (15uH) #2". A key with no
+    subject is itself."""
+    base, hash_, n = key.rpartition("#")
+    if not (hash_ and n.isdigit()):
+        base, n = key, ""
+    kind, paren, rest = base.partition("(")
     if not paren or not rest.endswith(")"):
         return key
     subject = rest[:-1]
     net, colon, chain = subject.partition(":")
-    if colon:
-        return f"{kind} on {net}: {chain.replace('>', ' → ')}"
-    return f"{kind} {subject.replace('>', ' → ')}"
+    head = f"{kind} on {net}: " if colon else f"{kind} "
+    stations = (chain if colon else subject).split(">")
+    if kind in PART_SUBJECTS:
+        said = set()
+        for i, s in enumerate(stations):
+            ref = s.split(".", 1)[0]
+            value = part_value(ref, parts) if ref not in said else None
+            said.add(ref)
+            if value:
+                stations[i] = f"{s} ({value})"
+    return head + " → ".join(stations) + (f" #{n}" if n else "")
+
+
+def part_lines(refs, parts):
+    """The parts a statement names (its `names.parts`), one line each as the Statement page lists them, the reference,
+    its value (`part_value`) and its Description when it has one:
+    "U1  TPS54202DDCR — 4.5-28 V in, 2 A synchronous buck, 500 kHz, SOT-23-6". A part not in `parts` (the saved
+    sheet's circuit does not hold it) has no line."""
+    out = []
+    for ref in refs:
+        if ref not in parts:
+            continue
+        value, description = part_value(ref, parts), parts[ref].get("description")
+        out.append(ref + (f"  {value}" if value else "") + (f" — {description}" if description else ""))
+    return out
+
+
+def remove_text(r):
+    """The question Remove asks of the owner, in the row's words: "Remove Net EN, stated at buck.physics.star:26? The
+    commit gate reports baseline.requirement_removed (W)."."""
+    return f"Remove {r['subject']}, stated at {r['at']}? The commit gate reports baseline.requirement_removed (W)."
 
 
 def stated_at(r):
@@ -1030,12 +1076,13 @@ KICAD_RULE_CHECKS = ("clearance", "separation", "creepage")
 
 
 def requirements(show, gaps, record, fresh):
-    """`spec show`'s statements as the document's requirements (§5): each with its key, place, why it is read-only,
-    its counts, the facts about it no field shows, its checks (one per `verdicts.of` but those in KICAD_RULE_CHECKS,
-    with the record's checker and evidence), its note (the reason of pcbc's `statement` verdict, which a requirement
-    pcbc judges nothing of ends in: no check) and its inputs (every field, with its state, word, source, what it owes
-    and what the window may write)."""
+    """`spec show`'s statements as the document's requirements (§5): each with its key, its subject in words (each part
+    with its value, from spec show's `parts`), place, why it is read-only, its counts, the facts about it no field
+    shows, its checks (one per `verdicts.of` but those in KICAD_RULE_CHECKS, with the record's checker and evidence),
+    its note (the reason of pcbc's `statement` verdict, which a requirement pcbc judges nothing of ends in: no check)
+    and its inputs (every field, with its state, word, source, what it owes and what the window may write)."""
     details = {(v.get("req"), v.get("property")): v for v in (record or {}).get("verdicts") or []}
+    parts = (show or {}).get("parts") or {}
     out = []
     for r in (show or {}).get("statements", []):
         key = statement_key(r)
@@ -1054,7 +1101,7 @@ def requirements(show, gaps, record, fresh):
                           "at": f"{where['file']}:{where['line']}" if where else None})
         out.append({
             "key": key,
-            "subject": subject_words(key),
+            "subject": subject_words(key, parts),
             "note": note,
             "statement": r["statement"],
             "ids": r.get("ids") or [],
@@ -1201,19 +1248,24 @@ def record_line(record):
 
 def changes(old, new):
     """Each check whose status differs between two documents (§4 After a run): key, was, now (pcbc's statuses; None
-    where the check is new or gone)."""
+    where the check is new or gone) and text (`change_text`), worded by the parts of both documents, so a check gone
+    with the last statement naming a part still says the part's value."""
     def statuses(doc):
         return {c["key"]: c["status"] for r in (doc or {}).get("requirements", []) for c in r["checks"]}
 
     a, b = statuses(old), statuses(new)
-    return [{"key": k, "was": a.get(k), "now": b.get(k)} for k in sorted(set(a) | set(b), key=natural) if a.get(k) != b.get(k)]
+    parts = {**(old or {}).get("parts", {}), **(new or {}).get("parts", {})}
+    out = [{"key": k, "was": a.get(k), "now": b.get(k)} for k in sorted(set(a) | set(b), key=natural) if a.get(k) != b.get(k)]
+    for c in out:
+        c["text"] = change_text(c, parts)
+    return out
 
 
-def change_text(c):
-    """A changed check as the done line says it, its statement in words: "Path on SW: U1.SW → L1.1 · current pass →
-    FAIL"."""
+def change_text(c, parts):
+    """A changed check as the done line and Activity say it, its statement in words (`subject_words`): "Path on SW:
+    U1.SW (TPS54202DDCR) → L1.1 (15uH) · current pass → FAIL"."""
     req, hash_, prop = c["key"].rpartition("#")
-    what = f"{subject_words(req)} · {prop}" if hash_ else subject_words(c["key"])
+    what = f"{subject_words(req, parts)} · {prop}" if hash_ else subject_words(c["key"], parts)
     return f"{what} {STATUS_WORD.get(c['was'], 'none') if c['was'] else 'none'} → {STATUS_WORD.get(c['now'], 'none') if c['now'] else 'none'}"
 
 
@@ -1234,9 +1286,10 @@ def tree_nodes(doc, show="all", changed=()):
     requirement, what it requires and what was measured): each statement, by its subject in words, then under it its
     checks, its facts (errors first), its stated inputs (owed and GAP first, then set) and one closed node holding the
     inputs not stated. With `show` "attention", only FAIL, not checked, stale, owed, GAP and no-source items, under
-    their statements. A check in `changed` carries the changed marker (§4). Each node: key, parent, kind, cols
-    [Requirement, Required, Measured, Status, By], looks, tooltip (pcbc's reason or the field's words, and the place
-    in the physics file, which no row shows)."""
+    their statements. A check in `changed` carries the changed marker (§4). A read-only statement's By says
+    "read-only": the end of its Requirement cell is the first part a narrow column cuts. Each node: key, parent, kind,
+    cols [Requirement, Required, Measured, Status, By], looks, tooltip (pcbc's reason or the field's words, and the
+    place in the physics file, which no row shows)."""
     out = []
     for r in doc.get("requirements", []):
         kids = []
@@ -1266,10 +1319,10 @@ def tree_nodes(doc, show="all", changed=()):
                              "looks": [look("grey"), PLAIN, PLAIN, look("grey"), PLAIN], "tooltip": i["doc"]})
         if show != "all" and not kids:
             continue
-        label = r["subject"] + ("  (read-only)" if not r["editable"] else "")
         where = f"stated at {r['at']}" if r["at"] else ""
         tip = "; ".join(x for x in (where, r["read_only"] and f"read-only: {r['read_only']}") if x)
-        out.append({"key": r["key"], "parent": None, "kind": "statement", "cols": [label, "", "", r["rollup"], ""],
+        by = "" if r["editable"] else "read-only"
+        out.append({"key": r["key"], "parent": None, "kind": "statement", "cols": [r["subject"], "", "", r["rollup"], by],
                     "looks": [PLAIN, PLAIN, PLAIN, r["look"], PLAIN], "tooltip": tip})
         for k in kids:
             k.setdefault("parent", r["key"])
@@ -1496,7 +1549,9 @@ def state_doc(raw):
     `.pcbc/window/state.json` holds, built from `raw`: seq, pid, project, editor, scope, ui (tab, selected, filter,
     page), show (`spec show`'s document or None), gaps (`gap_fields`), record (the verify record spec show names, or
     None) and record_at (its time), live_sha (the live board's sha, or None while unread), attention (`banners`'s
-    triples), offers, busy, question, last, activity."""
+    triples), offers, busy, question, last, activity. Its `parts` are spec show's: every part the physics file names,
+    by reference, with its KiCad value and description, by which every requirement and every finding's requirement is
+    said in words (`subject_words`)."""
     show = raw.get("show") or {}
     verdicts = show.get("verdicts")
     fresh = freshness(verdicts, raw.get("live_sha"), raw.get("saved_board"))
@@ -1504,6 +1559,7 @@ def state_doc(raw):
     finds = findings(raw.get("record"))
     by_check = {}
     for f in finds:
+        f["subject"] = subject_words(f["req"], show.get("parts") or {}) if f.get("req") else None
         if f.get("req") and f.get("property"):
             by_check.setdefault(f"{f['req']}#{f['property']}", []).append(f["key"])
     for r in reqs:
@@ -1523,6 +1579,7 @@ def state_doc(raw):
         "counts": counts(reqs, raw.get("record")),
         "attention": attention_doc(raw.get("attention") or []),
         "file_errors": [fact_line(f) for f in show.get("unbound", [])],
+        "parts": show.get("parts") or {},
         "requirements": reqs,
         "findings": finds,
         "offers": offers_doc(raw.get("offers") or []),

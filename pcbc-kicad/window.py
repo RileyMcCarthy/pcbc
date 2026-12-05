@@ -23,12 +23,18 @@ SIZE = (1500, 860)
 TABS = ("requirements", "findings", "activity")
 # Column widths, in points. The tree reads as physical requirements (the owner, 2026-11-29): what each requires, what
 # was measured, the status and who judged it; pcbc's reason and the place in the physics file are the detail pane's.
-# The outline's last column takes only the room left: with the sash at SASH of the width, the columns before By leave
-# it its longest word ("statement") on a 1372 pt display, the narrowest measured (the GUI pass of f2e1661 saw By cut to
-# one letter there), and the findings' text starts well inside its pane. The owner can widen any column or drag the
-# sash.
-SASH = 0.6
-TREE_COLUMNS = [("Requirement", 240), ("Required", 115), ("Measured", 95), ("Status", 180), ("By", 110)]
+# The widths are set for the owner's narrowest display, NARROWEST pt wide, with the sash at SASH of the width (the
+# owner, 2026-12-03: "widen the column"). There a top-level row of Requirement holds 323 pt of words: every statement
+# of at most two stations that buck and the owner's EdgeBoard state, the longest "Path on SW: U1.SW (TPS54202DDCR) →
+# L1.1 (15uH)" at 316 pt. A longer row ends in "…" and the detail pane's head gives the whole words. A chain of three
+# stations or a numbered second statement ("… #2") keeps the kind, the net and the first part with its value. A Path
+# on a long hierarchical net keeps the kind, the net and the first part, and cuts inside its value. Status holds the
+# longest counts ("1 not checked, 4 owed, 2 GAP", in bold), Required and Measured a limit or a measure with its unit,
+# and By, the last column, which takes only the room left, its longest word ("statement"). A cell needs its words'
+# width and 4 pt, or 13 pt in a top-level row of Requirement, for the disclosure triangle; AppKit draws each column
+# 17 pt wider than its width. The owner can widen any column or drag the sash.
+SASH = 0.68
+TREE_COLUMNS = [("Requirement", 336), ("Required", 110), ("Measured", 90), ("Status", 200), ("By", 110)]
 NARROWEST = 1372
 PICK_HINT = "Click the pads in the board in feed order; press Pick pads in order again to stop."
 FINDING_COLUMNS = [("Severity", 55), ("From", 75), ("Code", 120), ("Requirement", 140), ("Measured vs limit", 120), ("Text", 560), ("Place", 240)]
@@ -266,8 +272,11 @@ class PhysicsWindow(wx.Frame):
         self._requirements(self.book)
         self._findings(self.book)
         self._activity(self.book)
-        self.detail = wx.ScrolledWindow(self.split, style=wx.VSCROLL)
-        self.detail.SetScrollRate(0, 12)
+        # A page wider than the pane scrolls sideways rather than losing its right edge: Pair's Add form at NARROWEST
+        # once a vertical scroller takes the pane's width, and the widest forms in a narrower window or with the sash
+        # dragged right.
+        self.detail = wx.ScrolledWindow(self.split, style=wx.VSCROLL | wx.HSCROLL)
+        self.detail.SetScrollRate(12, 12)
         self._detail(self.detail)
         self.split.SplitVertically(self.book, self.detail, int(size[0] * SASH))
         sizer.Add(self.split, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 6)
@@ -324,6 +333,7 @@ class PhysicsWindow(wx.Frame):
         self.tree.AssociateModel(self.model)
         for i, (name, width) in enumerate(TREE_COLUMNS):
             self.tree.AppendTextColumn(name, i, width=width, mode=dv.DATAVIEW_CELL_INERT)
+        self.tree.GetColumn(0).GetRenderer().EnableEllipsize(wx.ELLIPSIZE_END)
         self.tree.Bind(dv.EVT_DATAVIEW_SELECTION_CHANGED, lambda _e: self.guarded(self.on_tree_select))
         self.tree.Bind(dv.EVT_DATAVIEW_ITEM_ACTIVATED, lambda _e: self.guarded(self.on_tree_activate))
         self.tree.Bind(dv.EVT_DATAVIEW_ITEM_EXPANDED, lambda e: self.opened.add(self.model.key(e.GetItem())))
@@ -348,6 +358,7 @@ class PhysicsWindow(wx.Frame):
         self.findings = dv.DataViewListCtrl(page, style=dv.DV_ROW_LINES | dv.DV_SINGLE)
         for name, width in FINDING_COLUMNS:
             self.findings.AppendTextColumn(name, width=width)
+        self.findings.GetColumn([name for name, _ in FINDING_COLUMNS].index("Requirement")).GetRenderer().EnableEllipsize(wx.ELLIPSIZE_END)
         self.findings.Bind(dv.EVT_DATAVIEW_SELECTION_CHANGED, lambda _e: self.guarded(self.on_finding_select))
         self.findings.Bind(dv.EVT_DATAVIEW_ITEM_ACTIVATED, lambda _e: self.guarded(self.on_jump))
         ax(self.findings, "pcbc.findings", "Findings")
@@ -495,6 +506,9 @@ class PhysicsWindow(wx.Frame):
     def _page_add(self, p, s):
         self._wrapped(p, s, bold=True).SetLabel("Add requirement")
         self.add_kind = wx.Choice(p)
+        # An offer names its pads ("Path(5V, L1:2, C_OUT1:1, …)") and can be wider than the pane: the menu takes the
+        # page's width and no more, cutting the chosen offer's words; its list shows each offer whole.
+        self.add_kind.SetMinSize((0, -1))
         self.add_kind.Bind(wx.EVT_CHOICE, lambda _e: self.guarded(self.on_add_kind))
         s.Add(self.add_kind, 0, wx.EXPAND | wx.BOTTOM, 4)
         self.add_doc = self._wrapped(p, s)
@@ -714,7 +728,8 @@ class PhysicsWindow(wx.Frame):
 
     def draw_findings(self, force=False):
         rows = self.visible_findings()
-        sig = [tuple(f.get(k) for k in ("key", "severity", "from", "code", "req", "measure", "text", "place")) for f in rows]
+        cells = [[f["severity"], f["from"], f["code"] or "", f["subject"] or f.get("physics") or "", f.get("measure") or "", f["text"], f.get("place") or ""] for f in rows]
+        sig = [(f["key"], *c) for f, c in zip(rows, cells)]
         record = self.doc.get("record")
         self.findings_head.SetLabel(f"From the Check record of {record['at']}" if record else "No Check record yet")
         if sig == self.finding_sig and not force:
@@ -723,9 +738,8 @@ class PhysicsWindow(wx.Frame):
         keep = self.selected if self.selected in {f["key"] for f in rows} else None
         self.findings.DeleteAllItems()
         self.finding_rows = rows
-        for f in rows:
-            where = shim.subject_words(f["req"]) if f.get("req") else (f.get("physics") or "")
-            self.findings.AppendItem([f["severity"], f["from"], f["code"] or "", where, f.get("measure") or "", f["text"], f.get("place") or ""])
+        for c in cells:
+            self.findings.AppendItem(c)
         if keep:
             self.findings.SelectRow([f["key"] for f in rows].index(keep))
 
@@ -770,7 +784,7 @@ class PhysicsWindow(wx.Frame):
                 parts = shim.timing_text(t)
                 text += f"\ndone {last['ended']} in {t.get('total', 0) / 1e3:.1f} s" + (f" ({parts})" if parts else "")
                 if last.get("changes"):
-                    text += " · since the previous Check: " + "; ".join(shim.change_text(c) for c in last["changes"])
+                    text += " · since the previous Check: " + "; ".join(c["text"] for c in last["changes"])
             elif last.get("said") and last.get("action") in ("check", "sync"):
                 text += f"\n{last['action']}: {last['said']}"
             self.run_counts.ChangeValue(text)
@@ -890,7 +904,9 @@ class PhysicsWindow(wx.Frame):
         self.st_head.SetLabel(r["subject"])
         self.st_rollup.SetLabel(r["rollup"])
         self.st_lock.SetLabel(shim.stated_at(r) + (f"; read-only: {r['read_only']}" if r["read_only"] else ""))
-        body = [f"pcbc: {r['note']}"] if r.get("note") else []
+        body = shim.part_lines(r["names"]["parts"], self.doc["parts"])
+        if r.get("note"):
+            body.append(f"pcbc: {r['note']}")
         if r.get("source"):
             body.append(f"source: {r['source']}")
         body.extend(f"{f['code']} ({f['severity']}): {f['message']}" for f in r["facts"])
@@ -898,7 +914,7 @@ class PhysicsWindow(wx.Frame):
         q = self.doc.get("question")
         asked = q if q and q["kind"] == "remove" and q["key"] == r["key"] else None
         confirming = asked or (self.page == "statement" and getattr(self, "st_confirm_key", None) == r["key"])
-        self.st_confirm.SetLabel(("A request asks: " if asked else "") + f"Remove {r['key']} ({r['at']})? The commit gate reports baseline.requirement_removed (W)." if confirming else "")
+        self.st_confirm.SetLabel(("A request asks: " if asked else "") + shim.remove_text(r) if confirming else "")
         for w in (self.st_yes, self.st_no):
             w.Show(bool(confirming))
         self.st_ask.Enable(r["editable"] and not confirming)
@@ -910,7 +926,8 @@ class PhysicsWindow(wx.Frame):
         if f.get("measure"):
             lines.append(f"measured: {f['measure']}")
         if f.get("req"):
-            lines.append(f"requirement: {f['req']}" + (f" ({f['physics']})" if f.get("physics") else ""))
+            lines.append(f"requirement: {f['subject']}")
+            lines.append(shim.stated_at({"key": f["req"], "at": f.get("physics")}))
         elif f.get("physics"):
             lines.append(f"at {f['physics']}")
         if f.get("place"):
@@ -1248,7 +1265,9 @@ class PhysicsWindow(wx.Frame):
         out: Path's fields stacked at the top, Remove and Keep over the title, a field's words over its value. Each
         wrapped label is wrapped anew from its own words (wx writes the breaks into the label, so a label first wrapped
         narrow stayed narrow); the page shown is laid out by its own sizer, which the pane's layout does not reach
-        while the page's size is unchanged; the pane's scrolled size fits the page."""
+        while the page's size is unchanged; the pane's scrolled size fits the page. Its width is the page shown's: a
+        book's best width is its widest page's, so a hidden page wider than the pane, such as an Add form left filled,
+        would widen the page shown."""
         width = self.detail.GetClientSize().width - 32
         if width > 40:
             for t in self.wraps:
@@ -1261,6 +1280,7 @@ class PhysicsWindow(wx.Frame):
         page = self.pages.GetCurrentPage()
         if page is not None:
             page.InvalidateBestSize()
+            self.pages.SetMinSize((page.GetBestSize().width, -1))
         self.pages.InvalidateBestSize()
         self.detail.FitInside()
         self.detail.Layout()

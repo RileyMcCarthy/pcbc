@@ -7,7 +7,8 @@
 //!   file and the field's value is a literal or absent. A statement a function builds (in the top file or a loaded one)
 //!   is read-only, its builder named. A row carries the facts about it no field shows; an error about no statement
 //!   (a file that does not parse) is `unbound`. With them, what a selection matches (each row's `names`, the scope's
-//!   `absent` and `pair`) and every file the answer reads (`reads`), which a window polls.
+//!   `absent` and `pair`), every part the whole file names with its Value and Description (`parts`), and every file
+//!   the answer reads (`reads`), which a window polls.
 //! - **Writes.** Each takes `--expect`, the closure sha the writer read (`pcbc_check::closure`); a closure that is not it
 //!   is `edit.conflict` and nothing is written. The new text is loaded and checked against the circuit before it is
 //!   written; an error the file did not have (other than a GAP's or an owed field's own fact) is `edit.invalid`. A
@@ -238,6 +239,20 @@ struct Names {
     /// `REF.NUMBER`.
     pads: Vec<String>,
     parts: Vec<String>,
+}
+
+/// Every part the rows name, by reference, as the saved sheet's circuit holds it: its Value, and its Description
+/// (null when it is empty or KiCad's `~`), so a reader sees what each part is. A reference the circuit does not hold
+/// is left out.
+fn parts(circuit: &pcbc_kicad::circuit::Circuit, rows: &[(Row, Names)]) -> serde_json::Map<String, serde_json::Value> {
+    rows.iter()
+        .flat_map(|(_, n)| &n.parts)
+        .filter_map(|reference| {
+            let part = circuit.parts.get(reference)?;
+            let description = part.fields.get("Description").filter(|d| !d.is_empty() && *d != "~");
+            Some((reference.clone(), serde_json::json!({ "value": part.value, "description": description })))
+        })
+        .collect()
 }
 
 /// The selection a row must touch to be shown (§34.3.2): nets, pads as `REF:NUMBER`, parts. Empty: every row.
@@ -509,8 +524,8 @@ fn row_json(read: &Read, row: &Row, judged: Option<&Judged>) -> (serde_json::Val
     (row_json, n, editable)
 }
 
-/// `pcbc spec show`: the physics file's rows in the scope, with the closure, the editable count, KiCad's rules and the
-/// circuit's record (§34.3.3).
+/// `pcbc spec show`: the physics file's rows in the scope, with the closure, the editable count, KiCad's rules, the
+/// circuit's record and the parts the whole file names (§34.3.3).
 pub fn show(at: &Path, physics: Option<&Path>, scope: &Scope, json: bool) -> ExitCode {
     let read = match read(at, physics) {
         Ok(r) => r,
@@ -518,7 +533,15 @@ pub fn show(at: &Path, physics: Option<&Path>, scope: &Scope, json: bool) -> Exi
     };
     let all = read.rows();
     let unbound = unbound(&read, &all);
-    let rows: Vec<(Row, Names)> = all.into_iter().map(|r| (read.names(&r), r)).filter(|(n, _)| scope.holds(n)).map(|(n, r)| (r, n)).collect();
+    let mut rows: Vec<(Row, Names)> = all
+        .into_iter()
+        .map(|r| {
+            let n = read.names(&r);
+            (r, n)
+        })
+        .collect();
+    let parts = parts(&read.circuit.circuit, &rows);
+    rows.retain(|(_, n)| scope.holds(n));
     let judged = last_record(&read);
     let (mut total, mut editable) = (0, 0);
     let mut out = Vec::new();
@@ -548,6 +571,7 @@ pub fn show(at: &Path, physics: Option<&Path>, scope: &Scope, json: bool) -> Exi
                 "board": j.doc["board"], "at": j.at, "timing_ms": j.doc["timing_ms"],
             })),
             "statements": out,
+            "parts": parts,
             "unbound": unbound,
             "reads": reads(&read),
             "summary": crate::summary(&read.facts),

@@ -19,6 +19,15 @@ def fixture(name):
         return json.load(f)
 
 
+# What buck kicad-r1's sheet says of four parts §32.A.2 names (spec show's `parts`), read off its symbols by hand.
+BUCK_PARTS = {
+    "U1": {"value": "TPS54202DDCR", "description": "4.5-28 V in, 2 A synchronous buck, 500 kHz, SOT-23-6"},
+    "L1": {"value": "15uH", "description": "15uH 20% shielded power inductor 7x6.6 mm"},
+    "C_IN1": {"value": "22uF", "description": "22uF 25V X5R 0805"},
+    "J_OUT": {"value": "B2B-XH-A", "description": None},
+}
+
+
 class TheProject(unittest.TestCase):
     def test_the_open_boards_project_with_its_slash_removed(self):
         self.assertEqual(shim.project_of(fixture("open_documents")), ("<work>/buck", "buck", "buck.kicad_pcb"))
@@ -93,11 +102,15 @@ class TheCommands(unittest.TestCase):
 
     def test_a_requirement_in_words(self):
         """A row's subject and its limit as the owner reads them (2026-11-29: "more like physical requirement and
-        measured"): the key in words, with no place; the limit with the side it keeps."""
-        for key, words in (("Path(SW:U1.SW>L1.1)", "Path on SW: U1.SW → L1.1"), ("Rail(VIN)", "Rail VIN"), ("Under(U1)", "Under U1"),
-                           ("Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)", "Loop C_IN1.1 → U1.VIN → U1.GND → C_IN1.2"), ("Board", "Board"),
+        measured"): the key in words, with no place, each part it names followed by its KiCad value at its first
+        mention and never again (2026-12-02: "U1->l1 isnt clear"); a statement naming only nets with none; a second
+        statement on the same subject with pcbc's number at the end; the limit with the side it keeps."""
+        for key, words in (("Path(SW:U1.SW>L1.1)", "Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH)"), ("Rail(VIN)", "Rail VIN"), ("Net(SW)", "Net SW"),
+                           ("Path(SW:U1.SW>L1.1)#2", "Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH) #2"), ("Rail(VIN)#2", "Rail VIN #2"),
+                           ("Under(U1)", "Under U1 (TPS54202DDCR)"), ("Thermal(U1.GND)", "Thermal U1.GND (TPS54202DDCR)"),
+                           ("Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)", "Loop C_IN1.1 (22uF) → U1.VIN (TPS54202DDCR) → U1.GND → C_IN1.2"), ("Board", "Board"),
                            ("Net buck.physics.star:30", "Net buck.physics.star:30")):
-            self.assertEqual(shim.subject_words(key), words)
+            self.assertEqual(shim.subject_words(key, BUCK_PARTS), words)
         mm = {"value": 0.781437, "unit": "mm"}
         self.assertEqual(shim.required_text({"limit": mm, "keep": "at_least"}), "≥ 0.781437 mm")
         self.assertEqual(shim.required_text({"limit": {"value": 6.0, "unit": "mm"}, "keep": "at_most"}), "≤ 6 mm")
@@ -107,6 +120,23 @@ class TheCommands(unittest.TestCase):
         self.assertEqual(shim.measured_text({"measured": {"value": 0.5, "unit": "mm"}}), "0.5 mm")
         self.assertEqual(shim.stated_at({"key": "Net(SW)", "at": "buck.physics.star:16"}), "Net(SW), stated at buck.physics.star:16")
         self.assertEqual([shim.stated_at({"key": "Board", "at": at}) for at in ("", None)], ["Board", "Board"])
+
+    def test_a_part_with_no_value_to_give_is_said_bare(self):
+        """A part not in spec show's `parts` (the saved sheet does not hold it), or whose Value is empty, KiCad's `~` or
+        its own reference, is said with no parenthesis; a net is never said as a part, though a part bears its name (a
+        mains line L1 beside an inductor L1). The Statement page lists each part the circuit holds, one line each, its
+        Description only when it has one."""
+        self.assertEqual(shim.subject_words("Path(5V:L1.2>X9.1)", BUCK_PARTS), "Path on 5V: L1.2 (15uH) → X9.1")
+        bare = {"U1": {"value": "", "description": None}, "L1": {"value": "~", "description": None}, "J1": {"value": "J1", "description": "USB-C receptacle"}}
+        self.assertEqual(shim.subject_words("Path(SW:U1.SW>L1.1>J1.1)", bare), "Path on SW: U1.SW → L1.1 → J1.1")
+        self.assertEqual(shim.subject_words("Path(SW:U1.SW>L1.1)", {}), "Path on SW: U1.SW → L1.1")
+        self.assertEqual([shim.subject_words(k, BUCK_PARTS) for k in ("Rail(L1)", "Path(L1:U1.SW>L1.1)")], ["Rail L1", "Path on L1: U1.SW (TPS54202DDCR) → L1.1 (15uH)"])
+        self.assertEqual(shim.part_lines(["U1", "L1", "J_OUT", "X9"], BUCK_PARTS), [
+            "U1  TPS54202DDCR — 4.5-28 V in, 2 A synchronous buck, 500 kHz, SOT-23-6",
+            "L1  15uH — 15uH 20% shielded power inductor 7x6.6 mm",
+            "J_OUT  B2B-XH-A",
+        ])
+        self.assertEqual(shim.part_lines(["J1", "L1"], bare), ["J1 — USB-C receptacle", "L1"])
 
     def test_a_fail_never_reads_as_a_pass(self):
         """The GUI pass of f2e1661 (2026-11-30): a Path's topology failed on a zone carrying two links, and its row read
@@ -596,6 +626,29 @@ class TheDocument(unittest.TestCase):
         self.assertEqual(d["attention"], [{"key": "rules.absent", "text": "KiCad has no pcbc rules yet", "action": "sync"}])
         json.dumps(d)
 
+    def test_every_requirement_is_said_by_its_parts_values(self):
+        """state.json carries spec show's `parts`, every part the physics file names with its KiCad value and
+        description (by hand from buck kicad-r1's sheet), and each requirement's subject, and each finding's, in the
+        words the window shows: an agent reads what the owner reads."""
+        said = {(f["req"], f["subject"]) for f in self.doc["findings"]}
+        self.assertEqual(sorted(said, key=str), sorted({
+            (None, None),
+            ("Path(SW:U1.SW>L1.1)", "Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH)"),
+            ("Path(5V:L1.2>C_OUT1.1>J_OUT.1)", "Path on 5V: L1.2 (15uH) → C_OUT1.1 (22uF) → J_OUT.1 (B2B-XH-A)"),
+            ("Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)", "Path on VIN: J_IN.1 (B2B-XH-A) → C_IN2.1 (22uF) → C_IN1.1 (22uF) → U1.VIN (TPS54202DDCR)"),
+            ("Under(U1)", "Under U1 (TPS54202DDCR)"),
+            ("Rail(VIN)", "Rail VIN"),
+            ("Rail(5V)", "Rail 5V"),
+        }, key=str))
+        self.assertEqual(sorted(self.doc["parts"]), ["C_IN1", "C_IN2", "C_OUT1", "J_IN", "J_OUT", "L1", "R_FB_TOP", "U1"])
+        self.assertEqual({k: self.doc["parts"][k] for k in BUCK_PARTS}, BUCK_PARTS)
+        self.assertEqual([self.reqs[k]["subject"] for k in ("Rail(VIN)", "Path(SW:U1.SW>L1.1)", "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)", "Under(U1)")], [
+            "Rail VIN",
+            "Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH)",
+            "Path on VIN: J_IN.1 (B2B-XH-A) → C_IN2.1 (22uF) → C_IN1.1 (22uF) → U1.VIN (TPS54202DDCR)",
+            "Under U1 (TPS54202DDCR)",
+        ])
+
     def test_each_check_carries_pcbcs_reason_word_for_word_and_the_records_evidence(self):
         current = {c["key"]: c for c in self.reqs["Path(SW:U1.SW>L1.1)"]["checks"]}["Path(SW:U1.SW>L1.1)#current"]
         self.assertEqual((current["status"], current["word"], current["reason"]), ("fail", "FAIL", "U1.2->L1.1 fail: 0.5 mm narrowest against 0.781437 mm"))
@@ -679,34 +732,51 @@ class TheDocument(unittest.TestCase):
 
     def test_kicads_spacing_checks_are_not_the_windows(self):
         """The window shows what pcbc checks from physical properties (the owner, 2026-11-30): a clearance or a
-        separation, which KiCad's DRC decides from the rules pcbc generates, is no check, no count and no row. The record
-        keeps them, and the statement keeps the inputs they come from."""
-        self.assertTrue(any(v["property"] == "clearance" for s in self.show["statements"] for v in (s.get("verdicts") or {}).get("of") or []))
+        separation, which KiCad's DRC decides from the rules pcbc generates, is no check, no count and no row. pcbc gives
+        them no verdict (§37.18); a record from an older pcbc still has them, made here by hand. The statement keeps the
+        inputs they come from."""
+        self.assertFalse([v for s in self.show["statements"] for v in (s.get("verdicts") or {}).get("of") or [] if v["property"] in shim.KICAD_RULE_CHECKS])
         show = json.loads(json.dumps(self.show))
-        sw = show["statements"][4]
-        sw["verdicts"]["of"].append({**sw["verdicts"]["of"][0], "property": "separation", "status": "fail"})
+        sw = next(s for s in show["statements"] if s["ids"] == ["Net(SW)"])
+        older = {**sw["verdicts"]["of"][0], "by": [], "checker": None, "evidence": []}
+        sw["verdicts"]["of"] += [{**older, "property": "clearance", "status": "not_checked"}, {**older, "property": "separation", "status": "fail"}]
+        boot_show = next(s for s in show["statements"] if s["ids"] == ["Net(BOOT)"])
+        boot_show["verdicts"]["of"] = [{**older, "req": "Net(BOOT)", "property": "clearance", "status": "not_checked"}]
         doc = shim.state_doc({"show": show, "record": fixture("verify_live")})
         properties = {c["property"] for r in doc["requirements"] for c in r["checks"]}
         self.assertFalse(properties & {"clearance", "separation"}, properties)
         self.assertEqual(doc["counts"]["checks"], 12)
         self.assertFalse([n for n in shim.tree_nodes(doc) if n["kind"] == "check" and n["key"].endswith(("#clearance", "#separation"))])
         boot = next(r for r in doc["requirements"] if r["key"] == "Net(BOOT)")
-        self.assertEqual((boot["rollup"], [i["name"] for i in boot["inputs"] if i["state"] == "set"]), ("nothing to check", ["kind", "volts"]))
-        # pcbc itself now gives such a requirement its statement verdict (§37.18): the requirement's note, no check.
+        self.assertEqual((boot["rollup"], boot["note"], [i["name"] for i in boot["inputs"] if i["state"] == "set"]), ("nothing to check", None, ["kind", "volts"]))
+        # pcbc itself gives such a requirement its statement verdict (§37.18), as recorded: the requirement's note, no check.
         said = "not judged: it states no property pcbc judges: its clearance is KiCad DRC's, beside pcbc"
-        boot_show = next(s for s in show["statements"] if s["ids"] == ["Net(BOOT)"])
-        boot_show["verdicts"]["of"] = [{"req": "Net(BOOT)", "property": "statement", "status": "not_checked", "reason": said, "by": [], "checker": None, "evidence": []}]
-        boot = next(r for r in shim.state_doc({"show": show, "record": fixture("verify_live")})["requirements"] if r["key"] == "Net(BOOT)")
+        boot = self.reqs["Net(BOOT)"]
         self.assertEqual((boot["checks"], boot["note"], boot["rollup"]), ([], said, "nothing to check"))
-        self.assertIsNone(next(r for r in doc["requirements"] if r["key"] == "Net(SW)")["note"])
+        self.assertIsNone(self.reqs["Net(SW)"]["note"])
 
     def test_what_changed_between_two_documents(self):
         after = json.loads(json.dumps(self.doc))
         after["requirements"][8]["checks"][1]["status"] = "pass"
         after["requirements"][13]["checks"].append({"key": "Under(U1)#new", "status": "pass"})
-        self.assertEqual(shim.changes(self.doc, after), [{"key": "Path(SW:U1.SW>L1.1)#current", "was": "fail", "now": "pass"}, {"key": "Under(U1)#new", "was": None, "now": "pass"}])
-        self.assertEqual(shim.change_text(shim.changes(self.doc, after)[0]), "Path on SW: U1.SW → L1.1 · current FAIL → pass")
+        self.assertEqual(shim.changes(self.doc, after), [
+            {"key": "Path(SW:U1.SW>L1.1)#current", "was": "fail", "now": "pass", "text": "Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH) · current FAIL → pass"},
+            {"key": "Under(U1)#new", "was": None, "now": "pass", "text": "Under U1 (TPS54202DDCR) · new none → pass"},
+        ])
         self.assertEqual(shim.changes(self.doc, self.doc), [])
+
+    def test_a_change_reads_as_its_row_read(self):
+        """A check gone with the last statement naming a part says the part's value as its row did: the changes are
+        worded by both documents' parts. A second statement on a subject keeps pcbc's number."""
+        show = json.loads(json.dumps(self.show))
+        show["statements"] = [s for s in show["statements"] if s["ids"] != ["Path(5V:C_OUT1.1>R_FB_TOP.1)"]]
+        del show["parts"]["R_FB_TOP"]
+        after = shim.state_doc({"show": show, "record": fixture("verify_live")})
+        self.assertEqual(self.reqs["Path(5V:C_OUT1.1>R_FB_TOP.1)"]["subject"], "Path on 5V: C_OUT1.1 (22uF) → R_FB_TOP.1 (100k)")
+        self.assertEqual(shim.changes(self.doc, after), [{"key": "Path(5V:C_OUT1.1>R_FB_TOP.1)#topology", "was": "pass", "now": None,
+                                                          "text": "Path on 5V: C_OUT1.1 (22uF) → R_FB_TOP.1 (100k) · topology pass → none"}])
+        self.assertEqual(shim.change_text({"key": "Path(SW:U1.SW>L1.1)#2#current", "was": "pass", "now": "fail"}, self.doc["parts"]),
+                         "Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH) #2 · current pass → FAIL")
 
     def test_a_key_finds_its_row(self):
         self.assertEqual(shim.find(self.doc, "Net(SW)")[0], "statement")
@@ -734,11 +804,11 @@ class TheTree(unittest.TestCase):
         rail = [n["cols"][0] for n in self.nodes if n["parent"] == "Rail(VIN)"]
         self.assertEqual(rail[:4], ["tolerance", "ripple_mv", "transient_mv", "step_a"], "owed first, then set")
         statement = next(n for n in self.nodes if n["key"] == "Path(SW:U1.SW>L1.1)")
-        self.assertEqual(statement["cols"], ["Path on SW: U1.SW → L1.1", "", "", "1 FAIL · 1 pass", ""])
+        self.assertEqual(statement["cols"], ["Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH)", "", "", "1 FAIL · 1 pass", ""])
         self.assertEqual(statement["tooltip"], "stated at buck.physics.star:28", "the place is no row's: the tooltip's and the detail pane's")
         # Each check reads as a physical requirement: what it requires, what was measured, its status, who judged it.
         current = next(n for n in self.nodes if n["key"] == "Path(SW:U1.SW>L1.1)#current")
-        self.assertEqual(current["cols"], ["current", "≥ 0.781437 mm", "0.5 mm", "FAIL", "—"])
+        self.assertEqual(current["cols"], ["current", "≥ 0.781437 mm", "0.5 mm", "FAIL", "pcbc"])
         self.assertEqual(current["tooltip"], "U1.2->L1.1 fail: 0.5 mm narrowest against 0.781437 mm")
         span = next(n for n in self.nodes if n["key"] == "Net(SW)#span")
         self.assertEqual(span["cols"][:4], ["span", "≤ 6 mm", "5.64665 mm", "pass"])

@@ -1195,6 +1195,40 @@
   "state": "absent"
  },
  "ok": true,
+ "parts": {
+  "C_IN1": {
+   "description": "22uF 25V X5R 0805",
+   "value": "22uF"
+  },
+  "C_IN2": {
+   "description": "22uF 25V X5R 0805",
+   "value": "22uF"
+  },
+  "C_OUT1": {
+   "description": "22uF 25V X5R 0805",
+   "value": "22uF"
+  },
+  "J_IN": {
+   "description": null,
+   "value": "B2B-XH-A"
+  },
+  "J_OUT": {
+   "description": null,
+   "value": "B2B-XH-A"
+  },
+  "L1": {
+   "description": "15uH 20% shielded power inductor 7x6.6 mm",
+   "value": "15uH"
+  },
+  "R_FB_TOP": {
+   "description": "100k 1% 0402",
+   "value": "100k"
+  },
+  "U1": {
+   "description": "4.5-28 V in, 2 A synchronous buck, 500 kHz, SOT-23-6",
+   "value": "TPS54202DDCR"
+  }
+ },
  "physics": "<work>/flat/buck/buck.physics.star",
  "project": "<work>/flat/buck",
  "reads": [
@@ -1753,12 +1787,9 @@
     "mode": "fast",
     "of": [
      {
-      "property": "clearance",
-      "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
-      "req": "Rail(VIN)",
-      "status": "not_checked"
-     },
-     {
+      "by": [],
+      "checker": null,
+      "evidence": [],
       "property": "tolerance",
       "reason": "judged at verify by ngspice (IR drop); check runs before placement",
       "req": "Rail(VIN)",
@@ -1993,12 +2024,9 @@
     "mode": "fast",
     "of": [
      {
-      "property": "clearance",
-      "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
-      "req": "Rail(5V)",
-      "status": "not_checked"
-     },
-     {
+      "by": [],
+      "checker": null,
+      "evidence": [],
       "property": "tolerance",
       "reason": "judged at verify by ngspice (IR drop); check runs before placement",
       "req": "Rail(5V)",
@@ -2217,12 +2245,70 @@
     "mode": "fast",
     "of": [
      {
-      "property": "clearance",
-      "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
-      "req": "Net(SW)",
-      "status": "not_checked"
-     },
-     {
+      "by": [
+       "pcbc"
+      ],
+      "checker": "pcbc_geom::span: the farthest two pad centres, exact on integer nm",
+      "evidence": [
+       {
+        "at": null,
+        "hi": 5.646649360461477,
+        "items": [
+         "L1.1",
+         "C_BOOT.2"
+        ],
+        "keep": "at_most",
+        "limit": {
+         "unit": "mm",
+         "value": 6.0
+        },
+        "lo": 5.646649360461477,
+        "measured": {
+         "unit": "mm",
+         "value": 5.646649
+        },
+        "name": "the farthest two pad centres of SW: L1.1 and C_BOOT.2"
+       },
+       {
+        "at": null,
+        "hi": null,
+        "items": [],
+        "keep": null,
+        "limit": null,
+        "lo": null,
+        "measured": {
+         "unit": "mm",
+         "value": 7.930089
+        },
+        "name": "SW's copper extent (its farthest two points)"
+       },
+       {
+        "at": null,
+        "hi": null,
+        "items": [],
+        "keep": null,
+        "limit": null,
+        "lo": null,
+        "measured": {
+         "unit": "mm2",
+         "value": 11.283
+        },
+        "name": "SW's copper area on F.Cu (0.01 mm raster)"
+       },
+       {
+        "at": null,
+        "hi": null,
+        "items": [],
+        "keep": null,
+        "limit": null,
+        "lo": null,
+        "measured": {
+         "unit": "mm2",
+         "value": 0.0
+        },
+        "name": "SW's copper area on B.Cu (0.01 mm raster)"
+       }
+      ],
       "property": "span",
       "reason": "SW's pads L1.1 and C_BOOT.2 are 5.647 mm apart, centre to centre; SW's span is 6 mm",
       "req": "Net(SW)",
@@ -2617,8 +2703,11 @@
     "mode": "fast",
     "of": [
      {
-      "property": "clearance",
-      "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
+      "by": [],
+      "checker": null,
+      "evidence": [],
+      "property": "statement",
+      "reason": "not judged: it states no property pcbc judges: its clearance is KiCad DRC's, beside pcbc",
       "req": "Net(BOOT)",
       "status": "not_checked"
      }
@@ -3113,12 +3202,71 @@
     "mode": "fast",
     "of": [
      {
+      "by": [
+       "pcbc"
+      ],
+      "checker": "pcbc link inference on the contact graph (\u00a725.6)",
+      "evidence": [
+       {
+        "at": null,
+        "hi": null,
+        "items": [],
+        "keep": "at_least",
+        "limit": {
+         "unit": "count",
+         "value": 1.0
+        },
+        "lo": null,
+        "measured": {
+         "unit": "count",
+         "value": 1.0
+        },
+        "name": "links joined by their own copper"
+       }
+      ],
       "property": "topology",
       "reason": "every link joins its stations, and no order, tee or junction rule breaks",
       "req": "Path(SW:U1.SW>L1.1)",
       "status": "pass"
      },
      {
+      "by": [
+       "pcbc"
+      ],
+      "checker": "exact item cores and the isolated narrow cut, on integer nm; 0.01 mm raster with a distance transform where it cannot decide; the minimum cut of the barrels, IPC-2221B's internal curve on each (Brooks and Adam 2021 ch. 9), and the minimum cut of the barrels on the 0.01 mm raster's pieces; widths by Max at 2 A, 10 \u00b0C; the plane on the saved fill",
+      "evidence": [
+       {
+        "at": null,
+        "hi": 0.5,
+        "items": [
+         "4b45e822-76ff-4cf4-8b32-7f3ae30630c4 leg 1"
+        ],
+        "keep": "at_least",
+        "limit": {
+         "unit": "mm",
+         "value": 0.781437
+        },
+        "lo": 0.5,
+        "measured": {
+         "unit": "mm",
+         "value": 0.5
+        },
+        "name": "hop U1.2->L1.1: the narrowest track of the widest route (exact)"
+       },
+       {
+        "at": null,
+        "hi": null,
+        "items": [],
+        "keep": "at_least",
+        "limit": {
+         "unit": "mm",
+         "value": 0.781437
+        },
+        "lo": null,
+        "measured": null,
+        "name": "hop U1.2->L1.1: the width its current needs on F.Cu, a plane 1.53 mm under it: IPC-2221B 0.781437 mm, IPC-2152 0.646163 mm; IPC-2221B governs"
+       }
+      ],
       "property": "current",
       "reason": "U1.2->L1.1 fail: 0.5 mm narrowest against 0.781437 mm",
       "req": "Path(SW:U1.SW>L1.1)",
@@ -3436,12 +3584,102 @@
     "mode": "fast",
     "of": [
      {
+      "by": [
+       "pcbc"
+      ],
+      "checker": "pcbc link inference on the contact graph (\u00a725.6)",
+      "evidence": [
+       {
+        "at": null,
+        "hi": null,
+        "items": [],
+        "keep": "at_least",
+        "limit": {
+         "unit": "count",
+         "value": 2.0
+        },
+        "lo": null,
+        "measured": {
+         "unit": "count",
+         "value": 2.0
+        },
+        "name": "links joined by their own copper"
+       }
+      ],
       "property": "topology",
       "reason": "8f93f3f0-4144-4749-9cf1-965b748b1f9d leg 1 (C_OUT1.1->J_OUT.1) meets C_OUT2.1 (copper of no link) outside C_OUT1.1, J_OUT.1: one current per link, and a Kelvin sense path carries none (direction \u00a75b)",
       "req": "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
       "status": "fail"
      },
      {
+      "by": [
+       "pcbc"
+      ],
+      "checker": "exact item cores and the isolated narrow cut, on integer nm; 0.01 mm raster with a distance transform where it cannot decide; the minimum cut of the barrels, IPC-2221B's internal curve on each (Brooks and Adam 2021 ch. 9), and the minimum cut of the barrels on the 0.01 mm raster's pieces; widths by Max at 2 A, 10 \u00b0C; the plane on the saved fill",
+      "evidence": [
+       {
+        "at": null,
+        "hi": 1.0,
+        "items": [
+         "22d8b564-c94e-4924-8c13-85e73c407c90~1 leg 1"
+        ],
+        "keep": "at_least",
+        "limit": {
+         "unit": "mm",
+         "value": 0.781437
+        },
+        "lo": 1.0,
+        "measured": {
+         "unit": "mm",
+         "value": 1.0
+        },
+        "name": "hop L1.2->C_OUT1.1: the narrowest track of the widest route (exact)"
+       },
+       {
+        "at": null,
+        "hi": null,
+        "items": [],
+        "keep": "at_least",
+        "limit": {
+         "unit": "mm",
+         "value": 0.781437
+        },
+        "lo": null,
+        "measured": null,
+        "name": "hop L1.2->C_OUT1.1: the width its current needs on F.Cu, a plane 1.53 mm under it: IPC-2221B 0.781437 mm, IPC-2152 0.646163 mm; IPC-2221B governs"
+       },
+       {
+        "at": null,
+        "hi": 1.0,
+        "items": [
+         "9efc9aaf-4336-4c35-8f35-c0de2591d81d leg 1"
+        ],
+        "keep": "at_least",
+        "limit": {
+         "unit": "mm",
+         "value": 0.781437
+        },
+        "lo": 1.0,
+        "measured": {
+         "unit": "mm",
+         "value": 1.0
+        },
+        "name": "hop C_OUT1.1->J_OUT.1: the narrowest track of the widest route (exact)"
+       },
+       {
+        "at": null,
+        "hi": null,
+        "items": [],
+        "keep": "at_least",
+        "limit": {
+         "unit": "mm",
+         "value": 0.781437
+        },
+        "lo": null,
+        "measured": null,
+        "name": "hop C_OUT1.1->J_OUT.1: the width its current needs on F.Cu, a plane 1.53 mm under it: IPC-2221B 0.781437 mm, IPC-2152 0.646163 mm; IPC-2221B governs"
+       }
+      ],
       "property": "current",
       "reason": "L1.2->C_OUT1.1 pass: 1 mm narrowest against 0.781437 mm; C_OUT1.1->J_OUT.1 pass: 1 mm narrowest against 0.781437 mm",
       "req": "Path(5V:L1.2>C_OUT1.1>J_OUT.1)",
@@ -3751,6 +3989,28 @@
     "mode": "fast",
     "of": [
      {
+      "by": [
+       "pcbc"
+      ],
+      "checker": "pcbc link inference on the contact graph (\u00a725.6)",
+      "evidence": [
+       {
+        "at": null,
+        "hi": null,
+        "items": [],
+        "keep": "at_least",
+        "limit": {
+         "unit": "count",
+         "value": 1.0
+        },
+        "lo": null,
+        "measured": {
+         "unit": "count",
+         "value": 1.0
+        },
+        "name": "links joined by their own copper"
+       }
+      ],
       "property": "topology",
       "reason": "every link joins its stations, and no order, tee or junction rule breaks",
       "req": "Path(5V:C_OUT1.1>R_FB_TOP.1)",
@@ -4070,12 +4330,133 @@
     "mode": "fast",
     "of": [
      {
+      "by": [
+       "pcbc"
+      ],
+      "checker": "pcbc link inference on the contact graph (\u00a725.6)",
+      "evidence": [
+       {
+        "at": null,
+        "hi": null,
+        "items": [],
+        "keep": "at_least",
+        "limit": {
+         "unit": "count",
+         "value": 3.0
+        },
+        "lo": null,
+        "measured": {
+         "unit": "count",
+         "value": 3.0
+        },
+        "name": "links joined by their own copper"
+       }
+      ],
       "property": "topology",
       "reason": "2177950c-d418-4496-a7af-f39008963690 leg 5 (J_IN.1->C_IN2.1) meets 3ebf4486-c486-4fa7-bee2-a580fd00f05f leg 1 (copper of no link) outside J_IN.1, C_IN2.1: one current per link, and a Kelvin sense path carries none (direction \u00a75b)",
       "req": "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
       "status": "fail"
      },
      {
+      "by": [
+       "pcbc"
+      ],
+      "checker": "exact item cores and the isolated narrow cut, on integer nm; 0.01 mm raster with a distance transform where it cannot decide; the minimum cut of the barrels, IPC-2221B's internal curve on each (Brooks and Adam 2021 ch. 9), and the minimum cut of the barrels on the 0.01 mm raster's pieces; widths by Max at 1.36 A, 10 \u00b0C; the plane on the saved fill",
+      "evidence": [
+       {
+        "at": null,
+        "hi": 1.0,
+        "items": [
+         "4a6bbeac-05bc-467e-8b5b-628fd393f288 leg 4"
+        ],
+        "keep": "at_least",
+        "limit": {
+         "unit": "mm",
+         "value": 0.459063
+        },
+        "lo": 1.0,
+        "measured": {
+         "unit": "mm",
+         "value": 1.0
+        },
+        "name": "hop J_IN.1->C_IN2.1: the narrowest track of the widest route (exact)"
+       },
+       {
+        "at": null,
+        "hi": null,
+        "items": [],
+        "keep": "at_least",
+        "limit": {
+         "unit": "mm",
+         "value": 0.459063
+        },
+        "lo": null,
+        "measured": null,
+        "name": "hop J_IN.1->C_IN2.1: the width its current needs on F.Cu, a plane 1.53 mm under it: IPC-2221B 0.459063 mm, IPC-2152 0.320694 mm; IPC-2221B governs"
+       },
+       {
+        "at": null,
+        "hi": 1.0,
+        "items": [
+         "e931dfcd-6145-41b3-95bf-e5e745b90c06 leg 1"
+        ],
+        "keep": "at_least",
+        "limit": {
+         "unit": "mm",
+         "value": 0.459063
+        },
+        "lo": 1.0,
+        "measured": {
+         "unit": "mm",
+         "value": 1.0
+        },
+        "name": "hop C_IN2.1->C_IN1.1: the narrowest track of the widest route (exact)"
+       },
+       {
+        "at": null,
+        "hi": null,
+        "items": [],
+        "keep": "at_least",
+        "limit": {
+         "unit": "mm",
+         "value": 0.459063
+        },
+        "lo": null,
+        "measured": null,
+        "name": "hop C_IN2.1->C_IN1.1: the width its current needs on F.Cu, a plane 1.53 mm under it: IPC-2221B 0.459063 mm, IPC-2152 0.320694 mm; IPC-2221B governs"
+       },
+       {
+        "at": null,
+        "hi": 0.5,
+        "items": [
+         "69e54203-1b0f-43e7-8f39-e354887ceb80 leg 1"
+        ],
+        "keep": "at_least",
+        "limit": {
+         "unit": "mm",
+         "value": 0.459063
+        },
+        "lo": 0.5,
+        "measured": {
+         "unit": "mm",
+         "value": 0.5
+        },
+        "name": "hop C_IN1.1->U1.3: the narrowest track of the widest route (exact)"
+       },
+       {
+        "at": null,
+        "hi": null,
+        "items": [],
+        "keep": "at_least",
+        "limit": {
+         "unit": "mm",
+         "value": 0.459063
+        },
+        "lo": null,
+        "measured": null,
+        "name": "hop C_IN1.1->U1.3: the width its current needs on F.Cu, a plane 1.53 mm under it: IPC-2221B 0.459063 mm, IPC-2152 0.320694 mm; IPC-2221B governs"
+       }
+      ],
       "property": "current",
       "reason": "J_IN.1->C_IN2.1 pass: 1 mm narrowest against 0.459063 mm; C_IN2.1->C_IN1.1 pass: 1 mm narrowest against 0.459063 mm; C_IN1.1->U1.3 pass: 0.5 mm narrowest against 0.459063 mm",
       "req": "Path(VIN:J_IN.1>C_IN2.1>C_IN1.1>U1.VIN)",
@@ -4154,6 +4535,122 @@
     "mode": "fast",
     "of": [
      {
+      "by": [
+       "pcbc"
+      ],
+      "checker": "pcbc_physics::loop_measure (Hoer and Love 1965; Ruehli 1972; Grover 1946; Campbell 1915; Paul 2010), an upper bound: [L/1.19, L], on the saved fill",
+      "evidence": [
+       {
+        "at": null,
+        "hi": 2.134262006203015,
+        "items": [],
+        "keep": "at_most",
+        "limit": {
+         "unit": "nH",
+         "value": 2.37
+        },
+        "lo": 1.7934974842042144,
+        "measured": {
+         "unit": "nH",
+         "value": 2.134262
+        },
+        "name": "the loop's inductance (GND plane on B.Cu, 1.5475 mm under F.Cu's centre)"
+       },
+       {
+        "at": null,
+        "hi": null,
+        "items": [],
+        "keep": null,
+        "limit": null,
+        "lo": null,
+        "measured": {
+         "unit": "mm2",
+         "value": 3.04
+        },
+        "name": "the loop's area, its routed chain projected onto the board"
+       },
+       {
+        "at": null,
+        "hi": null,
+        "items": [],
+        "keep": null,
+        "limit": null,
+        "lo": null,
+        "measured": {
+         "unit": "mm",
+         "value": 7.0
+        },
+        "name": "the loop's copper: 4 conductors, 0 via(s)"
+       },
+       {
+        "at": null,
+        "hi": null,
+        "items": [],
+        "keep": null,
+        "limit": null,
+        "lo": null,
+        "measured": {
+         "unit": "nH",
+         "value": 0.623376
+        },
+        "name": "net VIN: its share of the loop"
+       },
+       {
+        "at": null,
+        "hi": null,
+        "items": [],
+        "keep": null,
+        "limit": null,
+        "lo": null,
+        "measured": {
+         "unit": "nH",
+         "value": 0.488544
+        },
+        "name": "part U1: its share of the loop"
+       },
+       {
+        "at": null,
+        "hi": null,
+        "items": [],
+        "keep": null,
+        "limit": null,
+        "lo": null,
+        "measured": {
+         "unit": "nH",
+         "value": 0.623376
+        },
+        "name": "net GND: its share of the loop"
+       },
+       {
+        "at": null,
+        "hi": null,
+        "items": [],
+        "keep": null,
+        "limit": null,
+        "lo": null,
+        "measured": {
+         "unit": "nH",
+         "value": 0.398966
+        },
+        "name": "part C_IN1: its share of the loop"
+       },
+       {
+        "at": null,
+        "hi": null,
+        "items": [],
+        "keep": "at_most",
+        "limit": {
+         "unit": "ratio",
+         "value": 0.05
+        },
+        "lo": null,
+        "measured": {
+         "unit": "ratio",
+         "value": 0.0
+        },
+        "name": "the share of the return over no plane copper"
+       }
+      ],
       "property": "inductance",
       "reason": "at most 2.134 nH (at least 1.793) against 2.37 nH; area 3.040 mm\u00b2",
       "req": "Loop(C_IN1.1>U1.VIN>U1.GND>C_IN1.2)",
@@ -4335,6 +4832,44 @@
     "mode": "fast",
     "of": [
      {
+      "by": [
+       "pcbc"
+      ],
+      "checker": "pcbc_geom::clip: centre lines, vias and fills inside the region, exact on integer nm; fills on the saved fill",
+      "evidence": [
+       {
+        "at": null,
+        "hi": 1.814,
+        "items": [],
+        "keep": "at_most",
+        "limit": {
+         "unit": "mm",
+         "value": 0.0
+        },
+        "lo": 1.814,
+        "measured": {
+         "unit": "mm",
+         "value": 1.814
+        },
+        "name": "SW's track centre line under U1 on F.Cu"
+       },
+       {
+        "at": null,
+        "hi": 0.0,
+        "items": [],
+        "keep": "at_most",
+        "limit": {
+         "unit": "mm",
+         "value": 0.0
+        },
+        "lo": 0.0,
+        "measured": {
+         "unit": "mm",
+         "value": 0.0
+        },
+        "name": "the route C_IN1.1>U1.VIN>U1.GND>C_IN1.2's centre line under U1"
+       }
+      ],
       "property": "under",
       "reason": "under U1: SW 1.814 mm on F.Cu",
       "req": "Under(U1)",
@@ -4353,6 +4888,7 @@
  },
  "unbound": [],
  "verdicts": {
+  "at": 1796287813,
   "board": {
    "file": ".pcbc/live/buck.kicad_pcb",
    "sha": "acf44f9b68e7e8de2c174d753040858824329726a047f7d79fa3a85132932576"
@@ -4361,6 +4897,14 @@
   "file": ".pcbc/verify/live/fast.json",
   "mode": "fast",
   "record": "live",
-  "stale": false
+  "stale": false,
+  "timing_ms": {
+   "circuit": 543.294,
+   "fast": 24.176,
+   "load": 19.511,
+   "read": 4.659,
+   "total": 596.162,
+   "verdicts": 3.595
+  }
  }
 }

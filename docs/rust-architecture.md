@@ -11116,5 +11116,16 @@ After the merge (f5fc8da), with `target/release/pcbc` rebuilt from it: the plugi
 drawn from inside the window's own process, as §37.17 measures it (`cacheDisplayInRect:`, light appearance): the test
 suite's `FakeSession`, a Sync question for MaD_Edge with 27 changes and one note, at 1500×860 and 1000×640. At both
 sizes the list scrolls, and the warning is whole, `MaD_Edge.kicad_pro` named, inside the pane, below the list and above
-Apply and Discard, and not repeated in the list (`physics-build/sync-review-2026-12-03/`). Not yet seen in KiCad with
-a real Sync: the installed plugin and `~/.cargo/bin/pcbc` are still the pre-redesign ones.
+Apply and Discard, and not repeated in the list (`physics-build/sync-review-2026-12-03/`).
+
+In KiCad (2026-12-04): the plugin folder mirrored from rust at 3e189d0 and `~/.cargo/bin/pcbc` from its
+`target/release/pcbc`, the earlier ones kept in `physics-build/backup-2026-12-04/`. On owner/buck, the PCB editor's S
+tile opened the window on the Sync review: 30 changes (3 classes, 3 patterns, 24 severities) and the
+`project.open_in_kicad` note scrolled in the list, and below it, whole and unscrolled, "… KiCad writes them to
+buck.kicad_pro at its next save, or as the PCB editor closes, Discard Changes included.", above Apply and Discard
+(`physics-build/sync-review-2026-12-04-kicad.jpg`). Discard answered the request `declined` ("the owner discarded the
+live changes"). Quitting KiCad brought no save prompt, and KiCad still rewrote `buck.kicad_pro` as it closed: meta
+version 2 → 3, `rule_severities` entries for checks the file did not name (KiCad's in-memory values, which the
+list had read as `warning`), teardrop and BOM defaults. Its net classes
+(`Default`, `Analog`, `Power`, `Switch`), patterns, `drc_exclusions` and every severity it held were as before, so
+nothing of the declined Sync landed. owner/buck was restored byte-identical afterwards (56 files).

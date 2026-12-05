@@ -26,13 +26,13 @@ TABS = ("requirements", "findings", "activity")
 # The widths are set for the owner's narrowest display, NARROWEST pt wide, with the sash at SASH of the width (the
 # owner, 2026-12-03: "widen the column"). There a top-level row of Requirement holds 323 pt of words: every statement
 # of at most two stations that buck and the owner's EdgeBoard state, the longest "Path on SW: U1.SW (TPS54202DDCR) →
-# L1.1 (15uH)" at 316 pt. A longer row, such as a chain of three stations, a numbered second statement ("… #2") or a
-# Path on a long hierarchical net, ends in "…": it keeps the kind, the net and the first part with its value, and the
-# detail pane's head gives the whole words. Status holds the longest counts ("1 not checked, 4 owed, 2 GAP", in bold),
-# Required and Measured a limit or a measure with its unit, and By, the last column, which takes only the room left,
-# its longest word ("statement"). A cell needs its words' width and 4 pt, or 13 pt in a top-level row of Requirement,
-# for the disclosure triangle; AppKit draws each column 17 pt wider than its width. The owner can widen any column or
-# drag the sash.
+# L1.1 (15uH)" at 316 pt. A longer row ends in "…" and the detail pane's head gives the whole words. A chain of three
+# stations or a numbered second statement ("… #2") keeps the kind, the net and the first part with its value. A Path
+# on a long hierarchical net keeps the kind, the net and the first part, and cuts inside its value. Status holds the
+# longest counts ("1 not checked, 4 owed, 2 GAP", in bold), Required and Measured a limit or a measure with its unit,
+# and By, the last column, which takes only the room left, its longest word ("statement"). A cell needs its words'
+# width and 4 pt, or 13 pt in a top-level row of Requirement, for the disclosure triangle; AppKit draws each column
+# 17 pt wider than its width. The owner can widen any column or drag the sash.
 SASH = 0.68
 TREE_COLUMNS = [("Requirement", 336), ("Required", 110), ("Measured", 90), ("Status", 200), ("By", 110)]
 NARROWEST = 1372
@@ -1265,7 +1265,9 @@ class PhysicsWindow(wx.Frame):
         out: Path's fields stacked at the top, Remove and Keep over the title, a field's words over its value. Each
         wrapped label is wrapped anew from its own words (wx writes the breaks into the label, so a label first wrapped
         narrow stayed narrow); the page shown is laid out by its own sizer, which the pane's layout does not reach
-        while the page's size is unchanged; the pane's scrolled size fits the page."""
+        while the page's size is unchanged; the pane's scrolled size fits the page. Its width is the page shown's: a
+        book's best width is its widest page's, so a hidden page wider than the pane, such as an Add form left filled,
+        would widen the page shown."""
         width = self.detail.GetClientSize().width - 32
         if width > 40:
             for t in self.wraps:
@@ -1278,6 +1280,7 @@ class PhysicsWindow(wx.Frame):
         page = self.pages.GetCurrentPage()
         if page is not None:
             page.InvalidateBestSize()
+            self.pages.SetMinSize((page.GetBestSize().width, -1))
         self.pages.InvalidateBestSize()
         self.detail.FitInside()
         self.detail.Layout()

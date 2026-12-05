@@ -48,7 +48,10 @@ Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-
    once and runs its Check; if the
    plugin cannot find pcbc, its attention list says "no pcbc binary at …" with **Locate pcbc**: press it and pick the
    binary of step 0.1. **Record:** whether macOS asked if KiCad may control System Events, and whether the physics
-   window came to the front with its run strip showing the Check's steps.
+   window came to the front with its run strip showing the Check's steps. `OWNER/buck`'s physics file is the corpus's
+   `buck.gate-h2h.physics.star`, whose `buck(gate = True)` builds every statement, so each is read-only. **Record:**
+   whether each statement row's By says "read-only", in plain type, and whether the SW Path's row, "Path on SW: U1.SW
+   (TPS54202DDCR) → L1.1 (15uH)", shows its whole words, with no "…", even on the 1372 pt display (§37.20).
 
 ## Items of §34.11.1 row P1
 

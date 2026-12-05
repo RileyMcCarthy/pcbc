@@ -114,8 +114,8 @@ While a Check runs, E becomes:
   - Statement rows open into checks (one per `verdicts.of` property), then facts (red or amber), then stated inputs
     (owed and GAP first, then set), then one closed node "▸ N inputs not stated" holding the absent fields.
   - Columns: Requirement/item | Status | By | Reason/source.
-  - The statement row carries `:line`, plus "read-only" when that applies. The reason appears once, in D and in the
-    tooltip, never in every cell.
+  - The statement row's By says "read-only" when that applies, in plain type: a narrow Requirement column cuts the
+    end of its words first. The reason appears once, in D and in the tooltip, never in every cell.
 - **Findings:** a native list.
   - Columns: Severity | From (pcbc / KiCad DRC / KiCad ERC) | Code | Requirement (its row's words, §2) | Measured vs
     limit | Text | Place.
@@ -132,6 +132,7 @@ While a Check runs, E becomes:
   no vertical scroller. When attention lines shorten the pane (the EdgeBoard's do), the scroller takes its width and
   Pair's form scrolls sideways; so do the widest forms in a narrower window or with the sash dragged right. The Add
   page's kind menu is as wide as the page, so a long offer cuts its own words rather than widening the page.
+- The pane is as wide as the page shown. A wider page left hidden, such as an Add form after Cancel, widens no other.
 
 **E. Run strip**
 - Line 1 names the record behind the verdicts, or shows progress while a Check runs.
@@ -191,10 +192,12 @@ Finding page ("requirement: Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH)", t
 Activity. A change is worded when the Check lands, by the parts of the documents before and after it, so a removed
 statement still names its parts' values. On a 1372 pt display the tree's Requirement column holds 323 pt of words in a
 statement's row (the owner, 2026-12-03): every statement of at most two stations that buck and the EdgeBoard state, the
-longest the Path on SW above. A longer row ends in "…": a chain of three stations or more, such as the Loop above, a
-numbered second statement, or a Path on a long hierarchical net. It keeps the kind, the net and the first part with its
-value, and the detail pane's head gives the whole words. Findings' Requirement column is narrower and cuts sooner, the
-same way. The Statement page lists the statement's parts, one per line, the description only when the symbol has one:
+longest the Path on SW above, a read-only one too, as its mark is in By (§1 C). A longer row ends in "…", and the detail
+pane's head gives the whole words: a chain of three stations or more, such as the Loop above, a numbered second
+statement, or a Path on a long hierarchical net. The chains and the numbered statement keep the kind, the net and the
+first part with its value. The hierarchical Path cuts inside that value. Findings' Requirement column is narrower: it
+ends in "…" the same way and cuts sooner, inside the first part's value: "Path on SW: U1.SW (…". The Statement page
+lists the statement's parts, one per line, the description only when the symbol has one:
 "U1  TPS54202DDCR — 4.5-28 V in, 2 A synchronous buck, 500 kHz, SOT-23-6".
 
 **Input rows**

@@ -948,9 +948,10 @@ def subject_words(key, parts):
 
 
 def part_lines(refs, parts):
-    """The parts a statement names (its `names.parts`), one line each as the Statement page lists them: "U1
-    TPS54202DDCR — 4.5-28 V in, 2 A synchronous buck", the reference, its value (`part_value`) and its Description
-    when it has one. A part not in `parts` (the saved sheet's circuit does not hold it) has no line."""
+    """The parts a statement names (its `names.parts`), one line each as the Statement page lists them, the reference,
+    its value (`part_value`) and its Description when it has one:
+    "U1  TPS54202DDCR — 4.5-28 V in, 2 A synchronous buck, 500 kHz, SOT-23-6". A part not in `parts` (the saved
+    sheet's circuit does not hold it) has no line."""
     out = []
     for ref in refs:
         if ref not in parts:
@@ -1285,9 +1286,10 @@ def tree_nodes(doc, show="all", changed=()):
     requirement, what it requires and what was measured): each statement, by its subject in words, then under it its
     checks, its facts (errors first), its stated inputs (owed and GAP first, then set) and one closed node holding the
     inputs not stated. With `show` "attention", only FAIL, not checked, stale, owed, GAP and no-source items, under
-    their statements. A check in `changed` carries the changed marker (§4). Each node: key, parent, kind, cols
-    [Requirement, Required, Measured, Status, By], looks, tooltip (pcbc's reason or the field's words, and the place
-    in the physics file, which no row shows)."""
+    their statements. A check in `changed` carries the changed marker (§4). A read-only statement's By says
+    "read-only": the end of its Requirement cell is the first part a narrow column cuts. Each node: key, parent, kind,
+    cols [Requirement, Required, Measured, Status, By], looks, tooltip (pcbc's reason or the field's words, and the
+    place in the physics file, which no row shows)."""
     out = []
     for r in doc.get("requirements", []):
         kids = []
@@ -1317,10 +1319,10 @@ def tree_nodes(doc, show="all", changed=()):
                              "looks": [look("grey"), PLAIN, PLAIN, look("grey"), PLAIN], "tooltip": i["doc"]})
         if show != "all" and not kids:
             continue
-        label = r["subject"] + ("  (read-only)" if not r["editable"] else "")
         where = f"stated at {r['at']}" if r["at"] else ""
         tip = "; ".join(x for x in (where, r["read_only"] and f"read-only: {r['read_only']}") if x)
-        out.append({"key": r["key"], "parent": None, "kind": "statement", "cols": [label, "", "", r["rollup"], ""],
+        by = "" if r["editable"] else "read-only"
+        out.append({"key": r["key"], "parent": None, "kind": "statement", "cols": [r["subject"], "", "", r["rollup"], by],
                     "looks": [PLAIN, PLAIN, PLAIN, r["look"], PLAIN], "tooltip": tip})
         for k in kids:
             k.setdefault("parent", r["key"])

@@ -624,9 +624,9 @@ class TheWxWindow(unittest.TestCase):
     def test_each_part_a_requirement_names_is_said_by_its_value(self):
         """The owner, 2026-12-02: "U1->l1 isnt clear". The same requirement reads the same in its tree row, the detail
         pane's head, Findings' Requirement column, the Finding page and the done line: each part followed by its KiCad
-        value at its first mention. A Requirement cell too long for its column ends in "…", keeping the kind, the net and
-        the first part with its value. The Statement page lists the statement's parts, one line each, with the
-        Description where KiCad has one (buck kicad-r1's connectors have none); a statement naming no part lists none."""
+        value at its first mention. A Requirement cell too long for its column ends in "…", keeping its start
+        (ELLIPSIZE_END). The Statement page lists the statement's parts, one line each, with the Description where KiCad
+        has one (buck kicad-r1's connectors have none); a statement naming no part lists none."""
         import window
 
         w = self.window()
@@ -825,15 +825,23 @@ class TheWxWindow(unittest.TestCase):
     def test_a_statement_of_two_stations_shows_whole_on_the_narrowest_display(self):
         """The owner, 2026-12-03, on the 1372 pt display where buck's SW Path read "Path on SW: U1.SW (TPS54202DD…":
         "widen the column". Opened on that display, the window shows whole in Requirement every statement of at most
-        two stations that buck and the owner's EdgeBoard state; in Status every count the two boards give, bold where it
-        is drawn bold; in Required and Measured every limit and measure (a list, such as an Under's body, is the detail
-        pane's)."""
+        two stations that buck and the owner's EdgeBoard state, a read-only one too, whose By says "read-only"; in
+        Status every count the two boards give, bold where it is drawn bold; in Required and Measured every limit and
+        measure (a list, such as an Under's body, is the detail pane's)."""
         import window
 
-        w = self.window(display=window.NARROWEST)
+        # The SW Path read-only, as the corpus's buck.physics.star states it, built by buck().
+        show = fixture("show")
+        built = next(r for r in show["statements"] if r["ids"] == ["Path(SW:U1.SW>L1.1)"])
+        built.update(editable=False, read_only="Path(SW:U1.SW>L1.1) at buck.physics.star:28 is built by buck() at buck.physics.star:4: "
+                                                "a statement a function builds is read-only; write it as a top-level statement of buck.physics.star to edit it")
+        w = self.window(display=window.NARROWEST, show=show)
         widths = [w.tree.GetColumn(i).GetWidth() for i in range(len(window.TREE_COLUMNS))]
         two = [n["cols"][0] for n in w.model.order if n["kind"] == "statement" and n["cols"][0].count("→") <= 1]
         self.assertIn("Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH)", two)
+        row = self.node(w, "Path(SW:U1.SW>L1.1)")
+        self.assertEqual((row[0], row[4]), ("Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH)", "read-only"))
+        self.assertGreaterEqual(widths[-1], self.cell_need(w, "read-only"), widths)
         # The owner's EdgeBoard (Hardware/EdgeBoard/KiCad, 2026-12-03): its two-station Path, its longest net, its
         # longest counts.
         for words in [*two, "Path on +5V: L1.2 (68uH/3A) → C8.1 (0.1uF)", "Net /MaD_Edge_Sheet3/SC_SRDY"]:
@@ -869,8 +877,26 @@ class TheWxWindow(unittest.TestCase):
         Pick pads in order) where no scroll reached it. The pane scrolls sideways to the page's right edge."""
         w = self.window(display=1100)
         w.on_add()
-        self.assertGreater(self.pane_cut(w), 0, "the page is wider than the pane")
+        self.assertGreater(self.pane_cut(w), 0, "the page ends past the pane's edge")
         w.detail.Scroll(w.detail.GetVirtualSize().width, 0)
+        self.assertLessEqual(self.pane_cut(w), 0)
+        w.Destroy()
+
+    def test_a_hidden_page_widens_no_other(self):
+        """The review of the sideways scroller (2026-12-04): the pages share one book, whose best width is its widest
+        page's, so a page wider than the pane, though hidden, gave the page shown a sideways scroller and set the right
+        edge of its text past the pane's: Pair's Add form, left filled after Cancel, on the EdgeBoard at 1372 pt; at
+        1100 pt the Input page's row of buttons, 367 pt. There, after Add, a kind and Cancel, a statement's page is no
+        wider than the pane."""
+        w = self.window(display=1100)
+        w.on_add()
+        w.add_kind.SetSelection(w.add_kind.FindString("Under"))
+        w.on_add_kind()
+        self.assertGreater(self.pane_cut(w), 0, "the Add page ends past the pane's edge")
+        w.on_add_cancel()
+        w.apply_move({"tab": "requirements", "selected": "Path(SW:U1.SW>L1.1)"})
+        self.assertEqual(w.page, "statement")
+        self.assertLessEqual(w.detail.GetVirtualSize().width, w.detail.GetClientSize().width)
         self.assertLessEqual(self.pane_cut(w), 0)
         w.Destroy()
 

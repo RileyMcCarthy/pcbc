@@ -218,6 +218,7 @@ class Live(unittest.TestCase):
                 self.assertEqual(len(rules0.get("exclusions", [])), 1, f"{stem}: the seeded exclusion is loaded")
                 listed = []
                 r = sync(s.client, d, lambda lines: listed.extend(lines) or True)
+                self.assertEqual(listed[-1], shim.apply_warning(stem), f"{stem}: the list ends with what Discard Changes does not take back, its file named (§37.19)")
                 compiled = {w["key"]: w["new"] for w in r.doc["project_writes"]}
                 rules1, classes1, patterns1 = self.owner_values(s.client, board, stem)
                 # His classes and patterns.

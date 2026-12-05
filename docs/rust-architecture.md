@@ -8698,8 +8698,10 @@ fails; MaD_Edge's copy flags no clearance before or after.
    longer states is listed as removed; with nothing to change it asks nothing. Each class line names its net's router
    width before and after where it moves (`GetNetClassForNets`; below). A severity the API names no check for
    (`via_stitch_overlap`) cannot be read or set live: it is listed as not pushed when compile's `project_writes` say
-   the file holds it laxer. The list says that Board Setup changes cannot be undone with Ctrl+Z; the owner presses
-   **Apply**. Then:
+   the file holds it laxer. The Sync review shows, in a line of its own below the list, what Apply cannot take
+   back (`shim.apply_warning`, §37.19): Ctrl+Z does not undo these changes, and closing without saving does not
+   discard them, since KiCad writes them to `<stem>.kicad_pro` at its next save or as the PCB editor closes, Discard
+   Changes included. The owner presses **Apply**. Then:
    - `SetNetClasses` with `MMM_MERGE`, the `pcbc:*` classes only (a merge replaces a class by name and cannot delete
      one: a `pcbc:*` class no longer compiled loses its pattern, so it governs no net, and stays defined until compile
      writes the project file with KiCad closed; Sync lists it as not pushed);
@@ -8720,6 +8722,9 @@ fails; MaD_Edge's copy flags no clearance before or after.
      headless, the GUI load *unverified*). The same rebuild drops any exclusion the API adds, so Sync never adds one.
 
    These change KiCad's in-memory project, and KiCad's next project save writes them, so no outside write is reverted.
+   That save comes on every close of the PCB editor too: `PCB_EDIT_FRAME::doCloseWindow` calls
+   `SaveProjectLocalSettings`, which ends in `SaveProject`, after the save prompt whatever its answer
+   (`pcb_edit_frame.cpp:1843-1846` at `0ef63a79e8`). Discard Changes discards the board's edits only (§37.19).
    Whether the router takes a changed class width at once is *unverified* (P1).
 
    **A `pcbc:<net>` class sets the router's width on its net, lower or higher than the owner's class gave.** It is
@@ -10694,7 +10699,7 @@ physics' notes said "KiCad DRC not run: the board holds 1 DRC exclusion, and KiC
 violation it does not report again; run DRC from Inspect > Design Rules Checker". Then came Full check, Sync rules
 with Apply, and closing the PCB editor with Discard Changes. Afterwards `.kicad_pro`'s `drc_exclusions` line was equal
 to the one taken before. KiCad still wrote Sync's classes into `.kicad_pro` as it closed (CHECKLIST.results.md bug 3,
-not fixed). owner/buck was restored byte-identical afterwards.
+§37.19). owner/buck was restored byte-identical afterwards.
 
 ### 37.17 The physics window redesigned, as built
 
@@ -11058,3 +11063,70 @@ clearance verdict that reads KiCad's DRC and carries its items, nearest first. �
 - pcbc-cli: compile's text lists no clearance verdict, and BOOT's statement verdict.
 - `cargo test --workspace` under `heavy.py`: 950 pass, 48 ignored; clippy clean. The plugin's suite (`PCBC_LIVE=1`, this
   branch's pcbc): 164 tests, all pass but one skipped.
+
+### 37.19 Sync rules' Apply kept after Discard Changes, and what it became
+
+CHECKLIST.results.md bug 3, from the GUI pass of 2026-11-29, seen in both of its passes and again in step 14.2 on
+2026-11-29 late evening. On owner/buck: Sync rules, Apply, then the PCB editor closed with Discard Changes. The
+`pcbc:5V`, `pcbc:SW` and `pcbc:VIN` classes, their patterns and the raised severities were in `.kicad_pro` afterwards
+(classes read after the close: `Default`, `Analog`, `Power`, `Switch`, `pcbc:5V`, `pcbc:SW`, `pcbc:VIN`). The board
+file was untouched.
+
+**Why.** Apply changes KiCad's in-memory project (§34.5 step 2), as Board Setup's OK does. The PCB editor saves the
+project's settings on every close: `PCB_EDIT_FRAME::doCloseWindow` calls `SaveProjectLocalSettings`, which ends in
+`SaveProject` (`pcb_edit_frame.cpp:1843-1846` at `0ef63a79e8`). That call comes after `canCloseWindow`'s save prompt,
+whatever its answer, so Discard Changes discards the board's edits and nothing in the project file. The modified mark
+Apply leaves (`SetBoardDesignRules` → `onModified()`, §34.1) brings up that prompt, which reads as if Discard would
+take the Sync back. The list said only that Ctrl+Z does not undo it and that KiCad writes it "at its next project
+save", and said that last, below the changes, where a long list scrolls it out of sight (buck's, 3 classes, 3 patterns
+and its severities, ran past the dialog's height in the GUI).
+
+**Not taken.** An Undo Sync button: pcbc keeps what KiCad held before Apply and pushes it back live. It would give a
+way back before the close, but not through Discard. A merge cannot delete a class, so a `pcbc:*` class Apply added
+would stay defined until compile writes the project file with KiCad closed. Replacing the classes whole
+(`MMM_REPLACE`) to delete it would send the owner's own classes through the API, which §34.5 never does. The owner
+chose the warning (2026-12-03).
+
+**Became.** The Sync list opens with what Apply cannot take back, above the changes, so the dialog shows it
+unscrolled (`shim.apply_warning`, `shim.sync_list(plan, stem)`): "Ctrl+Z does not undo these changes, and closing
+without saving does not discard them: KiCad writes them to `<stem>.kicad_pro` at its next save, or as the PCB editor
+closes, Discard Changes included." A blank line follows it, then the changes and the notes. With nothing to change,
+nothing is asked and no warning is listed. Apply does what it did; only the list changed.
+
+Tests: `test_shim.py`'s `test_the_apply_list_opens_with_what_discard_changes_does_not_take_back`, and the list's order
+in `test_what_the_api_cannot_push_is_listed_not_dropped`. Live, `test_live.py`'s `test_a_live_sync_changes_only_what_it_lists`
+asserts the list's first line on buck and MaD_Edge copies. CHECKLIST.md step 7.2 records the line in the GUI. The plugin's
+suite with `PCBC_LIVE=1` under `heavy.py`: 126 tests, 125 pass and one is skipped (`test_package`'s protoc check). In the GUI
+(2026-12-03, owner/buck, the two changed files installed): S opened the list with the warning as its first line,
+`buck.kicad_pro` named, above the classes, unscrolled (`physics-build/sync-apply-warning-2026-12-03.jpg`). Cancel,
+then quitting KiCad, left the project's classes as they were (`Default`, `Analog`, `Power`, `Switch`). owner/buck
+was restored byte-identical afterwards.
+
+**Merged with the redesign (2026-12-03).** Main's window (§37.17) had replaced the Sync dialog with the detail pane's
+Sync review, whose warning is a line of its own below the list, in docs/window-redesign.md §3's words, so no list
+scrolls it away. Merging main into rust kept that page and its place and gave the line this section's words, the file
+named: `shim.apply_warning(stem)` is the question's `warning` (`Session._run_sync`, `_run_apply`), and
+`window.fill_sync` sets the label from it and wraps it anew; `shim.APPLY_WARNING` is gone. `sync_list(plan, stem)` keeps
+main's order, the warning last, which the page leaves out of the list. The tests follow: `test_shim.py`'s
+`test_the_apply_warning_says_discard_changes_does_not_take_a_sync_back` (in place of the list-opens test) and the list's
+order in `test_what_the_api_cannot_push_is_listed_not_dropped`; `test_window.py`'s Sync review test names
+`buck.kicad_pro`; `test_live.py` asserts the list's last line.
+
+After the merge (f5fc8da), with `target/release/pcbc` rebuilt from it: the plugin's suite with `PCBC_LIVE=1` under
+`heavy.py`, 166 tests, 165 pass and one is skipped (`test_package`'s protoc check, libprotoc 25.3 here). The page was
+drawn from inside the window's own process, as §37.17 measures it (`cacheDisplayInRect:`, light appearance): the test
+suite's `FakeSession`, a Sync question for MaD_Edge with 27 changes and one note, at 1500×860 and 1000×640. At both
+sizes the list scrolls, and the warning is whole, `MaD_Edge.kicad_pro` named, inside the pane, below the list and above
+Apply and Discard, and not repeated in the list (`physics-build/sync-review-2026-12-03/`).
+
+In KiCad (2026-12-04): the plugin folder mirrored from rust at 3e189d0 and `~/.cargo/bin/pcbc` from its
+`target/release/pcbc`, the earlier ones kept in `physics-build/backup-2026-12-04/`. On owner/buck, the PCB editor's S
+tile opened the window on the Sync review: 30 changes (3 classes, 3 patterns, 24 severities) and the
+`project.open_in_kicad` note scrolled in the list, and below it, whole and unscrolled, "… KiCad writes them to
+buck.kicad_pro at its next save, or as the PCB editor closes, Discard Changes included.", above Apply and Discard
+(`physics-build/sync-review-2026-12-04-kicad.jpg`). Discard answered the request `declined` ("the owner discarded the
+live changes"). Quitting KiCad brought no save prompt, and KiCad still rewrote `buck.kicad_pro` as it closed: meta
+version 2 → 3, `rule_severities` entries for checks the file did not name (KiCad's in-memory values, which the
+list had read as `warning`), teardrop and BOM defaults. Its net classes
+(`Default`, `Analog`, `Power`, `Switch`), patterns, `drc_exclusions` and every severity it held were as before, so
+nothing of the declined Sync landed. owner/buck was restored byte-identical afterwards (56 files).

@@ -1054,7 +1054,7 @@ class Session:
         took = _took(time.perf_counter() - t0)
         if r.lines:
             self.pending_sync = r
-            self.question = {"kind": "sync", "intro": shim.SYNC_INTRO, "lines": r.lines, "warning": shim.APPLY_WARNING, "requests": item["requests"], "notes": r.notes}
+            self.question = {"kind": "sync", "intro": shim.SYNC_INTRO, "lines": r.lines, "warning": shim.apply_warning(r.stem), "requests": item["requests"], "notes": r.notes}
             said = f"{r.summary}; {len(r.plan['lines'])} live change(s) wait for your Apply"
             self.note(item["by"], "Sync rules", said, took)
             for rq in item["requests"]:
@@ -1076,7 +1076,7 @@ class Session:
         took = _took(time.perf_counter() - t0)
         if not pushed:
             self.pending_sync = fresh
-            self.question = {"kind": "sync", "intro": shim.SYNC_INTRO, "lines": fresh.lines, "warning": shim.APPLY_WARNING, "requests": item["requests"], "notes": fresh.notes}
+            self.question = {"kind": "sync", "intro": shim.SYNC_INTRO, "lines": fresh.lines, "warning": shim.apply_warning(fresh.stem), "requests": item["requests"], "notes": fresh.notes}
             self.note(item["by"], "Sync rules · Apply", "; ".join(fresh.notes), took)
             return
         self.pending_sync = None

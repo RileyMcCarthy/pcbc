@@ -670,7 +670,8 @@ class TheWxWindow(unittest.TestCase):
         """The GUI pass of f2e1661 (2026-11-30): rows a page added or showed kept their first place until something else
         laid the frame out (Path's fields stacked at the top of the pane, Remove and Keep over the title, a field's words
         over its value and button, the stale edit's line over Set). After each change no two shown widgets of the page
-        overlap, with no Layout called here; a fixed heading wraps to the pane, not to the width it first had."""
+        overlap, with no Layout called here; a heading wraps to the pane, not to the width it first had, Sync's warning
+        too, though it is set only when its question comes."""
         w = self.window(question={"kind": "remove", "key": "Net(EN)", "at": "buck.physics.star:26", "expect": "x", "requests": ["a-2"],
                                   "text": "Remove Net(EN) (buck.physics.star:26)? The commit gate reports baseline.requirement_removed (W)."})
         w.SetSize((1500, 860))
@@ -709,7 +710,12 @@ class TheWxWindow(unittest.TestCase):
         self.assertEqual(clash(), [], "the stale edit's line and Start again")
         w.on_revert()
         self.assertEqual(clash(), [], "after Start again")
-        w.show_page("sync")
+        # Sync's warning names the project's file, so it is set when the question comes, after the page was laid out.
+        q = {"kind": "sync", "intro": shim.SYNC_INTRO, "lines": ["net class pcbc:SW: track width 1.09 mm, priority -1", shim.apply_warning("buck")],
+             "warning": shim.apply_warning("buck"), "requests": [], "notes": []}
+        w.render(w.s.doc(show=changed, question=q))
+        self.assertEqual(w.page, "sync")
+        self.assertEqual(clash(), [], "the Sync review")
         pane = w.detail.GetClientSize().width
         self.assertGreater(pane, 400)
         self.assertGreater(max(w.GetTextExtent(line).width for line in w.sy_warning.GetLabel().split("\n")), pane // 2,
@@ -901,11 +907,13 @@ class TheWxWindow(unittest.TestCase):
         w.Destroy()
 
     def test_the_sync_review_waits_for_apply_in_the_detail_pane(self):
-        q = {"kind": "sync", "intro": shim.SYNC_INTRO, "lines": ["net class pcbc:SW: track width 1.09 mm, priority -1", shim.APPLY_WARNING], "warning": shim.APPLY_WARNING, "requests": [], "notes": []}
+        q = {"kind": "sync", "intro": shim.SYNC_INTRO, "lines": ["net class pcbc:SW: track width 1.09 mm, priority -1", shim.apply_warning("buck")], "warning": shim.apply_warning("buck"), "requests": [], "notes": []}
         w = self.window(question=q)
         self.assertEqual(w.page, "sync")
         self.assertEqual(w.sy_list.GetValue(), "net class pcbc:SW: track width 1.09 mm, priority -1")
-        self.assertEqual(w.sy_warning.GetLabel().replace("\n", " "), shim.APPLY_WARNING)
+        # What Apply cannot take back is its own line, below the list, with the project's file named (§37.19).
+        self.assertEqual(w.sy_warning.GetLabel().replace("\n", " "), shim.apply_warning("buck"))
+        self.assertIn("buck.kicad_pro", w.sy_warning.GetLabel().replace("\n", " "))
         with NoModal():
             w.on_sync_answer(True)
         self.assertEqual(w.s.requests[-1], {"action": "answer", "id": "owner-1", "kind": "sync", "yes": True})

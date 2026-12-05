@@ -346,11 +346,23 @@ class TheSync(unittest.TestCase):
         self.assertEqual(plan["lines"], ["pattern ^OLD$ removed"])
         self.assertEqual(len(plan["kept"]), 2)
         self.assertEqual(plan["kept"][1], "severity of via_stitch_overlap: KiCad's API names no check for it")
-        listed = shim.sync_list(plan)
+        listed = shim.sync_list(plan, "buck")
         self.assertEqual(listed[0], "pattern ^OLD$ removed")
         self.assertTrue(listed[1].startswith("not pushed: net class pcbc:OLD is no longer compiled"))
-        self.assertEqual(listed[-1], shim.APPLY_WARNING)
-        self.assertEqual(shim.sync_list({"lines": [], "kept": []}), [])
+        self.assertEqual(listed[-1], shim.apply_warning("buck"))
+        self.assertEqual(shim.sync_list({"lines": [], "kept": []}, "buck"), [])
+        # With nothing to change nothing is asked, so the notes alone are listed, and no warning.
+        self.assertEqual(shim.sync_list({"lines": [], "kept": ["x"]}, "buck"), ["not pushed: x"])
+
+    def test_the_apply_warning_says_discard_changes_does_not_take_a_sync_back(self):
+        """Bug 3 of the GUI pass (§37.19): KiCad saves the project's settings as the PCB editor closes, Discard
+        Changes included, so the owner reads that before Apply, with the file named. The Sync review shows it in a
+        line of its own below the list (the question's `warning`), and the list ends with it."""
+        self.assertEqual(shim.apply_warning("MaD_Edge"),
+            "Ctrl+Z does not undo these changes, and closing without saving does not discard them: KiCad writes them to "
+            "MaD_Edge.kicad_pro at its next save, or as the PCB editor closes, Discard Changes included.")
+        listed = shim.sync_list({"lines": ["pattern ^SW$ -> pcbc:SW"], "kept": []}, "MaD_Edge")
+        self.assertEqual(listed, ["pattern ^SW$ -> pcbc:SW", shim.apply_warning("MaD_Edge")])
         # The project file holding it as the policy does, there is nothing to say: KiCad loaded it from there.
         self.assertEqual(shim.sync_plan(compiled(severities={"via_stitch_overlap": "error"}), live_rules(), {}, {}, {})["kept"], [])
 

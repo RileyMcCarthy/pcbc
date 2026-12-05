@@ -449,7 +449,7 @@ def sync_plan(ipc, pcbc, project, env=None, on_step=_no_step, cancel=None):
     if shim.open_in_kicad(r.doc):
         on_step(3, len(SYNC_STEPS), SYNC_STEPS[2])
         r.live = ipc(lambda c: _plan(c, path, stem, board, r))
-        r.lines = shim.sync_list(r.plan) if r.plan["lines"] else []
+        r.lines = shim.sync_list(r.plan, stem) if r.plan["lines"] else []
         r.notes.extend(f"not pushed: {k}" for k in r.plan["kept"])
     r.timed("total", t0)
     return r
@@ -463,7 +463,7 @@ def sync_apply(ipc, project, r):
     fresh = Result("Sync rules", path, board, stem)
     fresh.doc = r.doc
     live = ipc(lambda c: _plan(c, path, stem, board, fresh))
-    fresh.lines = shim.sync_list(fresh.plan) if fresh.plan["lines"] else []
+    fresh.lines = shim.sync_list(fresh.plan, stem) if fresh.plan["lines"] else []
     if fresh.lines != r.lines:
         fresh.notes.append("KiCad's project changed since the list was made: nothing was pushed; the list is new")
         return fresh, False

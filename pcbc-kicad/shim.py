@@ -401,19 +401,24 @@ def board_rules(live, plan):
     return out
 
 
-# What Apply does that the owner cannot take back, as the GUI pass of 2026-11-29 measured it (docs/window-redesign.md
-# §3, Sync review).
+# What the owner reads above the Sync review's list (docs/window-redesign.md §3, Sync review).
 SYNC_INTRO = "Sync rules will make these changes in KiCad's open project:"
-APPLY_WARNING = ("Board Setup changes are saved with the project when KiCad next saves its settings, even if you discard "
-                 "the board's edits, and Ctrl+Z does not undo them.")
 
 
-def sync_list(plan):
+def apply_warning(stem):
+    """What Apply cannot take back: KiCad saves the project's settings as the PCB editor closes, whatever the owner
+    answers to its save prompt, so Discard Changes keeps a Sync's Board Setup changes (§34.5 step 2, §37.19). The Sync
+    review shows it in a line of its own below the list, where no list scrolls it away."""
+    return (f"Ctrl+Z does not undo these changes, and closing without saving does not discard them: KiCad writes them to "
+            f"{stem}.kicad_pro at its next save, or as the PCB editor closes, Discard Changes included.")
+
+
+def sync_list(plan, stem):
     """What the owner reads before Apply: each change, then what is left as it is and why, then the warning."""
     lines = list(plan["lines"])
     lines.extend(f"not pushed: {k}" for k in plan["kept"])
     if plan["lines"]:
-        lines.append(APPLY_WARNING)
+        lines.append(apply_warning(stem))
     return lines
 
 

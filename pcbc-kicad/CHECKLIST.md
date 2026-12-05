@@ -56,7 +56,9 @@ Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-
    1. With `OWNER/MaD_Edge/MaD_Edge.kicad_pro` open in the PCB editor, open File > Board Setup and note (screenshot)
       Net Classes (`Power`, `Default` and the 23 patterns), Constraints, and Violation Severity. Close it with Cancel.
    2. Press **Sync rules**. A window "pcbc: Sync rules" lists the changes. **Record:** that it appeared before anything
-      changed, and its text (copy it).
+      changed, and its text (copy it). Below the list, in a line of its own that no scrolling hides, the warning should
+      say that Ctrl+Z does not undo these changes and closing without saving does not discard them, naming
+      `MaD_Edge.kicad_pro` (bug 3, §37.19).
    3. Press **Cancel**. Open Board Setup: **Record** that nothing changed (the physics window's Findings tab says "the
       live changes were not applied").
    4. Press **Sync rules** again, then **Apply**. Open Board Setup. **Record:** each listed change is there (the
@@ -247,8 +249,9 @@ the log of every press is `$TMPDIR/pcbc-kicad/<action>-<editor>.log`.
     closure: **Record** that a-2's answer is `awaiting_owner` and the detail pane asks "A request asks: Remove
     Net(EN) …?"; press **Keep**: a-2 is `declined`.
 31. **Sync rules' Apply is yours.** Press **Sync rules**. **Record:** the detail pane's list under "Sync rules will make
-    these changes in KiCad's open project:", the warning that Board Setup changes are saved with the project when
-    KiCad next saves its settings and Ctrl+Z does not undo them, and that nothing is pushed until **Apply**.
+    these changes in KiCad's open project:", the warning below it that Ctrl+Z does not undo these changes and closing
+    without saving does not discard them, naming the project's `.kicad_pro` (§37.19), and that nothing is pushed until
+    **Apply**.
     **Discard** answers a request's sync `declined`.
 32. **Accessibility.** With Accessibility Inspector (Xcode > Open Developer Tool) on the window: **Record** that the
     Check button's identifier is `pcbc.action.check`, Requirements is an AXOutline whose rows (AXRow) carry each

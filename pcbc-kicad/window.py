@@ -546,7 +546,6 @@ class PhysicsWindow(wx.Frame):
         self.sy_list = readonly(p, 10)
         s.Add(self.sy_list, 1, wx.EXPAND | wx.BOTTOM, 6)
         self.sy_warning = self._wrapped(p, s)
-        self.sy_warning.SetLabel(shim.APPLY_WARNING)
         row = wx.BoxSizer(wx.HORIZONTAL)
         self._button(p, row, "Apply", "pcbc.detail.apply", lambda: self.on_sync_answer(True))
         self._button(p, row, "Discard", "pcbc.detail.discard", lambda: self.on_sync_answer(False))
@@ -1163,7 +1162,13 @@ class PhysicsWindow(wx.Frame):
     # The Sync review page.
 
     def fill_sync(self, q):
-        self.sy_list.ChangeValue("\n".join([line for line in q["lines"] if line != shim.APPLY_WARNING] + q.get("notes", [])))
+        """The list, and below it in a line of its own what Apply cannot take back, naming the project's file (§37.19);
+        a new warning is wrapped anew, since the page was laid out before it was filled."""
+        warning = q.get("warning", "")
+        self.sy_list.ChangeValue("\n".join([line for line in q["lines"] if line != warning] + q.get("notes", [])))
+        if self.wrapped.get(id(self.sy_warning), (self.sy_warning.GetLabel(),))[0] != warning:
+            self.sy_warning.SetLabel(warning)
+            self.relayout()
 
     def on_sync_answer(self, yes):
         self.press("answer", kind="sync", yes=yes)

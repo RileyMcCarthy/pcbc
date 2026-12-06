@@ -11249,9 +11249,15 @@ redoes it by hand on main (`0e81739`), taking its text where main's code agrees 
   each "phase i of 8".
 
 **Results** (2026-12-05, this Mac's kicad-cli 10.99.0-6353-g0ef63a79e8, under `heavy.py`)
-- `cargo test --workspace`: 952 pass, 48 ignored. The ignored are the slow tier, which needs `--ignored` and the
-  pinned kicad-cli; it was not run for this change. `cargo clippy --workspace --all-targets -- -D warnings` is clean,
+- `cargo test --workspace`: 952 pass, 48 ignored. `cargo clippy --workspace --all-targets -- -D warnings` is clean,
   and so is ruff on every Python file changed.
+- **The slow tier** of the crates this change touches (`cargo test -p pcbc-verify -p pcbc-cli -p pcbc-ext --
+  --ignored`, on the pin): all 31 pass. That covers slow.rs's 15, the ten rule KATs, both mutation suites through the
+  arbiter (540 s), and pcbc-cli's and pcbc-ext's two each.
+  - `verify_on_the_corpus_matches_its_recording` first missed its 10 s a board (buck kicad-r2 13.2 s) when run beside
+    slow.rs's other KiCad suites, against the file's own `--test-threads=1`.
+  - Run alone, it passes: 2.4-4.6 s a board, KiCad's live answers equal to the recordings, and two runs byte-identical.
+  - The other crates' slow tests (placement, sheets, openEMS) read no verify record and were not run.
 - The plugin's suite with `PCBC_LIVE=1`, and the release pcbc built from this change: 166 tests, 165 pass and one is
   skipped (`test_package`'s protoc check, libprotoc 25.3 here).
 - **The Check on buck kicad-r1, headless** (`test_check_writes_no_project_file_and_starts_no_drc_task`, its
@@ -11264,5 +11270,4 @@ redoes it by hand on main (`0e81739`), taking its text where main's code agrees 
   Both are within the 10 s bound. The calls are `GetOpenDocuments` and `SaveDocumentToString` only, and the board
   stays `DMS_UNMODIFIED`.
 - **The fixture's run** (`record.py`, the same build): 2.58 s in all, with KiCad's ERC 0.67 s and its DRC 0.70 s.
-- **Not run:** the slow tier, whose tests this change renames and moves onto `Judged::Arbiter` (they compile). Also
-  not run: a GUI pass in KiCad.
+- **Not run:** a GUI pass in KiCad.

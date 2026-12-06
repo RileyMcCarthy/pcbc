@@ -2,6 +2,7 @@
 """`shim.py`'s decisions (§34.11.1 P1 item 4), on what the pinned KiCad and pcbc answered for buck kicad-r1
 (`fixtures/`, `record.py`) and on hand-made values. Every expected value was read off the fixture by hand or written
 from the design's text (§34.5, §34.6), never taken from shim itself."""
+import collections
 import json
 import os
 import shutil
@@ -127,18 +128,17 @@ class TheCommands(unittest.TestCase):
         self.assertFalse(shim.holds({**thin, "keep": {"within": {"lo": 0.6, "hi": 0.9}}}))
 
     def test_a_finished_checks_times_in_the_order_its_steps_ran(self):
-        t = {"total": 5600, "kicad.erc": 1100, "load": 60, "board": 30, "kicad.drc": 1500, "circuit": 1000, "full": 90, "fast": 120, "copy": 8}
+        t = {"total": 5600, "kicad.erc": 1100, "load": 60, "board": 30, "kicad.drc": 1500, "circuit": 1000, "refill": 90, "judge": 120, "copy": 8}
         self.assertEqual(shim.timing_text(t), "circuit 1.0 s · load 0.1 s · judge 0.1 s · KiCad ERC 1.1 s · KiCad DRC 1.5 s · judge on the refill 0.1 s")
         self.assertEqual(shim.timing_text({}), "")
 
     def test_a_phase_pcbc_names_as_it_runs(self):
-        """`pcbc verify --progress`'s stderr lines (pcbc_verify `phase`): each read as (i, n, name), and every name a
-        full or fast run gives has its words; any other line is no phase."""
+        """`pcbc verify --progress`'s stderr lines (pcbc_verify `phase`): each read as (i, n, name), and every phase
+        pcbc_verify::PHASES names has its words; any other line is no phase."""
         self.assertEqual(shim.progress_phase("pcbc verify: phase 6 of 8: kicad.erc"), (6, 8, "kicad.erc"))
         for line in ("pcbc verify: phase x of 8: circuit", "pcbc verify: phase 1 of 8:", "warning: something", ""):
             self.assertIsNone(shim.progress_phase(line), line)
-        for name in ("circuit", "load", "read", "fast", "copy", "kicad.erc", "kicad.drc", "full", "verdicts"):
-            self.assertIn(name, shim.PHASE_WORDS)
+        self.assertEqual(list(shim.PHASE_WORDS), ["circuit", "load", "read", "judge", "copy", "kicad.erc", "kicad.drc", "refill"])
         self.assertEqual(shim.compile_rules("/b/pcbc", "/p/buck"), ["/b/pcbc", "compile", "/p/buck", "--write-rules", "--json"])
 
     def test_pcbc_runs_with_the_pinned_kicad_cli(self):
@@ -177,17 +177,19 @@ class TheCommands(unittest.TestCase):
 
 
 class TheFindings(unittest.TestCase):
-    """The Findings tab of the one Check record (docs/window-redesign.md §1 C), on buck kicad-r1's recorded record: 21
-    open items (4 failing verdicts, 17 errors), then the 59 warnings no open item carries; 18 errors and 59 warnings
-    counted as pcbc's summary counts them (judge.width's error is the SW Path's failing verdict's)."""
+    """The Findings tab of the one Check record (docs/window-redesign.md §1 C), on buck kicad-r1's recorded record: 60
+    open items (4 failing verdicts, 56 errors), then the 73 warnings no open item carries; 57 errors and 73 warnings
+    counted as pcbc's summary counts them (judge.width's error is the SW Path's failing verdict's). 82 are pcbc's, 38
+    KiCad's DRC's and 13 its ERC's on pcbc's copy."""
 
     def setUp(self):
         self.record = fixture("verify_live")
         self.rows = shim.findings(self.record)
 
     def test_fails_then_errors_then_warnings_each_with_its_measure_and_jump(self):
-        self.assertEqual(len(self.rows), 80)
-        self.assertEqual([r["severity"] for r in self.rows], ["fail"] * 4 + ["error"] * 17 + ["warning"] * 59)
+        self.assertEqual(len(self.rows), 133)
+        self.assertEqual([r["severity"] for r in self.rows], ["fail"] * 4 + ["error"] * 56 + ["warning"] * 73)
+        self.assertEqual(collections.Counter(r["from"] for r in self.rows), {"pcbc": 82, "KiCad DRC": 38, "KiCad ERC": 13})
         sw = self.rows[0]
         self.assertEqual((sw["from"], sw["code"], sw["req"], sw["property"]), ("pcbc", "judge.width", "Path(SW:U1.SW>L1.1)", "current"))
         self.assertEqual((sw["measure"], sw["physics"], sw["jump"]), ("0.5 mm against 0.781437 mm", "buck_reqs.star:47", ["4b45e822-76ff-4cf4-8b32-7f3ae30630c4"]))
@@ -201,7 +203,7 @@ class TheFindings(unittest.TestCase):
         keys = [r["key"] for r in self.rows]
         self.assertEqual(len(set(keys)), len(keys))
         self.assertEqual(keys, [r["key"] for r in shim.findings(json.loads(json.dumps(self.record)))], "the same record gives the same keys")
-        self.assertTrue(all(k.startswith("p:") for k in keys), "buck's fast record holds no KiCad finding")
+        self.assertEqual([r["key"][:2] for r in self.rows], ["p:" if r["from"] == "pcbc" else "k:" for r in self.rows], "pcbc's keys and KiCad's")
         sw = self.rows[0]
         self.assertEqual(sw["key"], shim.finding_key(sw))
         twin = dict(sw)
@@ -591,7 +593,7 @@ class TheDocument(unittest.TestCase):
     def test_its_schema_and_keys(self):
         d = self.doc
         self.assertEqual((d["schema"], d["seq"], d["pid"], d["closure"], d["accepts"]), ("pcbc.window.state/1", 7, 42, self.show["closure"]["sha"], shim.ACCEPTS))
-        self.assertEqual(d["record"], {"file": ".pcbc/verify/live/fast.json", "at": "2026-11-29 18:13:56", "fresh": "current", "record": "live", "mode": "fast"})
+        self.assertEqual(d["record"], {"file": ".pcbc/verify/live/record.json", "at": "2026-11-29 18:13:56", "fresh": "current", "record": "live"})
         self.assertEqual(list(self.reqs)[:5], ["Board", "Ground(GND)", "Rail(VIN)", "Rail(5V)", "Net(SW)"])
         self.assertEqual(d["attention"], [{"key": "rules.absent", "text": "KiCad has no pcbc rules yet", "action": "sync"}])
         json.dumps(d)
@@ -627,17 +629,19 @@ class TheDocument(unittest.TestCase):
 
     def test_the_counts_count_checks_and_requirements_apart(self):
         self.assertEqual(self.doc["counts"], {"requirements": 9, "checks": 12, "pass": 6, "verified": 0, "fail": 4, "not_checked": 2, "stale": 0,
-                                              "owed": 8, "gap": 0, "no_source": 0, "errors": 18, "warnings": 59})
-        self.assertEqual(shim.counts_line(self.doc["counts"]), "12 checks on 9 requirements: 6 pass · 4 FAIL · 2 not checked · 8 owed · 18 errors, 59 warnings")
+                                              "owed": 8, "gap": 0, "no_source": 0, "errors": 57, "warnings": 73})
+        self.assertEqual(shim.counts_line(self.doc["counts"]), "12 checks on 9 requirements: 6 pass · 4 FAIL · 2 not checked · 8 owed · 57 errors, 73 warnings")
         verified = {**self.doc["counts"], "verified": 6, "pass": 10, "gap": 1}
         self.assertIn("10 pass (6 verified by KiCad)", shim.counts_line(verified))
         self.assertIn("1 GAP", shim.counts_line(verified))
 
     def test_the_record_line(self):
-        self.assertEqual(shim.record_line(self.doc["record"]), "Verdicts: Check · live board, saved sheet and project (fast) · 2026-11-29 18:13:56 · current")
-        full = {**self.doc["record"], "mode": "full", "fresh": "stale_physics"}
-        self.assertEqual(shim.record_line(full), "Verdicts: Check · live board, saved sheet and project · 2026-11-29 18:13:56 · STALE: the physics file changed since")
-        self.assertTrue(shim.record_line({**full, "fresh": "board_edited"}).endswith("· the board was edited since"))
+        self.assertEqual(shim.record_line(self.doc["record"]), "Verdicts: Check · live board, saved sheet and project · 2026-11-29 18:13:56 · current")
+        stale = {**self.doc["record"], "fresh": "stale_physics"}
+        self.assertEqual(shim.record_line(stale), "Verdicts: Check · live board, saved sheet and project · 2026-11-29 18:13:56 · STALE: the physics file changed since")
+        self.assertTrue(shim.record_line({**stale, "fresh": "board_edited"}).endswith("· the board was edited since"))
+        saved = {**self.doc["record"], "record": "saved"}
+        self.assertEqual(shim.record_line(saved), "Verdicts: pcbc verify · saved board, sheet and project · 2026-11-29 18:13:56 · current")
         self.assertEqual(shim.record_line(None), "Verdicts: none yet (no Check of this physics file)")
 
     def test_a_pass_kicad_backs_is_verified_from_spec_shows_by(self):
@@ -679,12 +683,17 @@ class TheDocument(unittest.TestCase):
 
     def test_kicads_spacing_checks_are_not_the_windows(self):
         """The window shows what pcbc checks from physical properties (the owner, 2026-11-30): a clearance or a
-        separation, which KiCad's DRC decides from the rules pcbc generates, is no check, no count and no row. The record
-        keeps them, and the statement keeps the inputs they come from."""
-        self.assertTrue(any(v["property"] == "clearance" for s in self.show["statements"] for v in (s.get("verdicts") or {}).get("of") or []))
+        separation, which KiCad's DRC decides from the rules pcbc generates, is no check, no count and no row. A record of
+        an older pcbc keeps them (pcbc gives none since §37.18, as the recorded one shows), and the statement keeps the
+        inputs they come from."""
+        self.assertFalse(any(v["property"] in ("clearance", "separation") for s in self.show["statements"] for v in (s.get("verdicts") or {}).get("of") or []))
         show = json.loads(json.dumps(self.show))
         sw = show["statements"][4]
+        sw["verdicts"]["of"].append({**sw["verdicts"]["of"][0], "property": "clearance", "status": "pass", "by": ["kicad", "pcbc"]})
         sw["verdicts"]["of"].append({**sw["verdicts"]["of"][0], "property": "separation", "status": "fail"})
+        boot_show = next(s for s in show["statements"] if s["ids"] == ["Net(BOOT)"])
+        recorded = boot_show["verdicts"]["of"]
+        boot_show["verdicts"]["of"] = [{"req": "Net(BOOT)", "property": "clearance", "status": "pass", "reason": "no clearance item on BOOT", "by": ["kicad", "pcbc"], "checker": None, "evidence": []}]
         doc = shim.state_doc({"show": show, "record": fixture("verify_live")})
         properties = {c["property"] for r in doc["requirements"] for c in r["checks"]}
         self.assertFalse(properties & {"clearance", "separation"}, properties)
@@ -692,10 +701,11 @@ class TheDocument(unittest.TestCase):
         self.assertFalse([n for n in shim.tree_nodes(doc) if n["kind"] == "check" and n["key"].endswith(("#clearance", "#separation"))])
         boot = next(r for r in doc["requirements"] if r["key"] == "Net(BOOT)")
         self.assertEqual((boot["rollup"], [i["name"] for i in boot["inputs"] if i["state"] == "set"]), ("nothing to check", ["kind", "volts"]))
-        # pcbc itself now gives such a requirement its statement verdict (§37.18): the requirement's note, no check.
+        # pcbc itself now gives such a requirement its statement verdict (§37.18), as the recorded record does: the
+        # requirement's note, no check.
         said = "not judged: it states no property pcbc judges: its clearance is KiCad DRC's, beside pcbc"
-        boot_show = next(s for s in show["statements"] if s["ids"] == ["Net(BOOT)"])
-        boot_show["verdicts"]["of"] = [{"req": "Net(BOOT)", "property": "statement", "status": "not_checked", "reason": said, "by": [], "checker": None, "evidence": []}]
+        self.assertEqual(recorded, [{"req": "Net(BOOT)", "property": "statement", "status": "not_checked", "reason": said, "by": [], "checker": None, "evidence": []}])
+        boot_show["verdicts"]["of"] = recorded
         boot = next(r for r in shim.state_doc({"show": show, "record": fixture("verify_live")})["requirements"] if r["key"] == "Net(BOOT)")
         self.assertEqual((boot["checks"], boot["note"], boot["rollup"]), ([], said, "nothing to check"))
         self.assertIsNone(next(r for r in doc["requirements"] if r["key"] == "Net(SW)")["note"])
@@ -738,7 +748,7 @@ class TheTree(unittest.TestCase):
         self.assertEqual(statement["tooltip"], "stated at buck.physics.star:28", "the place is no row's: the tooltip's and the detail pane's")
         # Each check reads as a physical requirement: what it requires, what was measured, its status, who judged it.
         current = next(n for n in self.nodes if n["key"] == "Path(SW:U1.SW>L1.1)#current")
-        self.assertEqual(current["cols"], ["current", "≥ 0.781437 mm", "0.5 mm", "FAIL", "—"])
+        self.assertEqual(current["cols"], ["current", "≥ 0.781437 mm", "0.5 mm", "FAIL", "pcbc"])
         self.assertEqual(current["tooltip"], "U1.2->L1.1 fail: 0.5 mm narrowest against 0.781437 mm")
         span = next(n for n in self.nodes if n["key"] == "Net(SW)#span")
         self.assertEqual(span["cols"][:4], ["span", "≤ 6 mm", "5.64665 mm", "pass"])
@@ -874,7 +884,7 @@ class WhatTheWindowSays(unittest.TestCase):
     def test_the_banners(self):
         """The attention list (docs/window-redesign.md §1 B), each with its key and the action of its button. Only the
         sheet has unsaved edits pcbc does not read: a Check judges the live board."""
-        show = {"kicad_rules": {"state": "stale"}, "circuit": {"record": "changed"}, "scope": {"absent": {"nets": ["NEW"], "pads": [], "parts": []}}, "verdicts": {"stale": True, "record": "live", "mode": "full"}}
+        show = {"kicad_rules": {"state": "stale"}, "circuit": {"record": "changed"}, "scope": {"absent": {"nets": ["NEW"], "pads": [], "parts": []}}, "verdicts": {"stale": True, "record": "live"}}
         self.assertEqual(shim.banners(show, "sch", True), [
             ("rules.stale", "KiCad's rules are stale", "sync"),
             ("circuit.changed", "The circuit changed", "accept"),

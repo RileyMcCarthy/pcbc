@@ -534,15 +534,15 @@ class TheWxWindow(unittest.TestCase):
         self.assertEqual(self.node(w, "Net(SW)"), ["Net SW", "", "", "1 pass", ""])
         self.assertEqual(self.node(w, "Net(SW)!0")[::3], ["switch.no_input", "warning"])
         self.assertEqual(self.node(w, "Net(SW).volts"), ["volts", "12 V", "", "", "own"])
-        self.assertEqual(self.node(w, "Path(SW:U1.SW>L1.1)#current"), ["current", "≥ 0.781437 mm", "0.5 mm", "FAIL", "—"])
+        self.assertEqual(self.node(w, "Path(SW:U1.SW>L1.1)#current"), ["current", "≥ 0.781437 mm", "0.5 mm", "FAIL", "pcbc"])
         self.assertEqual([w.tree.GetColumn(i).GetTitle() for i in range(5)], ["Requirement", "Required", "Measured", "Status", "By"])
         self.assertTrue(w.tree.IsExpanded(w.model.item("Net(SW)")))
         self.assertFalse(w.tree.IsExpanded(w.model.item("Net(SW).~")), "the inputs not stated stay closed")
         self.assertEqual(w.scope_text.GetLabel(), "Scope: nets SW")
         self.assertEqual(w.scope_text.GetToolTipText(), shim.SCOPE_HINT)
-        self.assertEqual(w.run_line.GetValue(), "Verdicts: Check · live board, saved sheet and project (fast) · 2026-11-29 18:13:56 · current")
-        self.assertEqual(w.run_counts.GetValue(), "12 checks on 9 requirements: 6 pass · 4 FAIL · 2 not checked · 8 owed · 18 errors, 59 warnings")
-        self.assertEqual((w.book.GetPageText(1), w.findings.GetItemCount()), ("Findings 18 E · 59 W", 80))
+        self.assertEqual(w.run_line.GetValue(), "Verdicts: Check · live board, saved sheet and project · 2026-11-29 18:13:56 · current")
+        self.assertEqual(w.run_counts.GetValue(), "12 checks on 9 requirements: 6 pass · 4 FAIL · 2 not checked · 8 owed · 57 errors, 73 warnings")
+        self.assertEqual((w.book.GetPageText(1), w.findings.GetItemCount()), ("Findings 57 E · 73 W", 133))
         self.assertEqual(w.findings_head.GetLabel(), "From the Check record of 2026-11-29 18:13:56")
         w.Destroy()
 
@@ -1062,15 +1062,15 @@ elif args[:2] == ["spec", "show"]:
     with open(os.environ["FAKE_SHOW"], encoding="utf-8") as f:
         show = json.load(f)
     show["closure"]["sha"] = closure(p)
-    show["reads"] = [os.path.join(p, "closure"), os.path.join(p, ".pcbc/verify/live/full.json")]
+    show["reads"] = [os.path.join(p, "closure"), os.path.join(p, ".pcbc/verify/live/record.json")]
     if "--nets" in args:
         nets = set(args[args.index("--nets") + 1].split(","))
         show["statements"] = [s for s in show["statements"] if nets & set(s["names"]["nets"])]
-    rec = os.path.join(p, ".pcbc/verify/live/full.json")
+    rec = os.path.join(p, ".pcbc/verify/live/record.json")
     if os.path.exists(rec):
         with open(rec, encoding="utf-8") as f:
             r = json.load(f)
-        show["verdicts"] = {"file": ".pcbc/verify/live/full.json", "record": "live", "mode": "full", "closure": r["closure"], "stale": r["closure"] != closure(p), "board": r["board"]}
+        show["verdicts"] = {"file": ".pcbc/verify/live/record.json", "record": "live", "closure": r["closure"], "stale": r["closure"] != closure(p), "board": r["board"]}
     else:
         show["verdicts"] = None
         for s in show["statements"]:
@@ -1085,7 +1085,7 @@ elif args[0] == "verify":
     if "--progress" in args and os.environ.get("FAKE_OLD"):
         print("error: unexpected argument '--progress' found", file=sys.stderr)
         sys.exit(2)
-    phases = ["circuit", "load", "read", "fast", "copy", "kicad.erc", "kicad.drc", "full"]
+    phases = ["circuit", "load", "read", "judge", "copy", "kicad.erc", "kicad.drc", "refill"]
     def said(i):
         if "--progress" in args:
             print(f"pcbc verify: phase {i + 1} of 8: {phases[i]}", file=sys.stderr, flush=True)
@@ -1101,12 +1101,12 @@ elif args[0] == "verify":
     said(7)
     with open(os.environ["FAKE_RECORD"], encoding="utf-8") as f:
         r = json.load(f)
-    r["closure"], r["mode"] = closure(p), "full"
+    r["closure"] = closure(p)
     import hashlib
     with open(os.path.join(p, args[3]), "rb") as f:
         r["board"] = {"file": args[3], "sha": hashlib.sha256(f.read()).hexdigest()}
     os.makedirs(os.path.join(p, ".pcbc/verify/live"), exist_ok=True)
-    with open(os.path.join(p, ".pcbc/verify/live/full.json"), "w", encoding="utf-8") as f:
+    with open(os.path.join(p, ".pcbc/verify/live/record.json"), "w", encoding="utf-8") as f:
         json.dump(r, f)
     print(json.dumps(r))
 elif args[0] == "compile":
@@ -1223,14 +1223,14 @@ class TheEngine(unittest.TestCase):
         self.until(lambda: (self.answer("c-1") or {}).get("state") == "done", "the check request was not answered")
         self.idle()
         steps = [(d["busy"]["step"], d["busy"]["of"], d["busy"]["name"]) for d in self.docs if d["busy"] and d["busy"]["step"]]
-        phases = ["circuit", "load", "read", "fast", "copy", "kicad.erc", "kicad.drc", "full"]
+        phases = ["circuit", "load", "read", "judge", "copy", "kicad.erc", "kicad.drc", "refill"]
         want = [(1, flows.BOARD_STEP)] + [(i + 2, shim.PHASE_WORDS[p]) for i, p in enumerate(phases)] + [(10, flows.ROWS_STEP)]
         self.assertEqual(list(dict.fromkeys(steps)), [(i, 10, name) for i, name in want], "a step per phase pcbc names (verify --progress)")
         self.assertEqual(self.runs("verify"), ["verify --help", f"verify {self.project} --board .pcbc/live/buck.kicad_pcb --record-dir .pcbc/verify/live --json --progress"])
         with open(os.path.join(self.project, ".pcbc/live/buck.kicad_pcb"), encoding="utf-8") as f:
             self.assertEqual(f.read(), self.board, "the live board as KiCad holds it")
         doc = self.s.doc
-        self.assertEqual((doc["record"]["fresh"], doc["record"]["mode"], doc["counts"]["checks"]), ("current", "full", 12))
+        self.assertEqual((doc["record"]["fresh"], doc["counts"]["checks"]), ("current", 12))
         self.assertEqual(self.answer("c-1")["said"], shim.counts_line(doc["counts"]))
         self.assertEqual([a["action"] for a in doc["activity"]], ["Physics window", "Check"])
         with open(os.path.join(self.project, shim.WINDOW_STATE), encoding="utf-8") as f:
@@ -1246,7 +1246,7 @@ class TheEngine(unittest.TestCase):
     def test_cancel_ends_pcbcs_process_group_and_the_record_before_stays(self):
         self.s.dispatch({"action": "check", "id": "c-1"})
         self.idle()
-        with open(os.path.join(self.project, ".pcbc/verify/live/full.json"), "rb") as f:
+        with open(os.path.join(self.project, ".pcbc/verify/live/record.json"), "rb") as f:
             before = f.read()
         self.env["FAKE_SLEEP"] = "30"
         self.s.dispatch({"action": "check", "id": "c-2"})
@@ -1261,7 +1261,7 @@ class TheEngine(unittest.TestCase):
         self.assertEqual(self.answer("c-2")["said"], "cancelled at step 7 of 10", "at KiCad's ERC, the sixth phase")
         self.assertEqual(self.s.activity[-1]["result"], "cancelled at step 7 of 10")
         self.assertEqual(self.answer("x-1")["state"], "done")
-        with open(os.path.join(self.project, ".pcbc/verify/live/full.json"), "rb") as f:
+        with open(os.path.join(self.project, ".pcbc/verify/live/record.json"), "rb") as f:
             self.assertEqual(f.read(), before, "the record before survives")
         self.idle()
         self.s.dispatch({"action": "cancel", "id": "x-2"})

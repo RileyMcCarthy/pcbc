@@ -1,5 +1,6 @@
 //! The corpus, its recordings, and the tampers and the seeded violation of §25.15.4, shared by the fast tier
-//! (`arbiter.rs`, on KiCad's recorded answers) and the slow tier (`slow.rs`, on KiCad itself).
+//! (`arbiter.rs` on KiCad's recorded answers, and the runs without KiCad) and the slow tier (`slow.rs`, on KiCad
+//! itself).
 #![allow(dead_code)]
 
 use pcbc_ext::Workspace;
@@ -50,23 +51,28 @@ pub fn recording(board: &str, arm: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/recorded/{board}/{arm}"))
 }
 
-/// A full run's options: the arbiter makes the circuit, so no kicad-cli exports one.
+/// The options of a run the arbiter judges: the arbiter exports the circuit, so no kicad-cli does.
 pub fn opts() -> Options {
     Options {
         keep_run: None,
         version: "0.1.0".into(),
         build: "test".into(),
         baseline: None,
-        kicad: Err(Box::new(pcbc_model::Fact::error("sch.no_kicad", "a full run's circuit is the arbiter's"))),
+        kicad: Err(Box::new(pcbc_model::Fact::error("sch.no_kicad", "the arbiter exports the circuit"))),
         board: None,
         progress: false,
     }
 }
 
-/// A fast run's options on a corpus board: a stand-in kicad-cli that writes the board's recorded export, as KiCad's
-/// export on a miss of the project's cache.
-pub fn fast_opts(board: &str, arm: &str) -> Options {
+/// The options of a run without an arbiter on a corpus board: a stand-in kicad-cli that writes the board's recorded
+/// export, as KiCad's export on a miss of the project's cache.
+pub fn cached_opts(board: &str, arm: &str) -> Options {
     Options { kicad: Ok(exporter(&export(board, arm))), ..opts() }
+}
+
+/// What judges a run without KiCad: no arbiter (`arbiter.no_kicad`), so the board is judged on its saved fills.
+pub fn no_kicad() -> Judged<'static> {
+    Judged::NoKicad(Box::new(pcbc_model::Fact::error("arbiter.no_kicad", "no kicad-cli in this test")))
 }
 
 /// A stand-in kicad-cli that writes `recorded` wherever `-o` says, written once per recording (by a rename, so tests
@@ -127,15 +133,15 @@ pub fn copy_of(dir: &Path, stem: &str) -> Workspace {
     ws
 }
 
-/// Full verify of a corpus board's project under its physics file.
+/// Verify of a corpus board's project under its physics file, judged by the arbiter `a`.
 pub fn verify(board: &str, project: &Path, a: &dyn Arbiter) -> Verified {
-    pcbc_verify::verify(project, Some(&physics(board)), Judged::Full(a), &opts())
+    pcbc_verify::verify(project, Some(&physics(board)), Judged::Arbiter(a), &opts())
 }
 
-/// Fast verify of a project copy of a corpus board (fast mode caches its circuit in the project, so never the corpus
-/// itself) under its physics file.
-pub fn fast(board: &str, arm: &str, project: &Path) -> Verified {
-    pcbc_verify::verify(project, Some(&physics(board)), Judged::Fast, &fast_opts(board, arm))
+/// Verify without KiCad of a project copy of a corpus board (the run caches its circuit in the project, so never the
+/// corpus itself) under its physics file.
+pub fn without_kicad(board: &str, arm: &str, project: &Path) -> Verified {
+    pcbc_verify::verify(project, Some(&physics(board)), no_kicad(), &cached_opts(board, arm))
 }
 
 /// The record without `timing_ms`, the one field outside the determinism guarantee.
@@ -332,7 +338,7 @@ pub fn seed(ws: &Workspace, board: &str, arm: &str, gap: i64) -> (String, Vec<St
             let at = text[..close].rfind('\n').unwrap() + 1;
             let seeded = format!("{}{seg}{}", &text[..at], &text[at..]);
             let ks = read_board(&seeded);
-            let (j, r) = pcbc_verify::full::judged(&numbers, &ks);
+            let (j, r) = pcbc_verify::verify::judged(&numbers, &ks);
             // S's pieces, as the judge names them (the normalisation splits and chains segments).
             let pieces: Vec<String> = r.legs.get(&su).into_iter().flatten().map(|(id, leg)| format!("{id} leg {} ", leg + 1)).collect();
             // A saved fill is not KiCad's: its refill clears the seed.

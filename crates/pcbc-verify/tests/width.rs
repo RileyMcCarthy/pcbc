@@ -11,7 +11,7 @@
 use pcbc_judge::Judge;
 use pcbc_kicad::KicadBoard;
 use pcbc_model::{Fact, Property, Status, Verdict};
-use pcbc_verify::full::{self, Spec};
+use pcbc_verify::verify::{self, Spec};
 use pcbc_verify::verdicts::Fill;
 use pcbc_verify::width::{self, Inputs};
 use std::path::PathBuf;
@@ -59,7 +59,7 @@ Path("N", "C1.A", "C2.A", amps = 2, temp_rise_c = 10)
 "#;
         let record = pcbc_check::record::text(&pcbc_check::record::of(&circuit));
         std::fs::write(dir.join("board.physics.star"), format!("{physics}\n{record}")).unwrap();
-        let s = full::load(&circuit, &dir.join("board.physics.star"));
+        let s = verify::load(&circuit, &dir.join("board.physics.star"));
         let _ = std::fs::remove_dir_all(&dir);
         assert!(!s.design.stopped && s.compiled.is_some(), "{:#?}", s.facts);
         s
@@ -123,7 +123,7 @@ fn read(body: &str) -> KicadBoard {
 fn current(body: &str) -> (Verdict, Vec<Fact>) {
     let s = spec();
     let k = read(body);
-    let (j, _) = full::judged(&s.numbers, &k);
+    let (j, _) = verify::judged(&s.numbers, &k);
     let (v, f) = pcbc_verify::verdicts::judge(&s.design, &s.verdicts, &j, &k, &Default::default(), &Fill::Saved);
     let c = v.into_iter().find(|x| x.req == REQ && x.property == Property::Current).unwrap();
     (c, f)
@@ -133,7 +133,7 @@ fn current(body: &str) -> (Verdict, Vec<Fact>) {
 fn hop(body: &str) -> width::HopWidth {
     let s = spec();
     let k = read(body);
-    let (j, _): (Judge, _) = full::judged(&s.numbers, &k);
+    let (j, _): (Judge, _) = verify::judged(&s.numbers, &k);
     let fab = &s.design.board.as_ref().unwrap().fab;
     let (layers, board_mm) = width::layers(fab);
     let inp = Inputs { j: &j, layers: &layers, board_mm, standard: fab.width_standard, amps: 2.0, rise: 10.0, plating_mm: fab.limits.via_plating.value, reference: ["GND".to_string()].into() };

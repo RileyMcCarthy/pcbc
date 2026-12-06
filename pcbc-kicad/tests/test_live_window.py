@@ -144,7 +144,7 @@ class LiveWindow(unittest.TestCase):
             doc = ses.document()
             rows = {r["key"]: r for r in doc["requirements"]}
             self.assertEqual(list(rows), ["Net(SW)", "Path(SW:U1.SW>L1.1)", "Under(U1)"])
-            self.assertEqual((doc["record"]["record"], doc["record"]["mode"], doc["record"]["fresh"]), ("live", "full", "current"))
+            self.assertEqual((doc["record"]["record"], doc["record"]["fresh"]), ("live", "current"))
             current = {c["property"]: c for c in rows["Path(SW:U1.SW>L1.1)"]["checks"]}["current"]
             self.assertEqual((current["word"], current["by"]), ("FAIL", ["pcbc"]))
             # What KiCad's DRC holds is no verdict of pcbc's (§37.18) and no check of the window's (the owner, 2026-11-30).
@@ -154,7 +154,7 @@ class LiveWindow(unittest.TestCase):
             self.assertEqual([c["property"] for c in rows["Net(SW)"]["checks"]], ["span"])
             self.assertTrue(current["evidence"], "the record's evidence for the check")
             time.sleep(0.01)
-            subprocess.run([server.PCBC, "verify", self.d, "--fast", "--json"], capture_output=True, env=shim.pcbc_env(os.environ))
+            subprocess.run([server.PCBC, "verify", self.d, "--json"], capture_output=True, env=shim.pcbc_env(os.environ))
             ses.refresh()
             self.assertEqual(ses.document()["record"]["record"], "saved")
 

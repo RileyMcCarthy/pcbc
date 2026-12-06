@@ -98,7 +98,7 @@ pub struct Counts {
 /// The DRC report read back: the canary, the violations at the compiled severity, parity, unconnected items.
 pub struct Drc {
     pub facts: Vec<Fact>,
-    /// KiCad's schematic parity findings, which fast parity is held to (`crate::parity::differs`).
+    /// KiCad's schematic parity findings, which pcbc's parity is held to (`crate::parity::differs`).
     pub parity: Vec<Finding>,
     pub counts: Counts,
     /// KiCad's DRC judged under the compiled rules (the canary is there).

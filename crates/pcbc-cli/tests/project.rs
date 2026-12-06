@@ -355,8 +355,8 @@ fn a_boardless_project_inits_and_checks_on_the_pinned_kicad() {
 /// `pcbc compile <project> --write-rules` (§32.9, §34.5) writes pcbc's block last in the project's `.kicad_dru` (the
 /// canary first, every byte of the arm's own rules kept above it), its namespace into the `.kicad_pro`, each write
 /// listed, and `limits.md` under `.pcbc/compile/` (its banner, every requirement with its numbers and source), keeping
-/// the files it replaced; a fast verify of the project then finds no drift, lists the arm's rules as the owner's, and
-/// writes its record (`pcbc.verify/2`) into the project under the lock. A second compile writes neither project file.
+/// the files it replaced; a verify of the project then finds no drift, lists the arm's rules as the owner's, and
+/// writes its record (`pcbc.verify/3`) into the project under the lock. A second compile writes neither project file.
 /// Its JSON is `pcbc.compile/2`, the circuit as the record names it.
 #[test]
 fn compile_writes_rules_that_leave_no_drift() {
@@ -365,7 +365,7 @@ fn compile_writes_rules_that_leave_no_drift() {
         d["facts"].as_array().unwrap().iter().filter(|f| matches!(f["code"].as_str(), Some("arbiter.rules_differ") | Some("arbiter.setting_differs"))).count()
     };
     let own = std::fs::read_to_string(p.dir.join("buck.kicad_dru")).unwrap();
-    let (_, before) = p.json(&["verify"], &["--fast"]);
+    let (_, before) = p.json(&["verify"], &[]);
     assert!(drift(&before) > 0, "{before:#}");
     let (_, out) = p.json(&["compile"], &["--write-rules"]);
     assert_eq!(out["schema"], "pcbc.compile/2");
@@ -384,12 +384,12 @@ fn compile_writes_rules_that_leave_no_drift() {
     assert_eq!(out["canary"].as_str().unwrap(), pcbc_verify::rules::rules_of(&dru[begin..]).unwrap()[0].0);
     assert_eq!(std::fs::read_to_string(p.dir.join(".pcbc/rules.last")).unwrap().trim(), out["block"]["sha"].as_str().unwrap());
     assert!(p.dir.join(".pcbc/compile/prev/buck.kicad_dru").exists() && p.dir.join(".pcbc/compile/prev/buck.kicad_pro").exists());
-    let (code, after) = p.json(&["verify"], &["--fast"]);
+    let (code, after) = p.json(&["verify"], &[]);
     assert_eq!(drift(&after), 0, "{:#?}", after["facts"]);
     assert!(!after["rules_outside"].as_array().unwrap().is_empty(), "the arm's own rules are listed as the owner's");
     assert_eq!(code, if after["ok"] == true { 0 } else { 1 });
-    let record: serde_json::Value = serde_json::from_slice(&std::fs::read(p.dir.join(".pcbc/verify/fast.json")).unwrap()).unwrap();
-    assert_eq!(record["schema"], "pcbc.verify/2");
+    let record: serde_json::Value = serde_json::from_slice(&std::fs::read(p.dir.join(".pcbc/verify/record.json")).unwrap()).unwrap();
+    assert_eq!(record["schema"], "pcbc.verify/3");
     assert_eq!(record["physics"], "buck.physics.star");
     assert_eq!(record["stamp"], after["stamp"]);
     let lens = std::fs::read_to_string(p.dir.join(".pcbc/verify/board.lines")).unwrap();
@@ -417,18 +417,18 @@ fn verify_without_a_project_is_a_fact() {
 }
 
 /// `pcbc verify` takes the project and its physics file (§32.10): `<stem>.physics.star` beside the project file, or
-/// `--physics`; on a project with no board it says so (`project.missing`) after the physics file and the circuit
-/// load, so the record names both.
+/// `--physics`; on a project with no board it says so (`project.missing`, beside the stand-in's `arbiter.no_kicad`)
+/// after the physics file and the circuit load, so the record names both.
 #[test]
 fn verify_takes_the_project_and_its_physics_file() {
     let p = Project::given("buck").with_parts().with_physics("buck.gate.physics.star");
-    let (code, doc) = p.json(&["verify"], &["--fast"]);
+    let (code, doc) = p.json(&["verify"], &[]);
     assert_eq!(code, 1);
-    assert_eq!((doc["schema"].as_str(), doc["physics"].as_str()), (Some("pcbc.verify/2"), Some("buck.physics.star")));
+    assert_eq!((doc["schema"].as_str(), doc["physics"].as_str()), (Some("pcbc.verify/3"), Some("buck.physics.star")));
     assert_eq!(doc["circuit"]["record"], "equal");
     assert_eq!(doc["circuit"]["parts"], 13);
     let codes: Vec<&str> = doc["facts"].as_array().unwrap().iter().filter(|f| f["severity"] == "error").map(|f| f["code"].as_str().unwrap()).collect();
-    assert_eq!(codes, ["project.missing"], "{doc:#}");
+    assert_eq!(codes, ["arbiter.no_kicad", "project.missing"], "{doc:#}");
 }
 
 /// The project's `.kicad_pro` bytes.
@@ -570,7 +570,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
-/// Acceptance R 12: on a project in a git repository, fast verify, check, compile and `compile --write-rules` leave
+/// Acceptance R 12: on a project in a git repository, verify, check, compile and `compile --write-rules` leave
 /// `git status --porcelain` empty but for the two project files the owner asked compile to write: everything pcbc
 /// keeps (the circuit's cache, the records, `rules.last`, `limits.md`) is under `.pcbc/`, which ignores itself.
 #[test]
@@ -579,18 +579,18 @@ fn pcbc_leaves_git_status_clean_but_for_what_it_was_asked_to_write() {
     git(&p.dir, &["init", "-q"]);
     git(&p.dir, &["add", "-A"]);
     git(&p.dir, &["commit", "-q", "-m", "the owner's project"]);
-    p.json(&["verify"], &["--fast"]);
+    p.json(&["verify"], &[]);
     p.json(&["check"], &[]);
     p.json(&["compile"], &[]);
     assert_eq!(git(&p.dir, &["status", "--porcelain"]), "");
-    assert!(p.dir.join(".pcbc/circuit.net").exists() && p.dir.join(".pcbc/verify/fast.json").exists());
+    assert!(p.dir.join(".pcbc/circuit.net").exists() && p.dir.join(".pcbc/verify/record.json").exists());
     assert_eq!(std::fs::read_to_string(p.dir.join(".pcbc/.gitignore")).unwrap(), "*\n");
     p.json(&["compile"], &["--write-rules"]);
     assert_eq!(git(&p.dir, &["status", "--porcelain"]), " M buck.kicad_dru\n M buck.kicad_pro\n");
     assert!(p.dir.join(".pcbc/rules.last").exists() && p.dir.join(".pcbc/compile/limits.md").exists());
 }
 
-/// Acceptance R 7: full verify with a kicad-cli that reports another version than the pin is `arbiter.no_kicad`
+/// Acceptance R 7: verify with a kicad-cli that reports another version than the pin is `arbiter.no_kicad`
 /// carrying `ext.unpinned`'s message, and the arbiter's verdicts are not checked.
 #[test]
 fn an_unpinned_kicad_is_no_arbiter() {

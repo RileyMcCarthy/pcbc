@@ -76,7 +76,7 @@ impl Kicad {
         let mut cli = KicadCli::find_pinned().map_err(|f| {
             Box::new(Fact::error(
                 "arbiter.no_kicad",
-                format!("{}: full verify cannot run KiCad, so every verdict the arbiter gives is not checked", f.message),
+                format!("{}: verify cannot run KiCad, so every verdict the arbiter gives is not checked", f.message),
             ))
         })?;
         cli.timeout = timeout;

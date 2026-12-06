@@ -20,7 +20,8 @@ validating our designs meet these inputs. It should essentially be specs of the 
 
 So: **the physics spec is the main input**; the design (schematic and layout decisions) is how the AI meets it; every
 check exists to show the design meets the spec; known and proven tools do the checking wherever they exist, and pcbc builds
-only what is missing. Two speeds: a fast loop the AI iterates in, and full validation runs that prove the spec.
+only what is missing. Two speeds: a fast loop the AI iterates in, and full validation runs that prove the spec
+(amended by §0.10).
 
 Owner, 2026-10-23: *"pcbc is a language for describing pcbs using physics fundamentally and uses checks to ensure
 physics are met. this way if well defined the tools make it easy for AI to iterate and produce boards."* On tools:
@@ -101,9 +102,10 @@ replaced by a silent default.
   (`docs/schematic-layout.md`). It is cosmetic and it works.
 - **Custom checks that a KiCad DRC rule can express move into generated DRC rules**, so KiCad is the single judge of
   geometry (§3).
-- **Fast inner loop, full verdict at commit**: the cheap checks (lengths, closed-form impedance, resistance) run on every
-  AI change in milliseconds; the full verdict (KiCad fill and DRC, SPICE, solvers) runs at commit and at the end. A large
-  board needs an incremental build so that commit stays usable (the waist board's preview reruns the whole route).
+- **Fast inner loop, full verdict at commit** (amended by §0.10): the cheap checks (lengths, closed-form impedance,
+  resistance) run on every AI change in milliseconds; the full verdict (KiCad fill and DRC, SPICE, solvers) runs at
+  commit and at the end. A large board needs an incremental build so that commit stays usable (the waist board's
+  preview reruns the whole route).
 
 ### 0.4b Owner decisions on the audit (2026-10-24)
 
@@ -249,7 +251,7 @@ board, was never measured, so it is built first and measured before anything els
     project's own copies is a reported fact.
   - pcbc's physics checks measure the copper.
   - Model claims are never verdicts: the false-claim rate was 0.75 per run in every arm.
-- **Two speeds:**
+- **Two speeds** (amended by §0.10):
   - `pcbc verify --fast`: the Rust judge's rules and closed-form physics on the `.kicad_pcb`, in milliseconds.
   - full: isolated KiCad DRC/ERC/parity with refilled zones; later ngspice and openEMS; fab; a `--baseline` verdict
     difference as the commit gate.
@@ -357,6 +359,28 @@ properties? is it a file that is generated from kicad schematic and we define pr
   wx window opened by the plugin, since KiCad lets no plugin add a page inside its own windows. KiCad 11's macOS build
   bundles wxWidgets but no Python or wxPython, so the plugin's environment needs wxPython from PyPI, with the owner's
   approval of that download.
+
+### 0.10 One verify (2026-11-29)
+
+The owner decided on 2026-11-29 that `pcbc verify` has one mode, and that the Rust judge stays as a phase of it. This
+amends the two speeds of §0, §0.4 and §0.8.
+
+- **What verify is.** One run: the project and KiCad's export of its circuit; the physics file and its parts checked and
+  compiled; the board read, held to the circuit, and judged by the Rust judge's rules and the closed-form physics on
+  its saved fills; drift. Then the arbiter: KiCad's ERC, DRC and sheet-to-board parity on an isolated copy under the
+  compiled rules, KiCad's parity held to pcbc's, and the board judged again on KiCad's refill, each verdict KiCad moved
+  listed with its cause. Without the pinned kicad-cli the run says `arbiter.no_kicad`, is never ok, and gives the
+  verdicts on the saved fills (docs/rust-architecture.md §25.10).
+- **What is given up:**
+  - the board's verdict in milliseconds: the judge alone took 0.3 s on buck and 0.5 s on MaD_Edge, and the one verify
+    takes 4.2 s and 8.7 s (measured 2026-11-29 on copies, with the pinned KiCad);
+  - a clean exit without the pinned KiCad, the commit gate's included: the judge alone needed only the circuit's
+    export, and another kicad-cli build was a warning;
+  - the window's fast checks: its one Check takes seconds, and judges KiCad's live board itself, so no unsaved board
+    edit is judged apart (docs/rust-architecture.md §37.17).
+- **The loop that remains:** `pcbc check` and `compile` judge the physics file on the circuit in milliseconds, from the
+  circuit's cache; `pcbc verify` judges the board in seconds; `--baseline` stays the commit gate (§0.8), on the
+  pinned KiCad.
 
 ### 0.5 Open items (2026-10-23)
 

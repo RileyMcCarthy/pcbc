@@ -1,6 +1,7 @@
 {
   "c3_usb.gate-h2h-land.physics.star": {
     "facts": {
+      "arbiter.no_kicad": 1,
       "arbiter.rules_differ": 1,
       "arbiter.setting_differs": 26,
       "hygiene.fiducial": 3,
@@ -132,6 +133,7 @@
   },
   "c3_usb.gate.physics.star": {
     "facts": {
+      "arbiter.no_kicad": 1,
       "arbiter.rules_differ": 1,
       "arbiter.setting_differs": 26,
       "hygiene.fiducial": 3,
@@ -264,6 +266,7 @@
   },
   "c3_usb.physics.star": {
     "facts": {
+      "arbiter.no_kicad": 1,
       "arbiter.rules_differ": 1,
       "arbiter.setting_differs": 22,
       "hygiene.fiducial": 3,

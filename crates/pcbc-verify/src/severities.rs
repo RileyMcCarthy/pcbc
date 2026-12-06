@@ -58,7 +58,7 @@ pub const DRC: &[Check] = &[
     c(
         "footprint_symbol_field_mismatch",
         "warning",
-        "a symbol field the footprint carries otherwise decides no verdict: the BOM takes a part's fields from its entry (§32.3.2), so fast parity's parity.field is a warning, and KiCad's is held to it (§32.7)",
+        "a symbol field the footprint carries otherwise decides no verdict: the BOM takes a part's fields from its entry (§32.3.2), so pcbc's parity.field is a warning, and KiCad's is held to it (§32.7)",
     ),
     c("footprint_symbol_mismatch", "error", PARITY),
     c("footprint_type_mismatch", "error", "the CPL takes a part's SMD or through-hole type from its footprint's attribute"),

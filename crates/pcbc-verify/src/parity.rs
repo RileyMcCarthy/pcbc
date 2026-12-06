@@ -1,6 +1,6 @@
 //! Parity (docs/rust-architecture.md §32.7): the board against the circuit, KiCad's export of the sheet, as KiCad's own
-//! `--schematic-parity` compares them, so full mode holds the two to each other (`full`, `verify.parity_differs`).
-//! The board's footprints are matched to the sheet's symbols by Reference, as KiCad matches them.
+//! `--schematic-parity` compares them, so verify holds the two to each other (`differs`, `verify.parity_differs`). The
+//! board's footprints are matched to the sheet's symbols by Reference, as KiCad matches them.
 //!
 //! - Each symbol (a part, or a mechanical symbol with no pin): its footprint missing (`parity.part_missing`); the
 //!   footprint's `lib_id`, Value and DNP and BOM flags against the symbol's (`parity.footprint_field`, `parity.value`,
@@ -482,7 +482,7 @@ fn subject_reference(on: &str, code: &str) -> String {
     }
 }
 
-/// The fast code a finding of KiCad's schematic parity is (§32.7's map), by its type and message, and what it stands
+/// The pcbc code a finding of KiCad's schematic parity is (§32.7's map), by its type and message, and what it stands
 /// on: the pad (`U1.5`) for `parity.pad_net` and `parity.pin_without_pad`, else the Reference; None for a finding the
 /// map does not hold. `parity.part_extra` and `parity.board_only_attr` are KiCad's one `extra_footprint` (the second is
 /// extra with no pad on a net), so both are the class `parity.part_extra` here.
@@ -515,11 +515,11 @@ pub fn kicad_code(f: &crate::kicad::Finding) -> Option<(String, &'static str)> {
     Some((on, code))
 }
 
-/// The class a fast parity fact stands in, and what it stands on (its first item: a pad for the pad codes, else a
+/// The class a fact of pcbc's parity stands in, and what it stands on (its first item: a pad for the pad codes, else a
 /// Reference), for the codes KiCad's parity also reports: the footprint-only codes (`parity.footprint_path`,
 /// `parity.footprint`, `parity.pad_gap`, the overrides, the stackup) and a board-only part KiCad does not read are not
 /// compared.
-fn fast_class(f: &Fact) -> Option<(String, &'static str)> {
+fn pcbc_class(f: &Fact) -> Option<(String, &'static str)> {
     let code = match f.code.as_str() {
         "parity.pad_net" => "parity.pad_net",
         "parity.pin_without_pad" => "parity.pin_without_pad",
@@ -535,25 +535,25 @@ fn fast_class(f: &Fact) -> Option<(String, &'static str)> {
     Some((f.items.first()?.clone(), code))
 }
 
-/// `verify.parity_differs` (E): KiCad's parity and fast's held to each other through §32.7's map finding by finding:
-/// for each (pad or Reference, fast code) the two report a different number of times, one fact naming what each said;
+/// `verify.parity_differs` (E): KiCad's parity and pcbc's held to each other through §32.7's map finding by finding:
+/// for each (pad or Reference, pcbc code) the two report a different number of times, one fact naming what each said;
 /// and one for each KiCad finding the map does not hold. Two methods disagreeing is never resolved for either: the run
 /// fails until they agree.
-pub fn differs(fast: &[Fact], kicad: &[crate::kicad::Finding]) -> Vec<Fact> {
+pub fn differs(pcbc: &[Fact], kicad: &[crate::kicad::Finding]) -> Vec<Fact> {
     let mut theirs: BTreeMap<(String, &str), Vec<&crate::kicad::Finding>> = BTreeMap::new();
     let mut out = Vec::new();
     for k in kicad {
         match kicad_code(k) {
             Some(key) => theirs.entry(key).or_default().push(k),
             None => out.push(
-                Fact::error("verify.parity_differs", format!("KiCad's parity reports {} and fast parity has no code for it (§32.7's map holds none)", k.words()))
+                Fact::error("verify.parity_differs", format!("KiCad's parity reports {} and pcbc's parity has no code for it (§32.7's map holds none)", k.words()))
                     .items(k.items.iter().filter_map(|(_, _, u)| u.clone())),
             ),
         }
     }
     let mut ours: BTreeMap<(String, &str), Vec<&Fact>> = BTreeMap::new();
-    for f in fast {
-        if let Some(key) = fast_class(f) {
+    for f in pcbc {
+        if let Some(key) = pcbc_class(f) {
             ours.entry(key).or_default().push(f);
         }
     }
@@ -570,7 +570,7 @@ pub fn differs(fast: &[Fact], kicad: &[crate::kicad::Finding]) -> Vec<Fact> {
             Fact::error(
                 "verify.parity_differs",
                 format!(
-                    "on {on}, fast parity reports [{code}] {} and KiCad's parity reports {}",
+                    "on {on}, pcbc's parity reports [{code}] {} and KiCad's parity reports {}",
                     said(fs.len(), fs.iter().map(|f| f.message.as_str()).collect::<Vec<_>>().join("; ")),
                     said(ks.len(), ks.iter().map(|k| k.words()).collect::<Vec<_>>().join("; "))
                 ),

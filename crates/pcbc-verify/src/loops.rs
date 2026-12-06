@@ -1,9 +1,9 @@
 //! V7 (docs/rust-architecture.md §25.8): a `Loop`'s inductance on a model's board. The read board (its pads as
-//! placed, its tracks, arcs and vias, and its fills: the saved ones in fast mode, KiCad's refill in full) becomes
-//! `pcbc_physics::loop_measure`'s board, and the loop is measured there: each net step the shortest route through its
-//! copper on the loop's side of the plane, each part step a bar between pad centres, the number withheld past
-//! `DISPLACED_MAX` of displaced return. The measure is an upper bound (measured +12 to +19 % against openEMS), so its
-//! interval is [L / 1.19, L] (§25.7).
+//! placed, its tracks, arcs and vias, and its fills: the saved ones, or KiCad's refill once the arbiter has refilled
+//! them) becomes `pcbc_physics::loop_measure`'s board, and the loop is measured there: each net step the shortest route
+//! through its copper on the loop's side of the plane, each part step a bar between pad centres, the number withheld
+//! past `DISPLACED_MAX` of displaced return. The measure is an upper bound (measured +12 to +19 % against openEMS), so
+//! its interval is [L / 1.19, L] (§25.7).
 
 use pcbc_judge::Judge;
 use pcbc_kicad::KicadBoard;

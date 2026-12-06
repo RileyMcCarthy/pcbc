@@ -9,7 +9,7 @@
 //!   (§25.20 question 13): the distance is the mask opening's edge's, so the centre stands the opening's radius further
 //!   in (`hygiene.fiducial`).
 //! - Track angles, the bend and pad entry are the judge's (`judge.angle`, `judge.bend`, `judge.entry`); silk is KiCad's
-//!   DRC in full mode (its silk and text checks are errors, §25.9.3).
+//!   DRC on the arbiter's copy (its silk and text checks are errors, §25.9.3).
 
 use pcbc_geom::Shape;
 use pcbc_judge::Judge;

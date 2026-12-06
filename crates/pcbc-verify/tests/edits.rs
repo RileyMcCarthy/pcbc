@@ -5,20 +5,21 @@ mod common;
 
 use pcbc_ext::Workspace;
 use pcbc_model::{Property, Status};
-use pcbc_verify::{Judged, Verified};
+use pcbc_verify::Verified;
 use std::path::PathBuf;
 
 fn corpus_physics(name: &str) -> PathBuf {
     common::root().join("tests/corpus/h2h-2026-11").join(name)
 }
 
-/// The corpus project `board`/`arm` verified fast under the physics file `physics`, on a copy.
+/// The corpus project `board`/`arm` verified without KiCad under the physics file `physics`, on a copy.
 fn clean(physics: &str, board: &str, arm: &str) -> Verified {
     let ws = common::project_copy(board, arm);
-    pcbc_verify::verify(ws.path(), Some(&corpus_physics(physics)), Judged::Fast, &common::fast_opts(board, arm))
+    pcbc_verify::verify(ws.path(), Some(&corpus_physics(physics)), common::no_kicad(), &common::cached_opts(board, arm))
 }
 
-/// The corpus project `board`/`arm`, its board text edited by `edit`, verified fast under the physics file `spec`.
+/// The corpus project `board`/`arm`, its board text edited by `edit`, verified without KiCad under the physics file
+/// `spec`.
 fn edited(spec: &str, board: &str, arm: &str, edit: impl Fn(&str) -> String) -> (Workspace, Verified) {
     let ws = common::project_copy(board, arm);
     let name = format!("{board}.kicad_pcb");
@@ -26,7 +27,7 @@ fn edited(spec: &str, board: &str, arm: &str, edit: impl Fn(&str) -> String) -> 
     let new = edit(&text);
     assert_ne!(new, text, "the edit changes the board");
     ws.write(&name, new.as_bytes()).unwrap();
-    let v = pcbc_verify::verify(ws.path(), Some(&corpus_physics(spec)), Judged::Fast, &common::fast_opts(board, arm));
+    let v = pcbc_verify::verify(ws.path(), Some(&corpus_physics(spec)), common::no_kicad(), &common::cached_opts(board, arm));
     (ws, v)
 }
 

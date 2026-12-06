@@ -2,7 +2,7 @@
 """Records what `test_shim.py` reads (`fixtures/`), from the pinned KiCad and pcbc on a scratch copy of buck kicad-r1:
 `GetOpenDocuments`, compile's `--write-rules` document, and with the project open `GetBoardDesignRules`,
 `GetNetClasses`, the patterns of `GetNetClassAssignments` and `GetNetClassForNets` on the nets compile sizes; then pcbc's
-live record (`pcbc verify --board … --fast`) and KiCad's DRC task result under the rules compile wrote; and what the
+live record (`pcbc verify --board …`) and KiCad's DRC task result under the rules compile wrote; and what the
 window's tests read (`record_window`). Run it by hand, under heavy.py, with PCBC_LIVE=1; it refuses another kicad-cli
 than the pin's."""
 import json
@@ -39,15 +39,14 @@ def record_window(work):
         out.append(("labels", actions.items(s.client, sheet, ["KOT_SCH_GLOBAL_LABEL"])))
         out.append(("wires", actions.items(s.client, sheet, ["KOT_SCH_LINE"])))
         out.append(("symbols", [x for x in actions.items(s.client, sheet, ["KOT_SCH_SYMBOL"]) if shim.reference(x["item"].get("reference_field")) in ("L1", "U1")]))
-        fast_live(s.client, d)
+        live_record(s.client, d)
     out.append(("show", flows.run_pcbc(shim.show_command(server.PCBC, d, shim.empty_scope()), "spec show")))
     return out
 
 
-def fast_live(client, d):
-    """The record the fixtures hold (`verify_live`, and the verdicts of `show`): pcbc's fast verify of the live board,
-    as P2's Verify physics ran it when they were recorded. The window's Check is verify's full mode
-    (docs/window-redesign.md decision 1); the fixtures stay as recorded, so the tests' hand-read values hold."""
+def live_record(client, d):
+    """The record the fixtures hold (`verify_live`, and the verdicts of `show`): pcbc's verify of the live board, as the
+    window's Check runs it (docs/window-redesign.md decision 1)."""
     import actions
     import flows
     import shim
@@ -55,7 +54,7 @@ def fast_live(client, d):
     path, stem, board = flows.window_board(client, d)
     flows.own_dir(path)
     flows.write_atomic(os.path.join(path, shim.live_board(stem)), actions.board_text(client, board))
-    return flows.run_pcbc([server.PCBC, "verify", path, "--board", shim.live_board(stem), "--fast", "--record-dir", shim.LIVE_RECORD_DIR, "--json"], "verify")
+    return flows.run_pcbc([server.PCBC, "verify", path, "--board", shim.live_board(stem), "--record-dir", shim.LIVE_RECORD_DIR, "--json"], "verify")
 
 
 def main():
@@ -85,7 +84,7 @@ def main():
             effective = actions.net_classes_for_nets(s.client, shim.class_nets(compiled))
             flows.own_dir(path)
             flows.write_atomic(os.path.join(path, shim.live_board(stem)), actions.board_text(s.client, board))
-            record = fast_live(s.client, path)
+            record = live_record(s.client, path)
             drc = actions.run_drc(s.client, board)
         window = record_window(work)
         for name, value in [("open_documents", docs), ("verify_live", record), ("drc_result", drc), ("compile", compiled), ("board_rules", live),

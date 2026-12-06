@@ -323,8 +323,9 @@ fn field_lock(row: &Row, text: &str, field: &pcbc_lang::table::Field) -> Option<
 }
 
 /// The last verify record of the project under this physics file (§34.3.3's verdict column): of the plugin's live
-/// records (`LIVE_RECORD_DIR`) and the model's saved ones (`RECORD_DIR`), fast or full, the one written last that is a
-/// `pcbc.verify/2` record of the physics file's name; with where it came from, and whether it judged another closure.
+/// record (`LIVE_RECORD_DIR`) and the model's saved one (`RECORD_DIR`), the one written last that is a record of this
+/// pcbc's shape (`pcbc_verify::record::SCHEMA`) and of the physics file's name; with where it came from, and whether
+/// it judged another closure.
 struct Judged {
     doc: serde_json::Value,
     file: String,
@@ -334,12 +335,10 @@ struct Judged {
     at: Option<u64>,
 }
 
-/// The verify records the verdict column reads, each with what it is: the plugin's live ones, then the model's.
-fn verdict_records() -> Vec<(String, &'static str)> {
+/// The verify records the verdict column reads, each with what it is: the plugin's live one, then the model's.
+fn verdict_records() -> [(String, &'static str); 2] {
     [(pcbc_verify::record::LIVE_RECORD_DIR, "live"), (pcbc_verify::record::RECORD_DIR, "saved")]
-        .into_iter()
-        .flat_map(|(sub, record)| ["fast", "full"].map(|mode| (format!("{sub}/{mode}.json"), record)))
-        .collect()
+        .map(|(dir, record)| (format!("{dir}/{}", pcbc_verify::record::RECORD_FILE), record))
 }
 
 fn last_record(read: &Read) -> Option<Judged> {
@@ -406,7 +405,7 @@ fn row_verdicts(judged: Option<&Judged>, row: &Row) -> serde_json::Value {
             })
         })
         .collect();
-    serde_json::json!({ "record": j.record, "mode": j.doc["mode"], "stale": j.stale, "of": verdicts })
+    serde_json::json!({ "record": j.record, "stale": j.stale, "of": verdicts })
 }
 
 /// Whether a fact is about a row's statement: about a requirement it states, about the board for `Board`, or standing
@@ -544,7 +543,7 @@ pub fn show(at: &Path, physics: Option<&Path>, scope: &Scope, json: bool) -> Exi
             "kicad_rules": rules,
             "circuit": circuit_json(&read.opened.project, &read.circuit, record),
             "verdicts": judged.as_ref().map(|j| serde_json::json!({
-                "file": j.file, "record": j.record, "mode": j.doc["mode"], "closure": j.doc["closure"], "stale": j.stale,
+                "file": j.file, "record": j.record, "closure": j.doc["closure"], "stale": j.stale,
                 "board": j.doc["board"], "at": j.at, "timing_ms": j.doc["timing_ms"],
             })),
             "statements": out,
@@ -575,7 +574,7 @@ pub fn show(at: &Path, physics: Option<&Path>, scope: &Scope, json: bool) -> Exi
         }
         let verdicts = judged.as_ref().map_or_else(
             || "none".to_string(),
-            |j| format!("{} ({} {}){}", j.file, j.record, j.doc["mode"].as_str().unwrap_or(""), if j.stale { ", stale" } else { "" }),
+            |j| format!("{} ({}){}", j.file, j.record, if j.stale { ", stale" } else { "" }),
         );
         println!(
             "closure {}; {} of {} field(s) editable; KiCad's rules {}; record {}; verdicts {verdicts}",

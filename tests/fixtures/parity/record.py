@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Record KiCad's sheet-to-board parity on probe boards (docs/rust-architecture.md §32.7): the known answers fast parity
-is held to, case by case. An answer by any other kicad-cli than the pin is refused.
+"""Record KiCad's sheet-to-board parity on probe boards (docs/rust-architecture.md §32.7): the known answers pcbc's
+parity is held to, case by case. An answer by any other kicad-cli than the pin is refused.
 
 usage: record.py <run directory>
 
@@ -232,7 +232,7 @@ def kicad(work, args):
 def main():
     run = os.path.abspath(sys.argv[1])
     v = subprocess.run([KICAD_CLI, "version", "--format", "about"], capture_output=True, text=True).stdout
-    version = next((l.split("Version: ", 1)[1].split(",")[0].strip() for l in v.splitlines() if "Version: " in l), "")
+    version = next((line.split("Version: ", 1)[1].split(",")[0].strip() for line in v.splitlines() if "Version: " in line), "")
     if version != PINNED:
         sys.exit(f"kicad-cli at {KICAD_CLI} is {version!r}, not the pin {PINNED}: nothing is recorded")
     splices = {}

@@ -134,24 +134,24 @@ def live_board(stem):
 # The pcbc commands.
 
 
-# pcbc verify's phases as the run strip names them (`verify --progress`, pcbc_verify::PHASES_FULL and PHASES_FAST),
-# each the key of its time in the record's `timing_ms`.
+# pcbc verify's phases as the run strip names them (`verify --progress`, pcbc_verify::PHASES), each the key of its time
+# in the record's `timing_ms`.
 PHASE_WORDS = {
     "circuit": "the circuit from KiCad's netlist export",
     "load": "loading the physics file",
     "read": "reading the board",
-    "fast": "judging the board",
+    "judge": "judging the board",
     "copy": "pcbc's copy of the project for KiCad",
     "kicad.erc": "KiCad ERC on pcbc's copy",
     "kicad.drc": "KiCad DRC on pcbc's copy (zones refilled)",
-    "full": "judging the board again on KiCad's refill",
-    "verdicts": "the verdicts",
+    "refill": "judging the board again on KiCad's refill",
 }
 
 
-# The steps a finished Check's time is told by, in the order they ran, as E's done line names them.
-TIMING_WORDS = {"board": "board", "circuit": "circuit", "load": "load", "read": "read", "fast": "judge", "copy": "copy",
-                "kicad.erc": "KiCad ERC", "kicad.drc": "KiCad DRC", "full": "judge on the refill", "verdicts": "verdicts",
+# The steps a finished Check's time is told by, in the order they ran, as E's done line names them. `verdicts` is a run
+# with no arbiter (`arbiter.no_kicad`): its verdicts on the saved fills, after `judge`.
+TIMING_WORDS = {"board": "board", "circuit": "circuit", "load": "load", "read": "read", "judge": "judge", "copy": "copy",
+                "kicad.erc": "KiCad ERC", "kicad.drc": "KiCad DRC", "refill": "judge on the refill", "verdicts": "verdicts",
                 "verify": "pcbc verify"}
 
 
@@ -1190,12 +1190,10 @@ def counts_line(c, recorded=True):
 
 def record_line(record):
     """E's first line (§2 Record line): which record the verdicts come from, when it was written and whether it still
-    holds; a record of the model's own verify, or of fast mode, says so."""
+    holds; a record of the model's own verify says so."""
     if not record:
         return "Verdicts: none yet (no Check of this physics file)"
     what = "Check · live board, saved sheet and project" if record.get("record") == "live" else "pcbc verify · saved board, sheet and project"
-    if record.get("mode") and record.get("mode") != "full":
-        what += f" ({record['mode']})"
     return f"Verdicts: {what} · {record.get('at') or 'time unknown'} · {RECORD_SAID.get(record.get('fresh'), record.get('fresh'))}"
 
 
@@ -1519,7 +1517,7 @@ def state_doc(raw):
         "editor": raw.get("editor", "pcb"),
         "scope": {"nets": scope["nets"], "pads": scope["pads"], "parts": scope["parts"], "text": scope_line(scope)},
         "ui": raw.get("ui") or {"tab": "requirements", "selected": None, "filter": "all", "page": None},
-        "record": None if not verdicts else {"file": verdicts.get("file"), "at": raw.get("record_at"), "fresh": fresh, "record": verdicts.get("record"), "mode": verdicts.get("mode")},
+        "record": None if not verdicts else {"file": verdicts.get("file"), "at": raw.get("record_at"), "fresh": fresh, "record": verdicts.get("record")},
         "counts": counts(reqs, raw.get("record")),
         "attention": attention_doc(raw.get("attention") or []),
         "file_errors": [fact_line(f) for f in show.get("unbound", [])],

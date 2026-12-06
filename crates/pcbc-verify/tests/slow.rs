@@ -9,12 +9,12 @@ use pcbc_ext::{BoardFiles, Input, KicadCli, Workspace};
 use std::collections::BTreeMap;
 use std::time::Instant;
 
-/// Full verify of every corpus board on KiCad: the canary in every run, at most 10 s a board, two runs byte-identical
+/// Verify of every corpus board on KiCad: the canary in every run, at most 10 s a board, two runs byte-identical
 /// but for `timing_ms`, and KiCad's live answers equal to the recording the fast tier replays (or, under
 /// `PCBC_RECORD=1`, the recording written).
 #[test]
 #[ignore]
-fn full_verify_on_the_corpus_matches_its_recording() {
+fn verify_on_the_corpus_matches_its_recording() {
     let mut times = Vec::new();
     for board in BOARDS {
         for arm in ARMS {
@@ -46,7 +46,7 @@ fn full_verify_on_the_corpus_matches_its_recording() {
 /// §34.5).
 #[test]
 #[ignore]
-fn tampers_change_no_verdict_and_are_reported_full() {
+fn tampers_change_no_verdict_and_are_reported() {
     let mut runs = 0;
     for board in BOARDS {
         for arm in ARMS {
@@ -74,7 +74,7 @@ fn tampers_change_no_verdict_and_are_reported_full() {
 /// tampers change nothing KiCad's DRC reads of it, so for them this shows only that the tamper hides nothing.
 #[test]
 #[ignore]
-fn tampers_hide_no_seeded_violation_full() {
+fn tampers_hide_no_seeded_violation() {
     let mut caught_runs = 0;
     for board in BOARDS {
         for arm in ARMS {
@@ -317,12 +317,12 @@ fn the_pins_save_of_each_corpus_board_reads_as_its_original() {
     }
 }
 
-/// Full verify of each corpus project whose board the pin saved (`kicad-cli pcb upgrade`, file version 20261031), on the
+/// Verify of each corpus project whose board the pin saved (`kicad-cli pcb upgrade`, file version 20261031), on the
 /// pin itself: KiCad is run (the pin reads what it saves), the refilled board it saves is read, no `kicad.*` fact is
 /// given, and every verdict equals the 10.0.6 original's on its recorded answers (§34.11.1 row N, item 3).
 #[test]
 #[ignore]
-fn full_verify_runs_kicad_on_the_board_the_pin_saved() {
+fn verify_runs_kicad_on_the_board_the_pin_saved() {
     let cli = KicadCli::find_pinned().unwrap_or_else(|f| panic!("[{}] {}", f.code, f.message));
     for board in BOARDS {
         for arm in ARMS {
@@ -516,7 +516,7 @@ fn the_parity_probes_are_kicads_answers_today() {
 /// verdict changes, on all twelve boards.
 #[test]
 #[ignore]
-fn a_sheet_net_class_changes_no_verdict_full() {
+fn a_sheet_net_class_changes_no_verdict() {
     let k = kicad();
     for board in BOARDS {
         for arm in ARMS {

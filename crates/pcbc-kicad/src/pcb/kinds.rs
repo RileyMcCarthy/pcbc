@@ -501,7 +501,7 @@ pub static VIA: Kind = Kind {
     repeats: &["custom_property"],
 };
 
-const FILL_PARAMETER: &str = "a fill parameter: fast judges the saved fill, full the fill KiCad computes from it";
+const FILL_PARAMETER: &str = "a fill parameter: KiCad's refill computes the fill from it; the saved fill is read as saved";
 
 pub static ZONE: Kind = Kind {
     name: "zone",

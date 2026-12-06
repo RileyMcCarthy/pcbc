@@ -163,8 +163,9 @@ class Live(unittest.TestCase):
 
     def test_the_live_board_reads_as_its_file_save(self):
         """Item 3: pcbc gives `SaveDocumentToString`'s board the verify result it gives a file save of the same board (the
-        whole record but for the board read, the stamp, the timings, the cache, and each board place's line), and
-        `board.lines` of the two are equal (nothing changed between them)."""
+        whole record but for the board read, the stamp, the timings, the cache, the shas of the board's file in KiCad's
+        run and of KiCad's outputs, which hold the board's bytes, and each board place's line), and `board.lines` of the
+        two are equal (nothing changed between them)."""
         save = PB["common.commands.project_commands_pb2"].SaveDocument
         types = PB["common.types.base_types_pb2"]
         for stem in PROJECTS:
@@ -174,14 +175,19 @@ class Live(unittest.TestCase):
                 s.client.call(save(document=types.DocumentSpecifier(type=types.DOCTYPE_PCB, board_filename=f"{stem}.kicad_pcb")))
                 flows.own_dir(d)
                 flows.write_atomic(os.path.join(d, shim.live_board(stem)), actions.board_text(s.client, f"{stem}.kicad_pcb"))
-            _, saved, err = pcbc("verify", d, "--fast", "--json")
-            _, live, err2 = pcbc("verify", d, "--fast", "--board", shim.live_board(stem), "--record-dir", shim.LIVE_RECORD_DIR, "--json")
+            _, saved, err = pcbc("verify", d, "--json")
+            _, live, err2 = pcbc("verify", d, "--board", shim.live_board(stem), "--record-dir", shim.LIVE_RECORD_DIR, "--json")
             saved, live = json.loads(saved), json.loads(live)
             self.assertNotEqual(saved["board"]["sha"], live["board"]["sha"], f"{stem}: the string is not the file's bytes (§34.1)")
             for doc in (saved, live):
                 for k in ("board", "stamp", "timing_ms"):
                     doc.pop(k)
                 doc["circuit"].pop("cached")
+                for f in doc["arbiter"]["files"]:
+                    if f["name"] == f"{stem}.kicad_pcb":
+                        for k in ("project_sha", "run_sha"):
+                            f.pop(k)
+                doc["arbiter"].pop("outputs")
             self.assertNotEqual(saved, live, f"{stem}: the board places' lines differ between the string and the file")
             self.assertEqual(unlined(saved), unlined(live), stem)
             with open(os.path.join(d, ".pcbc/verify/board.lines"), encoding="utf-8") as a, open(os.path.join(d, ".pcbc/verify/live/board.lines"), encoding="utf-8") as b:
@@ -311,14 +317,14 @@ class Live(unittest.TestCase):
 
     def test_check_writes_no_project_file_and_starts_no_drc_task(self):
         """§34.6 and the headless half of item 10, for the one Check (docs/window-redesign.md decision 1): it leaves the
-        sha-256 of every project file, and the model's `.pcbc/verify/fast.json` and `board.lines`, as they were; its
-        record (full) goes to `.pcbc/verify/live/`, of the live board; KiCad's DRC runs on pcbc's copy, never as a task
-        in KiCad, so no marker reaches the open board. Its times, headless, with the circuit cache cold, then warm."""
+        sha-256 of every project file, and the model's `.pcbc/verify/record.json` and `board.lines`, as they were; its
+        record goes to `.pcbc/verify/live/`, of the live board, judged by the arbiter; KiCad's DRC runs on pcbc's copy,
+        never as a task in KiCad, so no marker reaches the open board. Its times, headless, twice: each within 10 s, the
+        owner's bound for buck (2026-11-30). The arbiter exports its own circuit, so no run reads the circuit's cache."""
         d = project("buck", self.work)
-        pcbc("verify", d, "--fast", "--json")
-        files = ["buck.kicad_pcb", "buck.kicad_pro", "buck.kicad_prl", "buck.kicad_sch", ".pcbc/verify/fast.json", ".pcbc/verify/board.lines"]
+        pcbc("verify", d, "--json")
+        files = ["buck.kicad_pcb", "buck.kicad_pro", "buck.kicad_prl", "buck.kicad_sch", ".pcbc/verify/record.json", ".pcbc/verify/board.lines"]
         before = {f: sha(os.path.join(d, f)) for f in files}
-        os.remove(os.path.join(d, ".pcbc", "circuit.net"))
         steps = []
         with Server(d, "buck") as s:
             s.open_board()
@@ -331,11 +337,13 @@ class Live(unittest.TestCase):
         for f, h in before.items():
             self.assertEqual(sha(os.path.join(d, f)), h, f)
         self.assertFalse(os.path.exists(os.path.join(d, "buck.kicad_dru")))
-        self.assertTrue(os.path.exists(os.path.join(d, ".pcbc/verify/live/full.json")))
-        self.assertEqual((cold.doc["board"]["file"], cold.doc["mode"]), (".pcbc/live/buck.kicad_pcb", "full"))
+        self.assertTrue(os.path.exists(os.path.join(d, ".pcbc/verify/live/record.json")))
+        self.assertEqual(cold.doc["board"]["file"], ".pcbc/live/buck.kicad_pcb")
+        self.assertTrue(cold.doc["arbiter"]["ran"], "the pinned kicad-cli judged the live board")
+        self.assertNotIn("arbiter.no_kicad", [f["code"] for f in cold.doc["facts"]])
         self.assertEqual(cold.live_sha, cold.doc["board"]["sha"], "the sha the window reads of KiCad's board is the one pcbc records")
         self.assertTrue(progress, "the pcbc under test names its phases (verify --progress)")
-        phases = ["circuit", "load", "read", "fast", "copy", "kicad.erc", "kicad.drc", "full"]
+        phases = ["circuit", "load", "read", "judge", "copy", "kicad.erc", "kicad.drc", "refill"]
         self.assertEqual(steps, [(1, 10, "board")] + [(i + 2, 10, p) for i, p in enumerate(phases)], "a step per phase, in order")
         self.assertEqual(cold.steps, 10)
         self.assertTrue(set(phases) <= set(cold.doc["timing_ms"]), "each phase said is one the record times")
@@ -345,6 +353,8 @@ class Live(unittest.TestCase):
             self.assertNotIn(banned, calls)
         self.assertEqual(state, "DMS_UNMODIFIED", "a Check marks nothing on the open board")
         note("check_headless", {"cold": cold.timing_ms, "warm": warm.timing_ms, "pcbc_cold": cold.doc.get("timing_ms"), "pcbc_warm": warm.doc.get("timing_ms"), "calls": calls})
+        for r in (cold, warm):
+            self.assertLessEqual(r.timing_ms["total"], 10000, "buck's Check within the owner's 10 s")
 
     def test_the_project_keys_are_kicads_api_fields(self):
         """`kicad_keys.json` measured again: each `.kicad_pro` severity key set to a distinct ternary code of error,

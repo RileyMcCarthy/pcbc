@@ -444,7 +444,7 @@ fn outline_arcs_chain() {
     assert!(b.facts[0].message.contains("(20, 0)"), "{}", b.facts[0].message);
 }
 
-/// A copper zone saved unfilled has no copper for fast mode to judge.
+/// A copper zone saved unfilled holds no copper in the board as saved: a warning.
 #[test]
 fn an_unfilled_copper_zone_is_a_warning() {
     let text = KICAD9.replace("(fill yes\n", "(fill\n");

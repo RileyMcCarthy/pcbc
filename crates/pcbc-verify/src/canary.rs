@@ -14,8 +14,8 @@
 //!
 //! A DRC report whose violations hold no rule named with `PREFIX` did not read the rules (`verify.rules_dropped`).
 
-use crate::full::Spec;
 use crate::under::Area;
+use crate::verify::Spec;
 use pcbc_kicad::dru::Rule;
 use pcbc_model::{Property, ReqBody, Requirement, Subject, Verdict};
 

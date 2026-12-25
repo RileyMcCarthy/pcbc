@@ -1,6 +1,6 @@
 {
  "circuit": {
-  "cached": true,
+  "cached": false,
   "kicad": "10.99.0-6353-g0ef63a79e8",
   "nets": 7,
   "parts": 12,
@@ -1232,10 +1232,8 @@
  "physics": "<work>/flat/buck/buck.physics.star",
  "project": "<work>/flat/buck",
  "reads": [
-  "<work>/flat/buck/.pcbc/verify/fast.json",
-  "<work>/flat/buck/.pcbc/verify/full.json",
-  "<work>/flat/buck/.pcbc/verify/live/fast.json",
-  "<work>/flat/buck/.pcbc/verify/live/full.json",
+  "<work>/flat/buck/.pcbc/verify/live/record.json",
+  "<work>/flat/buck/.pcbc/verify/record.json",
   "<work>/flat/buck/buck.kicad_dru",
   "<work>/flat/buck/buck.kicad_pcb",
   "<work>/flat/buck/buck.kicad_pro",
@@ -1528,7 +1526,6 @@
    "statement": "Board",
    "trace": [],
    "verdicts": {
-    "mode": "fast",
     "of": [],
     "record": "live",
     "stale": false
@@ -1557,7 +1554,6 @@
    "statement": "Ground",
    "trace": [],
    "verdicts": {
-    "mode": "fast",
     "of": [],
     "record": "live",
     "stale": false
@@ -1784,7 +1780,6 @@
    "statement": "Rail",
    "trace": [],
    "verdicts": {
-    "mode": "fast",
     "of": [
      {
       "by": [],
@@ -2021,7 +2016,6 @@
    "statement": "Rail",
    "trace": [],
    "verdicts": {
-    "mode": "fast",
     "of": [
      {
       "by": [],
@@ -2242,7 +2236,6 @@
    "statement": "Net",
    "trace": [],
    "verdicts": {
-    "mode": "fast",
     "of": [
      {
       "by": [
@@ -2516,7 +2509,6 @@
    "statement": "Net",
    "trace": [],
    "verdicts": {
-    "mode": "fast",
     "of": [],
     "record": "live",
     "stale": false
@@ -2700,7 +2692,6 @@
    "statement": "Net",
    "trace": [],
    "verdicts": {
-    "mode": "fast",
     "of": [
      {
       "by": [],
@@ -2891,7 +2882,6 @@
    "statement": "Net",
    "trace": [],
    "verdicts": {
-    "mode": "fast",
     "of": [],
     "record": "live",
     "stale": false
@@ -3199,7 +3189,6 @@
    "statement": "Path",
    "trace": [],
    "verdicts": {
-    "mode": "fast",
     "of": [
      {
       "by": [
@@ -3233,7 +3222,7 @@
       "by": [
        "pcbc"
       ],
-      "checker": "exact item cores and the isolated narrow cut, on integer nm; 0.01 mm raster with a distance transform where it cannot decide; the minimum cut of the barrels, IPC-2221B's internal curve on each (Brooks and Adam 2021 ch. 9), and the minimum cut of the barrels on the 0.01 mm raster's pieces; widths by Max at 2 A, 10 \u00b0C; the plane on the saved fill",
+      "checker": "exact item cores and the isolated narrow cut, on integer nm; 0.01 mm raster with a distance transform where it cannot decide; the minimum cut of the barrels, IPC-2221B's internal curve on each (Brooks and Adam 2021 ch. 9), and the minimum cut of the barrels on the 0.01 mm raster's pieces; widths by Max at 2 A, 10 \u00b0C; the plane on KiCad 10.99.0-6353-g0ef63a79e8's refill",
       "evidence": [
        {
         "at": null,
@@ -3581,7 +3570,6 @@
    "statement": "Path",
    "trace": [],
    "verdicts": {
-    "mode": "fast",
     "of": [
      {
       "by": [
@@ -3615,7 +3603,7 @@
       "by": [
        "pcbc"
       ],
-      "checker": "exact item cores and the isolated narrow cut, on integer nm; 0.01 mm raster with a distance transform where it cannot decide; the minimum cut of the barrels, IPC-2221B's internal curve on each (Brooks and Adam 2021 ch. 9), and the minimum cut of the barrels on the 0.01 mm raster's pieces; widths by Max at 2 A, 10 \u00b0C; the plane on the saved fill",
+      "checker": "exact item cores and the isolated narrow cut, on integer nm; 0.01 mm raster with a distance transform where it cannot decide; the minimum cut of the barrels, IPC-2221B's internal curve on each (Brooks and Adam 2021 ch. 9), and the minimum cut of the barrels on the 0.01 mm raster's pieces; widths by Max at 2 A, 10 \u00b0C; the plane on KiCad 10.99.0-6353-g0ef63a79e8's refill",
       "evidence": [
        {
         "at": null,
@@ -3986,7 +3974,6 @@
    "statement": "Path",
    "trace": [],
    "verdicts": {
-    "mode": "fast",
     "of": [
      {
       "by": [
@@ -4327,7 +4314,6 @@
    "statement": "Path",
    "trace": [],
    "verdicts": {
-    "mode": "fast",
     "of": [
      {
       "by": [
@@ -4361,7 +4347,7 @@
       "by": [
        "pcbc"
       ],
-      "checker": "exact item cores and the isolated narrow cut, on integer nm; 0.01 mm raster with a distance transform where it cannot decide; the minimum cut of the barrels, IPC-2221B's internal curve on each (Brooks and Adam 2021 ch. 9), and the minimum cut of the barrels on the 0.01 mm raster's pieces; widths by Max at 1.36 A, 10 \u00b0C; the plane on the saved fill",
+      "checker": "exact item cores and the isolated narrow cut, on integer nm; 0.01 mm raster with a distance transform where it cannot decide; the minimum cut of the barrels, IPC-2221B's internal curve on each (Brooks and Adam 2021 ch. 9), and the minimum cut of the barrels on the 0.01 mm raster's pieces; widths by Max at 1.36 A, 10 \u00b0C; the plane on KiCad 10.99.0-6353-g0ef63a79e8's refill",
       "evidence": [
        {
         "at": null,
@@ -4532,13 +4518,12 @@
    "statement": "Loop",
    "trace": [],
    "verdicts": {
-    "mode": "fast",
     "of": [
      {
       "by": [
        "pcbc"
       ],
-      "checker": "pcbc_physics::loop_measure (Hoer and Love 1965; Ruehli 1972; Grover 1946; Campbell 1915; Paul 2010), an upper bound: [L/1.19, L], on the saved fill",
+      "checker": "pcbc_physics::loop_measure (Hoer and Love 1965; Ruehli 1972; Grover 1946; Campbell 1915; Paul 2010), an upper bound: [L/1.19, L], on KiCad 10.99.0-6353-g0ef63a79e8's refill",
       "evidence": [
        {
         "at": null,
@@ -4829,13 +4814,12 @@
    "statement": "Under",
    "trace": [],
    "verdicts": {
-    "mode": "fast",
     "of": [
      {
       "by": [
        "pcbc"
       ],
-      "checker": "pcbc_geom::clip: centre lines, vias and fills inside the region, exact on integer nm; fills on the saved fill",
+      "checker": "pcbc_geom::clip: centre lines, vias and fills inside the region, exact on integer nm; fills on KiCad 10.99.0-6353-g0ef63a79e8's refill",
       "evidence": [
        {
         "at": null,
@@ -4888,23 +4872,25 @@
  },
  "unbound": [],
  "verdicts": {
-  "at": 1796287813,
+  "at": 1798236632,
   "board": {
    "file": ".pcbc/live/buck.kicad_pcb",
    "sha": "acf44f9b68e7e8de2c174d753040858824329726a047f7d79fa3a85132932576"
   },
   "closure": "ad03cfbebbb0755a76c7a5c2f30d406fa5f71acc91ee8189172cf198f6c5e372",
-  "file": ".pcbc/verify/live/fast.json",
-  "mode": "fast",
+  "file": ".pcbc/verify/live/record.json",
   "record": "live",
   "stale": false,
   "timing_ms": {
-   "circuit": 543.294,
-   "fast": 24.176,
-   "load": 19.511,
-   "read": 4.659,
-   "total": 596.162,
-   "verdicts": 3.595
+   "circuit": 437.08,
+   "copy": 2.42,
+   "judge": 15.873,
+   "kicad.drc": 637.371,
+   "kicad.erc": 436.44,
+   "load": 14.288,
+   "read": 2.568,
+   "refill": 17.237,
+   "total": 1870.747
   }
  }
 }

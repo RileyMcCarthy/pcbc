@@ -4,7 +4,7 @@
 //! each link's width per layer, each pair line's width and gap, and the pair's candidate geometries. A number compile does not derive is stated with
 //! what it lacks. The file is build output: its banner says so, and verify never reads it.
 
-use crate::full::Spec;
+use crate::verify::Spec;
 use pcbc_model::compiled::Outcome;
 use std::fmt::Write;
 

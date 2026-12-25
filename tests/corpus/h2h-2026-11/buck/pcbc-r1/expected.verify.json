@@ -1,6 +1,7 @@
 {
   "buck.gate-h2h.physics.star": {
     "facts": {
+      "arbiter.no_kicad": 1,
       "arbiter.rules_differ": 1,
       "arbiter.setting_differs": 18,
       "hygiene.fiducial": 3,
@@ -91,6 +92,7 @@
   },
   "buck.gate.physics.star": {
     "facts": {
+      "arbiter.no_kicad": 1,
       "arbiter.rules_differ": 1,
       "arbiter.setting_differs": 18,
       "hygiene.fiducial": 3,
@@ -181,6 +183,7 @@
   },
   "buck.physics.star": {
     "facts": {
+      "arbiter.no_kicad": 1,
       "arbiter.rules_differ": 1,
       "arbiter.setting_differs": 18,
       "hygiene.fiducial": 3,

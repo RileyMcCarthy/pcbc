@@ -298,12 +298,12 @@ def jump_finding(client, project, uuids):
 
 
 # The steps of each action the run strip counts (docs/window-redesign.md §4 Steps). A Check's steps are the board read,
-# pcbc verify's phases as it names them (`verify --progress`: pcbc_verify::PHASES_FULL, eight in a full run), and the
-# rows read again; with a pcbc that names no phase, its run is one step.
+# pcbc verify's phases as it names them (`verify --progress`: pcbc_verify::PHASES, eight), and the rows read again; with
+# a pcbc that names no phase, its run is one step.
 BOARD_STEP = "reading the live board from KiCad"
 ROWS_STEP = "reading the rows again"
 VERIFY_STEP = "pcbc verify: the circuit from KiCad's export, the judge, KiCad's ERC and DRC on pcbc's copy"
-FULL_PHASES = 8
+VERIFY_PHASES = 8
 CHECK_STEPS = (BOARD_STEP, VERIFY_STEP, ROWS_STEP)
 SYNC_STEPS = ("compile --write-rules", "KiCad reads the rules", "plan", "waiting for your Apply", "push", "reading the rows again")
 WRITE_STEPS = ("pcbc spec", "rules write", "reading the rows again")
@@ -345,7 +345,7 @@ def check(ipc, pcbc, project, env=None, on_step=_no_step, cancel=None, progress=
     the board is read when None, so pcbc runs only for the window's own board; `r.progress` holds the answer), each of
     pcbc's phases as pcbc names it, `key` the phase's name in the record's `timing_ms`. The caller reads the rows again,
     the last step (`r.steps`)."""
-    steps = 2 + (1 if progress is False else FULL_PHASES)
+    steps = 2 + (1 if progress is False else VERIFY_PHASES)
     t0 = time.perf_counter()
     on_step(1, steps, BOARD_STEP, "board")
     path, stem, board, text = ipc(lambda c: live_board_text(c, project))
@@ -361,7 +361,7 @@ def check(ipc, pcbc, project, env=None, on_step=_no_step, cancel=None, progress=
         cancel.check("Check")
     if progress is None:
         progress = progress_supported(pcbc, env)
-        steps = 2 + (FULL_PHASES if progress else 1)
+        steps = 2 + (VERIFY_PHASES if progress else 1)
     r.progress = progress
     t = time.perf_counter()
     if progress:

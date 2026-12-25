@@ -51,7 +51,7 @@ Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-
    window came to the front with its run strip showing the Check's steps. `OWNER/buck`'s physics file is the corpus's
    `buck.gate-h2h.physics.star`, whose `buck(gate = True)` builds every statement, so each is read-only. **Record:**
    whether each statement row's By says "read-only", in plain type, and whether the SW Path's row, "Path on SW: U1.SW
-   (TPS54202DDCR) → L1.1 (15uH)", shows its whole words, with no "…", even on the 1372 pt display (§37.20).
+   (TPS54202DDCR) → L1.1 (15uH)", shows its whole words, with no "…", even on the 1372 pt display (§37.21).
 
 ## Items of §34.11.1 row P1
 
@@ -85,10 +85,10 @@ Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-
    **Record:** the three press-to-done times, and the run strip's "done … in t s (…)" line, which gives pcbc's phases.
    Headless the Check took 4.8 s on buck (pcbc 4.1 s: circuit 0.9, KiCad ERC 0.9, KiCad DRC 1.4) (§37.17).
 10. **The Check writes none of your files.** On `OWNER/buck`, with the board saved and unmodified:
-    1. In Terminal: `cd OWNER/buck && RUST/target/release/pcbc verify . --fast >/dev/null; RUST/target/release/pcbc verify . >/dev/null; shasum -a 256 buck.kicad_pcb buck.kicad_pro buck.kicad_prl buck.kicad_sch buck.kicad_dru .pcbc/verify/fast.json .pcbc/verify/full.json .pcbc/verify/board.lines`
+    1. In Terminal: `cd OWNER/buck && RUST/target/release/pcbc verify . >/dev/null; shasum -a 256 buck.kicad_pcb buck.kicad_pro buck.kicad_prl buck.kicad_sch buck.kicad_dru .pcbc/verify/record.json .pcbc/verify/board.lines`
        (`buck.kicad_dru` exists only after a Sync; a missing file is fine, note it).
     2. Press **Check**.
-    3. Run the same `shasum` line. **Record:** every sha equal before and after, that `.pcbc/verify/live/full.json`
+    3. Run the same `shasum` line. **Record:** every sha equal before and after, that `.pcbc/verify/live/record.json`
        now exists, and that the board shows no new DRC marker (the Check runs KiCad's DRC on pcbc's copy, never in your
        session).
 11. **During an interactive route.** On `OWNER/flat/buck`: press X on a pad and leave the route running (do not finish
@@ -177,7 +177,7 @@ the log of every press is `$TMPDIR/pcbc-kicad/<action>-<editor>.log`.
     11). Select the Path's own row: the detail pane's text starts with "U1  TPS54202DDCR — 4.5-28 V in, 2 A synchronous
     buck, 500 kHz, SOT-23-6" and "L1  15uH — 15uH 20% shielded power inductor 7x6.6 mm". In the schematic editor, open
     U1's and L1's Symbol Properties (E). **Record:** whether each Value and Description there is the one the row and
-    the detail pane give (§37.20). Under Findings, select the `judge.width` FAIL: expected "requirement: Path on SW:
+    the detail pane give (§37.21). Under Findings, select the `judge.width` FAIL: expected "requirement: Path on SW:
     U1.SW (TPS54202DDCR) → L1.1 (15uH)", then "Path(SW:U1.SW>L1.1), stated at buck.physics.star:28".
 18. **Pick pads in order.** (Item 4.) Press **Add requirement…**, pick Path, then **Pick pads in order** in the detail
     pane. In the PCB editor click, one at a time, pad 2 of J_IN, pad 2 of C_IN2, pad 1 of U1 (each click selecting

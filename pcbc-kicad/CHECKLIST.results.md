@@ -192,3 +192,112 @@ The window gave 12 checks on 9 requirements. Found: after Sync's Discard or Appl
 a row still selected (fixed in 9bc5744); the narrower columns cut long text in the middle (the owner's call, §37.17).
 L1's SW pad was selected through KiCad's API (`AddToSelection`), and the GND Path added by a request file, as
 background clicks reach neither the canvas nor Return in the stations box. Restored afterwards as in the first half.
+
+## Fourth pass, the steps the third did not run: 0e81739 on 2026-12-05
+
+The plugin at 0e81739 (main after PR #7) in the plugin folder; the `pcbc` in `~/.cargo/bin`, found without asking.
+KiCad 10.99.0-6353-g0ef63a79e8 on owner/buck, owner/flat/buck, owner/MaD_Edge and the probe's `api-probe/buck`. KiCad
+was driven by background accessibility clicks on its toolbars, menus and dialogs. The canvas takes none of them, so
+selections were made through KiCad's API (`AddToSelection`, as in the re-check) and a label added with `CreateItems`.
+The physics window was only read: its `state.json`, a `screencapture` of it, and an accessibility read. No press
+reached it: the session had no grant to control its process (asked, unanswered). Afterwards the scratch projects (199
+files) and the probe board were byte-identical to their manifests, KiCad's plugin settings held no `pcbc.json`, and
+`~/.cargo/bin/pcbc` was untouched.
+
+- **7.1** (MaD_Edge) Board Setup before Sync: Net Classes `Power` (0.5 mm track), `Default` (0.25 mm) and the patterns
+  from `+3.3V` down; Constraints and Violation Severity looked at; Cancel. The board opens marked modified (an older
+  file format). On buck, read through the API: `Default` 0.2 mm, `Analog` 0.2 mm (priority 2), `Power` 1 mm (0),
+  `Switch` 0.8 mm (1); patterns VIN, GND and 5V to Power, SW to Switch, FB to Analog; the router's width 1 mm on 5V
+  and VIN, 0.8 mm on SW.
+- **7.2** (MaD_Edge) S showed the list in the window's detail pane (the redesign's review, not a window of its own),
+  30 lines: seven Board Setup minimums (`min_clearance` 0 -> 0.1 mm, `min_copper_edge_clearance` 0 -> 0.2 mm,
+  `min_hole_clearance` 0.25 -> 0.28 mm, `min_hole_to_hole` 0.25 -> 0.45 mm, `min_silk_clearance` 0 -> 0.15 mm,
+  `min_text_height` 0.8 -> 1 mm, `min_text_thickness` 0.08 -> 0.15 mm) and 23 severities to error; no class or
+  pattern. Below it, on a line of its own: "Ctrl+Z does not undo these changes, and closing without saving does not
+  discard them: KiCad writes them to MaD_Edge.kicad_pro at its next save, or as the PCB editor closes, Discard Changes
+  included." Activity: "rules written: MaD_Edge.kicad_dru, limits.md; 30 live change(s) wait for your Apply".
+- **7.5** (buck, the list only) The first three lines, as the GUI shows them:
+  "net class pcbc:5V: track width 1.09 mm, priority -1; the router's width on 5V goes from 1 mm (Power) to 1.09 mm",
+  "net class pcbc:SW: track width 1.09 mm, priority -1; the router's width on SW goes from 0.8 mm (Switch) to
+  1.09 mm", "net class pcbc:VIN: track width 0.541 mm, priority -1; the router's width on VIN goes from 1 mm (Power)
+  to 0.541 mm". Then the patterns `^5V$`, `^SW$` and `^VIN$`, 23 severities and the warning naming `buck.kicad_pro`.
+  While the review waited, KiCad's board rules, classes, patterns and each net's effective class read through the API
+  were as before, and the board unmodified: nothing is pushed before Apply (31's last record too).
+- **13** `gui.py` ended without "REFUSED"; `gui_out/results.json` kept; the probe board equal to its baseline. On the
+  GUI's server: the token as headless (empty and right accepted, wrong `AS_TOKEN_MISMATCH`); a median call of 0.5 ms
+  (headless 10-11 ms); `GetSelection` in the board's order, not the order picked, whether added one call per pad or in
+  one call; `FocusOnItems` on SW/1 `AS_OK` (headless `AS_UNIMPLEMENTED`), the board left unmodified by selecting and
+  focusing; `SetCustomDesignRules` `CRS_VALID` with the board still unmodified; the DRC task done in 0.69 s, 7
+  violations with the rule's name; the board-rules round trip the same values in a moved order, `DMS_MODIFIED` after a
+  Set; a pushed exclusion not honoured by the next DRC task, as headless (§34.15); net classes refused for the open
+  project by name ("the requested project buck is not open"), as headless, and restored equal;
+  `SaveDocumentToString` 1,867 lines from the 10.0-saved file, the same at the start and the end. Closed with Discard
+  Changes (the round trip marks the board modified).
+- **14.1** (buck, one seeded exclusion: `DRCET_LIB_FOOTPRINT_ISSUES` on C_OUT1) Before any DRC, an excluded marker's
+  white arrow at C_OUT1's anchor, and the DRC dialog's Exclusions count 1. The same on a fresh load.
+- **14.3** The pushed exclusion (`DRCET_LIB_FOOTPRINT_MISMATCH`) survived the dialog's Run DRC; the seeded one did not.
+  `push-exclusion`'s own DRC task had already dropped the seeded one, and on a fresh load the dialog's Run DRC alone
+  dropped it too (no exclusion left, the board marked modified); closing with Discard Changes then wrote
+  `"drc_exclusions": []` to `buck.kicad_pro`. KiCad 10.99's DRC no longer finds the seed's violation: a DRC task's 42
+  violations held no `DRCET_LIB_FOOTPRINT_ISSUES` (37 silk-to-mask, 3 footprint mismatches, 2 assertions). So an
+  exclusion whose violation recurs survives the dialog's DRC, and one whose violation is gone is dropped (found 2).
+- **16.1** (flat/buck) U1's SW pin, then the schematic's P: "Scope: nets SW", rows Net(SW), Path(SW:U1.SW>L1.1),
+  Under(U1). `gui_steps.py selection sch` gave: pin `SchematicPin` (nets SW), symbol U1 `SchematicSymbolInstance`
+  (parts U1), global label `GlobalLabel`, wire `SchematicLine` and junction `Junction` (each nets SW); the five
+  together (selected through the API, not by a box) nets SW and parts U1. `GetItems` refuses `KOT_SCH_PIN`, so the
+  pin's id came from `GetSchematicNetlist`.
+- **16.2** (MaD_Edge, sheet MaD_Edge_Sheet2) IFG_INT: "Scope: nets /MaD_Edge_Sheet2/IFG_INT", one Net row. FG_RX:
+  "Scope: nets P2". A bare wire: "Scope: nets Net-(J10-Pin_1)".
+- **16.3** A local label P2_UNSAVED on that wire, not saved: "Scope: nets /MaD_Edge_Sheet2/P2_UNSAVED" and both rows,
+  "unsaved schematic change: /MaD_Edge_Sheet2/P2_UNSAVED not in the saved sheet" and "unsaved schematic edits: pcbc
+  reads the saved sheet and project", after MaD's 168 `part.unbound` errors. Closed with Discard Changes.
+- **20** (flat/buck) A background drag on the canvas selected the GND zone instead of drawing a box (nothing moved),
+  so C_OUT1's two pads and a 5V track were selected through the API: "Scope: nets 5V, GND; pads C_OUT1:1, C_OUT1:2",
+  rows Ground GND, Rail 5V, Path on 5V: L1.2…_OUT1.1 → J_OUT.1, Path on 5V: C_OUT1.1 → R_FB_TOP.1 and Loop
+  C_IN1.1 → U…1.GND → C_IN1.2. L1's footprint alone: "Scope: nets 5V, SW; parts L1". Whether a drawn box over the pads
+  and the body selects the footprint was not seen.
+- **25** (flat/buck) The window behind KiCad's schematic editor, SW's four tracks selected, the PCB editor's P: within
+  1.8 s the window was in front (the frontmost app, first in the window order) with "Scope: nets SW", Requirements,
+  and Net(SW), its first row, selected. No second window: one window process, the press's Activity row in it.
+- **26** L1 in the schematic, its P: "Scope: parts L1", the two Paths through L1. U1 in the PCB editor, its P: "Scope:
+  nets BOOT, EN, FB, GND, SW, VIN; parts U1", 10 rows. The two selections cannot stand at once: KiCad's cross-probing
+  carries a selection into the other editor (U1 selected on the board became the schematic's selection), so the
+  presses were made in turn.
+- **27.3** (the second half) KiCad quit with MaD_Edge's and flat/buck's windows open: they ended 0.43 s and 0.63 s
+  after KiCad's process, each log saying "the physics window ends: the KiCad that opened it (pid 36185) has quit".
+  KiCad started again on flat/buck (a "File Open Warning": it reopened its last project, then got the open request for
+  the same one; Cancel). `.pcbc/window.lock` still named the dead window. P opened a new window, "Scope: whole file",
+  with its own Activity row, not handed to the old one. Quitting KiCad at the end ended both open windows the same way.
+- **32** Not with Accessibility Inspector (no grant for it) but a read-only accessibility walk of buck's window from
+  another process, through the AXUIElement API the Inspector uses. Check is an AXButton with identifier
+  `pcbc.action.check` (also `pcbc.action.sync`, `pcbc.scope.whole`, `pcbc.action.add`, `pcbc.filter`,
+  `pcbc.detail.apply`, `pcbc.detail.discard`). Requirements is an AXScrollArea `pcbc.requirements` around an AXOutline
+  whose AXRows' cells are AXStaticText, each with the cell's whole text ("Board  (read-only)", "not checked yet"; a
+  parent row's first cell in an AXGroup with its disclosure triangle). The run strip is AXStaticText `pcbc.run`, value
+  "Verdicts: none yet (no Check of this physics file)". From outside the process the buttons carry their ids.
+
+### Found
+
+1. **A pending Sync review can be hidden, and a superseded Sync request never answered.** On MaD_Edge, with Sync's 30
+   changes waiting for Apply, the schematic's P with a selection replaced the detail pane with the selected row's.
+   The question stayed in `state.json`, with no attention row, button or line saying it waits (a row click does the
+   same). A second S brought a review back as a new question (`render` shows a question only when it differs from the
+   last seen), and the first Sync's request stayed `awaiting_owner`: `session._run_sync` replaces `question` without
+   answering the requests of the list it replaces, so a request file's sync superseded that way is never answered.
+   Not fixed: what the pane does with a pending question when the owner moves on, and what a superseded request
+   answers, are the owner's to choose (§37.17 Open).
+2. **KiCad 10.99 drops step 14's seeded exclusion on any DRC**, the dialog's or the API's task, as it no longer
+   reports C_OUT1's library-footprint issue; closing, Discard Changes included, then writes `"drc_exclusions": []`
+   (bug 3's mechanism). KiCad's, on 10.99 only; on 10.99 step 14 needs a seed on a violation it still reports.
+3. KiCad 10.99 writes a `.history/` folder (its local history) into each project it opens; the restore removed them.
+4. KiCad's cross-probing keeps step 26's two selections from standing at once (26).
+
+### Not run
+
+- **7.3 and 7.4** on both projects (Discard, Board Setup after it, Apply, Board Setup after it, Ctrl+Z), **8** (the
+  router's width after Apply), **11** (a Check while routing), **23**'s schematic and Findings jumps, **27.1** (Locate
+  pcbc after a restart) and **31**'s Discard of a request's sync. Each needs a press in the physics window (Discard,
+  Apply, Jump, Return, Locate pcbc), and the session had no grant to control its process. 8 and 11 also need a route
+  started with X on the canvas, which background input does not reach; full-screen control was not asked for. 27.1
+  also renames the shared `~/.cargo/bin/pcbc`, and other sessions were running pcbc's tests on this machine.
+- **32** with Accessibility Inspector itself (read as above instead).

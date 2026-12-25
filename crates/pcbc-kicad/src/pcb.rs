@@ -1835,7 +1835,7 @@ fn zone(r: &mut Reader, node: &Sexp, idx: usize, board: &KicadBoard) -> Option<K
                     Fact::warning(
                         "kicad.unfilled",
                         format!(
-                            "{what} on {} (net {}) was saved unfilled: fast mode has no copper for it",
+                            "{what} on {} (net {}) was saved unfilled: the board as saved holds no copper for it",
                             z.layers.join(" "),
                             z.net.clone().unwrap_or_default()
                         ),

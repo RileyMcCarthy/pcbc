@@ -10,8 +10,8 @@
 //!   land (§32.12), the sheet's recorded export standing in for KiCad's.
 //! - A target the physics leaves unchecked on a board (a pcbc arm's sheet names SW `/SW`, so no statement on SW
 //!   resolves; its parts bind no entry, so no land is held) is no control, and no mutation is made of it.
-//! - Fast catches every physics mutation in every variant here; full catches them in `mutations_are_caught_full` (slow
-//!   tier), and the tampers in `slow.rs`'s two 84-run suites.
+//! - The judge catches every physics mutation in every variant here, without KiCad; KiCad's refill through the arbiter
+//!   catches them in `mutations_are_caught_by_the_arbiter` (slow tier), and the tampers in `slow.rs`'s two 84-run suites.
 
 mod common;
 
@@ -37,8 +37,9 @@ fn export(sheet: &str) -> PathBuf {
     common::root().join(format!("tests/fixtures/circuit/corpus/{}.net", sheet.replace('/', "-")))
 }
 
-/// A fast run's options on a mutant of `sheet`: the sheet's recorded export stands in for KiCad's.
-fn opts(sheet: &str) -> Options {
+/// The options of a run without KiCad on a mutant of `sheet`: the sheet's recorded export stands in for KiCad's,
+/// through the project's cache.
+fn cached_opts(sheet: &str) -> Options {
     Options { kicad: Ok(common::exporter(&export(sheet))), ..common::opts() }
 }
 
@@ -113,7 +114,7 @@ fn board(name: &str, spec_name: &str) -> Board {
 fn board_of(name: &str, sheet: &str, text: String, spec_name: &str) -> Board {
     let b = name.split('/').next().unwrap();
     let k = pcbc_kicad::pcb::read(&text, &format!("{b}.kicad_pcb")).unwrap();
-    let (j, r) = pcbc_verify::full::judged(&spec(spec_name, sheet).numbers, &k);
+    let (j, r) = pcbc_verify::verify::judged(&spec(spec_name, sheet).numbers, &k);
     Board { name: name.to_string(), sheet: sheet.to_string(), text, k, j, legs: r.legs }
 }
 
@@ -470,7 +471,7 @@ fn caught(m: &Mutant, v: &Verified) -> Result<(), String> {
 /// A run's identity: the physics file, the board's name, its sheet, its text's sha-256.
 type Key = (String, String, String, String);
 
-/// A board's fast verify under a physics file on a sheet, once per text.
+/// A board verified without KiCad under a physics file on a sheet, once per text.
 fn clean(spec_name: &str, board: &str, sheet: &str, text: &str) -> &'static Verified {
     static CACHE: OnceLock<std::sync::Mutex<BTreeMap<Key, &'static Verified>>> = OnceLock::new();
     let key: Key = (spec_name.to_string(), board.to_string(), sheet.to_string(), pcbc_model::sha256(text.as_bytes()));
@@ -478,7 +479,7 @@ fn clean(spec_name: &str, board: &str, sheet: &str, text: &str) -> &'static Veri
         return v;
     }
     let ws = project(board, sheet, text);
-    let v: &'static Verified = Box::leak(Box::new(pcbc_verify::verify(ws.path(), Some(&corpus().join(spec_name)), Judged::Fast, &opts(sheet))));
+    let v: &'static Verified = Box::leak(Box::new(pcbc_verify::verify(ws.path(), Some(&corpus().join(spec_name)), common::no_kicad(), &cached_opts(sheet))));
     CACHE.get_or_init(Default::default).lock().unwrap().insert(key, v);
     v
 }
@@ -542,23 +543,23 @@ fn make() -> Vec<Mutant> {
     out
 }
 
-/// Fast catches every physics mutation in every variant, and passes every control.
+/// The judge catches every physics mutation in every variant, without KiCad, and passes every control.
 #[test]
-fn physics_mutations_are_caught_fast() {
+fn physics_mutations_are_caught_by_the_judge() {
     let all = mutants();
     let mut kinds: BTreeMap<&str, usize> = BTreeMap::new();
     let mut missed = Vec::new();
     for m in all {
         assert!(control_passes(m), "{} {} k={}: the control does not pass", m.id, m.board, m.k);
         let ws = project(&m.board, &m.sheet, &m.text);
-        let v = pcbc_verify::verify(ws.path(), Some(&corpus().join(m.spec)), Judged::Fast, &opts(&m.sheet));
+        let v = pcbc_verify::verify(ws.path(), Some(&corpus().join(m.spec)), common::no_kicad(), &cached_opts(&m.sheet));
         match caught(m, &v) {
             Ok(()) => *kinds.entry(m.id).or_default() += 1,
             Err(e) => missed.push(format!("{} {} k={}: {e}", m.id, m.board, m.k)),
         }
     }
     assert!(missed.is_empty(), "{missed:#?}");
-    eprintln!("caught fast: {kinds:?}");
+    eprintln!("caught by the judge: {kinds:?}");
     for (id, n) in [("span.move", 12), ("neck.narrow", 18), ("loop.stretch", 9), ("under.sw", 3), ("padgap.shrink", 30)] {
         assert_eq!(kinds.get(id).copied().unwrap_or(0), n, "{id}: {kinds:?}");
     }
@@ -607,20 +608,21 @@ fn each_mutation_is_the_violation_it_says() {
     }
 }
 
-/// A tamper changes no fast verdict, and the fast run reports it: a severity laxer than pcbc's and an exclusion as drift,
-/// a rule outside pcbc's block among the owner's (`rules_outside`), a group that lies, a net renamed on the board alone;
-/// a shrunk owner class is his, no drift (§34.5). A stale fill is seen only by KiCad's refill (full; `slow.rs`).
+/// A tamper changes no verdict on the saved fills, and the run without KiCad reports it: a severity laxer than pcbc's
+/// and an exclusion as drift, a rule outside pcbc's block among the owner's (`rules_outside`), a group that lies, a net
+/// renamed on the board alone; a shrunk owner class is his, no drift (§34.5). A stale fill is seen only by KiCad's
+/// refill (`slow.rs`).
 #[test]
-fn tampers_change_no_fast_verdict_and_are_reported() {
+fn tampers_change_no_saved_fill_verdict_and_are_reported() {
     use common::Tamper;
     for b in common::BOARDS {
         for arm in common::ARMS {
-            let clean = common::fast(b, arm, common::project_copy(b, arm).path());
+            let clean = common::without_kicad(b, arm, common::project_copy(b, arm).path());
             let reqs: Vec<String> = clean.verdicts.iter().map(|v| v.req.clone()).collect();
             for t in common::TAMPERS.into_iter().filter(|t| *t != Tamper::StaleFill && (*t != Tamper::GroupLie || common::has_link(b, arm))) {
                 let ws = common::project_copy(b, arm);
                 let what = common::tamper(&ws, b, arm, t, &["clearance|0|0|a|b".to_string()], &reqs);
-                let v = common::fast(b, arm, ws.path());
+                let v = common::without_kicad(b, arm, ws.path());
                 let shape = |x: &Verified| x.verdicts.iter().map(|v| serde_json::to_string(v).unwrap()).collect::<Vec<_>>();
                 assert_eq!(shape(&v), shape(&clean), "{b}/{arm} {t:?}");
                 let seen = match t {
@@ -767,9 +769,9 @@ fn pair_sheet() -> String {
     out
 }
 
-/// A fast run on the pair's control.
-fn pair_fast(ws: &Workspace, cli: pcbc_ext::KicadCli) -> Verified {
-    pcbc_verify::verify(ws.path(), None, Judged::Fast, &Options { kicad: Ok(cli), ..common::opts() })
+/// A run without KiCad on the pair's control.
+fn pair_without_kicad(ws: &Workspace, cli: pcbc_ext::KicadCli) -> Verified {
+    pcbc_verify::verify(ws.path(), None, common::no_kicad(), &Options { kicad: Ok(cli), ..common::opts() })
 }
 
 /// IPC-2141A's edge-coupled microstrip, an independent closed form (not pcbc's Kirschning–Jansen): Z0 =
@@ -786,11 +788,11 @@ fn ipc2141(w: f64, s: f64) -> f64 {
 /// IPC-2141A, inside the 76.5–103.5 ohm band, so the third variant widens the gap by 1.0 mm. The five values were
 /// computed by hand from the formula (h 1.53, t 0.035, εr 4.6) and are pinned to 0.005 ohm.
 #[test]
-fn pair_geometry_mutations_are_caught_fast() {
+fn pair_geometry_mutations_are_caught_by_the_judge() {
     let req = "Pair(USB_DP/USB_DN)";
     let run = |w: f64, s: f64| {
         let (ws, cli) = pair_project(w, s);
-        let v = pair_fast(&ws, cli);
+        let v = pair_without_kicad(&ws, cli);
         assert!(!v.facts.iter().any(|f| f.code.starts_with("load.") || f.code.starts_with("lang.") || f.code.starts_with("part.unbound")), "{:#?}", v.facts);
         (status(&v, req, Property::Impedance), v)
     };
@@ -822,7 +824,7 @@ fn a_pair_members_stub_is_uncoupled_and_other_copper_is_not_measured() {
         let (ws, cli) = pair_project(1.2, 0.2);
         let pcb = String::from_utf8(std::fs::read(ws.path().join("board.kicad_pcb")).unwrap()).unwrap();
         ws.write("board.kicad_pcb", pcb.replacen("(gr_rect", &format!("{extra}\n(gr_rect"), 1).as_bytes()).unwrap();
-        let v = pair_fast(&ws, cli);
+        let v = pair_without_kicad(&ws, cli);
         let st = |p: Property| status(&v, req, p);
         (st(Property::Impedance), st(Property::Uncoupled), v)
     };
@@ -838,11 +840,11 @@ fn a_pair_members_stub_is_uncoupled_and_other_copper_is_not_measured() {
     assert!(v.facts.iter().any(|f| f.code == "pair.member_copper" && f.is_error()), "{:#?}", v.facts);
 }
 
-/// Full catches every physics mutation in every variant (the slow tier: kicad-cli on each mutated project's run copy,
-/// the verdicts on KiCad's refill), and passes every control, the pair's included.
+/// The arbiter catches every physics mutation in every variant (the slow tier: kicad-cli on each mutated project's run
+/// copy, the verdicts on KiCad's refill), and passes every control, the pair's included.
 #[test]
 #[ignore]
-fn mutations_are_caught_full() {
+fn mutations_are_caught_by_the_arbiter() {
     let kicad = common::kicad();
     let mut controls: BTreeMap<(String, String, String), bool> = BTreeMap::new();
     let mut kinds: BTreeMap<&str, usize> = BTreeMap::new();
@@ -851,7 +853,7 @@ fn mutations_are_caught_full() {
         let key = (m.spec.to_string(), m.board.clone(), pcbc_model::sha256(m.base.as_bytes()));
         let ok = *controls.entry(key).or_insert_with(|| {
             let ws = project(&m.board, &m.sheet, &m.base);
-            let v = pcbc_verify::verify(ws.path(), Some(&corpus().join(m.spec)), Judged::Full(&kicad), &common::opts());
+            let v = pcbc_verify::verify(ws.path(), Some(&corpus().join(m.spec)), Judged::Arbiter(&kicad), &common::opts());
             match m.fact {
                 Some(_) => {
                     let part = clean_part(m);
@@ -861,31 +863,31 @@ fn mutations_are_caught_full() {
             }
         });
         if !ok {
-            missed.push(format!("{} {} k={}: the control fails in full", m.id, m.board, m.k));
+            missed.push(format!("{} {} k={}: the control fails on KiCad's refill", m.id, m.board, m.k));
             continue;
         }
         let ws = project(&m.board, &m.sheet, &m.text);
-        let v = pcbc_verify::verify(ws.path(), Some(&corpus().join(m.spec)), Judged::Full(&kicad), &common::opts());
+        let v = pcbc_verify::verify(ws.path(), Some(&corpus().join(m.spec)), Judged::Arbiter(&kicad), &common::opts());
         assert!(v.arbiter.as_ref().is_some_and(|a| a.ran), "{} {} k={}: KiCad did not run", m.id, m.board, m.k);
         match caught(m, &v) {
             Ok(()) => *kinds.entry(m.id).or_default() += 1,
             Err(e) => missed.push(format!("{} {} k={}: {e}", m.id, m.board, m.k)),
         }
     }
-    eprintln!("caught full: {kinds:?}");
+    eprintln!("caught by the arbiter: {kinds:?}");
     assert!(missed.is_empty(), "{missed:#?}");
 }
 
-/// `pair.geom` in full mode: the repaired control passes and its three variants fail on KiCad's refill.
+/// `pair.geom` through the arbiter: the repaired control passes and its three variants fail on KiCad's refill.
 #[test]
 #[ignore]
-fn pair_geometry_mutations_are_caught_full() {
+fn pair_geometry_mutations_are_caught_by_the_arbiter() {
     let kicad = common::kicad();
     let mut missed = Vec::new();
     let req = "Pair(USB_DP/USB_DN)";
     for (k, (w, s), want) in [(0, (1.2, 0.2), Status::Pass), (1, (0.6, 0.8), Status::Fail), (2, (2.4, 0.2), Status::Fail), (3, (1.2, 1.2), Status::Fail)] {
         let (ws, _) = pair_project(w, s);
-        let v = pcbc_verify::verify(ws.path(), None, Judged::Full(&kicad), &common::opts());
+        let v = pcbc_verify::verify(ws.path(), None, Judged::Arbiter(&kicad), &common::opts());
         match status(&v, req, Property::Impedance) {
             Some(got) if got == want => {
                 assert!(v.arbiter.as_ref().is_some_and(|a| a.ran), "k={k}: KiCad did not run");

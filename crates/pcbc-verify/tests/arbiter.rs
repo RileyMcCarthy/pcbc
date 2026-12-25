@@ -22,7 +22,7 @@ fn copy_is_the_project_byte_for_byte_but_its_groups() {
             let spec = spec(board, arm);
             let text = std::fs::read_to_string(corpus(board, arm).join(format!("{board}.kicad_pcb"))).unwrap();
             let k = read_board(&text);
-            let (j, r) = pcbc_verify::full::judged(&spec.numbers, &k);
+            let (j, r) = pcbc_verify::verify::judged(&spec.numbers, &k);
             let groups = copy::groups(&j, &r, &k, board);
             let copied = copy::board(&text, &k, &groups).unwrap();
             let kc = read_board(&copied);
@@ -36,7 +36,7 @@ fn copy_is_the_project_byte_for_byte_but_its_groups() {
             let members: BTreeSet<&String> = kc.groups.iter().flat_map(|g| g.members.iter()).collect();
             assert_eq!(members.len(), kc.groups.iter().map(|g| g.members.len()).sum::<usize>(), "{board}/{arm}: an item in two groups");
             // No group differs from its inferred link: the hints read the copy's groups as agreeing.
-            let (j2, r2) = pcbc_verify::full::judged(&spec.numbers, &kc);
+            let (j2, r2) = pcbc_verify::verify::judged(&spec.numbers, &kc);
             let hints = pcbc_judge::links::hints(&j2, &r2.groups, &r2.legs, "b");
             assert!(hints.iter().all(|f| f.code != "link.hint_form"), "{board}/{arm}: {hints:#?}");
         }
@@ -92,7 +92,7 @@ fn the_canary_heads_every_compiled_rules_file() {
         for arm in ARMS {
             let spec = spec(board, arm);
             let k = read_board(&std::fs::read_to_string(corpus(board, arm).join(format!("{board}.kicad_pcb"))).unwrap());
-            let canary = pcbc_verify::full::canary_reference(&k);
+            let canary = pcbc_verify::verify::canary_reference(&k);
             assert!(k.footprints.iter().any(|f| f.reference == canary));
             let groups = BTreeSet::from(["pcbc:link:x".to_string()]);
             for which in [RulesFor::Project(&rules::Owner::default()), RulesFor::Run(&groups)] {
@@ -116,7 +116,7 @@ fn reqs(board: &str, arm: &str) -> Vec<String> {
     spec(board, arm).verdicts.iter().map(|v| v.req.clone()).collect()
 }
 
-/// Full verify of a tampered project on KiCad's recorded answers to the untampered one: the replay itself proves the
+/// Verify of a tampered project on KiCad's recorded answers to the untampered one: the replay itself proves the
 /// run copy unchanged; the verdicts equal the untampered board's; the tamper's fact is there.
 fn tamper_replays(board: &str, arm: &str, t: Tamper, exclusions: &[String]) -> pcbc_verify::Verified {
     let clean = verify(board, &corpus(board, arm), &recorded(board, arm));
@@ -181,7 +181,7 @@ fn a_lying_link_group_is_reported_not_trusted() {
 /// parity 53 net conflicts, 19 footprint-symbol mismatches and 2 extra footprints, every DRC, ERC, parity and
 /// unconnected finding a fact of its code, and nothing else of KiCad's. 28 of the 53 are "Pad missing net given by
 /// schematic (unconnected-(…))": a pad with no net whose sheet pin is KiCad's lone `unconnected-(…)` net, which the pin
-/// reports and fast parity reports with it (§32.7).
+/// reports and pcbc's parity reports with it (§32.7).
 #[test]
 fn recorded_kicad_answers_become_facts() {
     for board in BOARDS {
@@ -281,41 +281,42 @@ fn the_stamp_names_every_input_and_changes_with_each() {
     let mut t = ws.read(&dru).unwrap();
     t.extend_from_slice(b"\n# a comment\n");
     ws.write(&dru, &t).unwrap();
-    let w = fast(board, arm, ws.path());
-    let fast = fast(board, arm, project_copy(board, arm).path());
-    assert_ne!(w.stamp.sha, fast.stamp.sha);
-    assert_ne!(fast.stamp.sha, v.stamp.sha, "the mode and the run's files are in the stamp");
+    let edited = without_kicad(board, arm, ws.path());
+    let unedited = without_kicad(board, arm, project_copy(board, arm).path());
+    assert_ne!(edited.stamp.sha, unedited.stamp.sha);
+    assert_ne!(unedited.stamp.sha, v.stamp.sha, "the run's files are in the stamp");
 }
 
-/// Fast mode starts KiCad for the circuit alone, which the project's cache keeps; full mode without kicad-cli is
-/// `arbiter.no_kicad`, an error, so the run is not ok; and with no kicad-cli at all no circuit is read
-/// (`sch.no_kicad`) and nothing is judged.
+/// Verify without the pinned kicad-cli is `arbiter.no_kicad`, an error, so the run is not ok: KiCad answers nothing,
+/// the verdicts are on the saved fills, and the circuit is KiCad's export through the project's cache, which keeps it
+/// for the next run; with no kicad-cli at all no circuit is read (`sch.no_kicad`) and nothing is judged.
 #[test]
-fn full_without_kicad_is_a_fact_and_fast_runs_no_kicad() {
+fn verify_without_kicad_is_a_fact() {
     let ws = project_copy("buck", "kicad-r1");
-    let no_kicad = || pcbc_verify::Judged::NoKicad(Box::new(pcbc_model::Fact::error("arbiter.no_kicad", "none")));
-    let v = pcbc_verify::verify(ws.path(), Some(&physics("buck")), no_kicad(), &fast_opts("buck", "kicad-r1"));
+    let v = without_kicad("buck", "kicad-r1", ws.path());
     assert!(v.facts.iter().any(|f| f.code == "arbiter.no_kicad"));
-    assert!(!v.ok);
-    let fast = fast("buck", "kicad-r1", ws.path());
-    assert!(fast.arbiter.is_none() && fast.doc["mode"] == "fast");
-    assert!(fast.facts.iter().all(|f| !f.code.starts_with("verify.")));
-    assert_eq!(fast.doc["circuit"]["cached"], true, "the first run exported and cached the circuit");
+    assert!(!v.ok && v.arbiter.is_none() && v.kicad_moved.is_empty());
+    assert!(v.facts.iter().all(|f| !f.code.starts_with("verify.")));
+    let filled: Vec<&String> = v.verdicts.iter().filter_map(|x| x.checker.as_ref()).filter(|c| c.contains("fill")).collect();
+    assert!(!filled.is_empty() && filled.iter().all(|c| c.contains("on the saved fill")), "{filled:?}");
+    assert_eq!(v.doc["circuit"]["cached"], false, "the first run exports the circuit");
+    let again = without_kicad("buck", "kicad-r1", ws.path());
+    assert_eq!(again.doc["circuit"]["cached"], true, "the first run cached the circuit");
     let none = pcbc_verify::verify(ws.path(), Some(&physics("buck")), no_kicad(), &opts());
     let codes: Vec<&str> = none.facts.iter().filter(|f| f.is_error()).map(|f| f.code.as_str()).collect();
     assert_eq!(codes, ["arbiter.no_kicad", "sch.no_kicad"]);
     assert!(none.verdicts.is_empty() && none.doc["circuit"].is_null() && !none.ok);
 }
 
-/// A project whose board cannot be read (a dangling symlink) is a fact in both modes, and the run is not ok: verify
-/// never judges an unread board as a clean one.
+/// A project whose board cannot be read (a dangling symlink) is a fact, with KiCad's recorded answers and without
+/// KiCad, and the run is not ok: verify never judges an unread board as a clean one.
 #[test]
 fn a_board_that_cannot_be_read_fails_the_run() {
     let ws = project_copy("buck", "kicad-r2");
     std::fs::remove_file(ws.path().join("buck.kicad_pcb")).unwrap();
     std::os::unix::fs::symlink(ws.path().join("gone.kicad_pcb"), ws.path().join("buck.kicad_pcb")).unwrap();
-    for judged in [pcbc_verify::Judged::Fast, pcbc_verify::Judged::Full(&recorded("buck", "kicad-r2"))] {
-        let v = pcbc_verify::verify(ws.path(), Some(&physics("buck")), judged, &fast_opts("buck", "kicad-r2"));
+    for judged in [no_kicad(), pcbc_verify::Judged::Arbiter(&recorded("buck", "kicad-r2"))] {
+        let v = pcbc_verify::verify(ws.path(), Some(&physics("buck")), judged, &cached_opts("buck", "kicad-r2"));
         let missing: Vec<&pcbc_model::Fact> = v.facts.iter().filter(|f| f.code == "project.missing").collect();
         assert_eq!(missing.len(), 1, "{:#?}", v.facts);
         assert!(missing[0].is_error() && missing[0].items == ["buck.kicad_pcb"]);
@@ -364,12 +365,12 @@ fn a_local_clearance_below_the_compiled_rules_is_reported() {
     let k = read_board(&text);
     let r1 = k.footprints.iter().position(|f| f.reference == "R_FB_TOP").unwrap();
     assert_eq!(k.footprints[r1].pads.iter().map(|p| p.net.as_deref().unwrap()).collect::<Vec<_>>(), ["5V", "FB"]);
-    assert!(pcbc_verify::full::local_clearances(&numbers, &k).is_empty(), "no override on the board");
+    assert!(pcbc_verify::verify::local_clearances(&numbers, &k).is_empty(), "no override on the board");
     let with = |pad: Option<i64>, footprint: Option<i64>| {
         let mut k = k.clone();
         k.footprints[r1].pads[1].overrides.clearance = pad;
         k.footprints[r1].overrides.clearance = footprint;
-        pcbc_verify::full::local_clearances(&numbers, &k)
+        pcbc_verify::verify::local_clearances(&numbers, &k)
             .iter()
             .map(|f| {
                 assert_eq!(f.code, "arbiter.local_clearance");
@@ -383,18 +384,20 @@ fn a_local_clearance_below_the_compiled_rules_is_reported() {
     assert_eq!(with(Some(500_000), None), []);
     assert_eq!(with(Some(0), None), []);
     assert_eq!(with(Some(0), Some(0)), []);
-    // Read from the board's text and reported by verify, in fast mode as in full.
+    // Read from the board's text and reported by verify before KiCad runs, so without KiCad too.
     let ws = project_copy("buck", "kicad-r2");
     let pad = "(net \"FB\")\n\t\t\t(uuid \"9332f0dc-75cc-4be4-a391-c0c68b2c6da7\")";
     assert_eq!(text.matches(pad).count(), 1);
     ws.write("buck.kicad_pcb", text.replace(pad, &pad.replace("(uuid", "(clearance 0.01)\n\t\t\t(uuid")).as_bytes()).unwrap();
-    let v = pcbc_verify::verify(ws.path(), Some(&spec.path().join("buck.physics.star")), pcbc_verify::Judged::Fast, &fast_opts("buck", "kicad-r2"));
+    let v = pcbc_verify::verify(ws.path(), Some(&spec.path().join("buck.physics.star")), no_kicad(), &cached_opts("buck", "kicad-r2"));
     let facts: Vec<&pcbc_model::Fact> = v.facts.iter().filter(|f| f.code == "arbiter.local_clearance").collect();
     assert_eq!(facts.len(), 1, "{:#?}", v.facts.iter().map(|f| &f.code).collect::<Vec<_>>());
     assert_eq!(facts[0].items, ["R_FB_TOP.2"]);
 }
 
-/// A recording without KiCad's refilled fills is a fact, and full mode judges no fill as refilled: the run is not ok.
+/// A recording without KiCad's refilled fills is a fact, and verify judges no fill as refilled: the run is not ok, and
+/// `kicad_moved` lists each verdict KiCad's answers moved on the saved fills, by `kicad` alone (since §37.18 they move
+/// no status, so on buck kicad-r2 it lists none).
 #[test]
 fn a_missing_refill_is_a_fact_never_the_saved_fill() {
     let (board, arm) = ("buck", "kicad-r2");
@@ -404,7 +407,7 @@ fn a_missing_refill_is_a_fact_never_the_saved_fill() {
             ws.write(&e.file_name().to_string_lossy(), &std::fs::read(e.path()).unwrap()).unwrap();
         }
     }
-    let v = pcbc_verify::verify(&corpus(board, arm), Some(&physics(board)), pcbc_verify::Judged::Full(&pcbc_verify::Recorded { dir: ws.path().to_path_buf() }), &opts());
+    let v = pcbc_verify::verify(&corpus(board, arm), Some(&physics(board)), pcbc_verify::Judged::Arbiter(&pcbc_verify::Recorded { dir: ws.path().to_path_buf() }), &opts());
     let missing: Vec<&pcbc_model::Fact> = v.facts.iter().filter(|f| f.code == "ext.failed").collect();
     assert_eq!(missing.len(), 1, "{:#?}", v.facts.iter().map(|f| &f.code).collect::<Vec<_>>());
     assert!(missing[0].message.contains("refilled.fills"), "{}", missing[0].message);
@@ -412,6 +415,10 @@ fn a_missing_refill_is_a_fact_never_the_saved_fill() {
     let a = v.arbiter.as_ref().unwrap();
     assert!(a.fills.is_empty() && !a.outputs.contains_key("refilled.kicad_pcb"));
     assert!(v.facts.iter().all(|f| f.code != "arbiter.fill_stale"));
+    let saved = without_kicad(board, arm, project_copy(board, arm).path());
+    let answered: Vec<_> = saved.verdicts.iter().zip(&v.verdicts).filter(|(s, r)| s.status != r.status).map(|(s, r)| (r.req.clone(), r.property, s.status, r.status)).collect();
+    assert_eq!(v.kicad_moved.iter().map(|d| (d.req.clone(), d.property, d.saved, d.refilled)).collect::<Vec<_>>(), answered);
+    assert!(v.kicad_moved.iter().all(|d| d.by == ["kicad"] && d.fills.is_empty()), "{:#?}", v.kicad_moved);
 }
 
 /// A zone of KiCad's refilled board that the reader does not read is a fact, never a zone with no copper in silence:
@@ -436,7 +443,7 @@ fn a_refilled_zone_the_reader_does_not_read_is_a_fact() {
         v.facts.iter().filter(|f| f.code.starts_with("kicad.")).cloned().collect()
     };
     assert_eq!(kicad_facts(&verify(board, &corpus(board, arm), &recorded(board, arm))), []);
-    let v = pcbc_verify::verify(&corpus(board, arm), Some(&physics(board)), pcbc_verify::Judged::Full(&pcbc_verify::Recorded { dir: ws.path().to_path_buf() }), &opts());
+    let v = pcbc_verify::verify(&corpus(board, arm), Some(&physics(board)), pcbc_verify::Judged::Arbiter(&pcbc_verify::Recorded { dir: ws.path().to_path_buf() }), &opts());
     let read = kicad_facts(&v);
     assert_eq!(read.iter().map(|f| (f.code.as_str(), f.severity)).collect::<Vec<_>>(), [("kicad.malformed", pcbc_model::Severity::Error)], "{read:#?}");
     assert!(read[0].message.starts_with("KiCad's refilled board: "), "{}", read[0].message);
@@ -446,41 +453,41 @@ fn a_refilled_zone_the_reader_does_not_read_is_a_fact() {
     assert!(!v.ok);
 }
 
-/// Verdicts differ between fast and full only with their cause listed (§25.10): on each corpus board's recording,
-/// every verdict whose status differs from fast's is in `fast_full`, by KiCad's answers on the saved fills (`kicad`)
-/// or by KiCad's refill (`fill`, with every fill the refill changed), and no other verdict is.
+/// A verdict KiCad moves is listed with its cause (§25.10): on each corpus board's recording, every verdict whose
+/// status differs from its status without KiCad (on the saved fills) is in `kicad_moved`, by KiCad's answers on the
+/// saved fills (`kicad`) or by KiCad's refill (`fill`, with every fill the refill changed), and no other verdict is.
 #[test]
-fn fast_and_full_differ_only_with_their_cause() {
+fn kicad_moves_a_verdict_only_with_its_cause() {
     let mut flips: BTreeMap<String, usize> = BTreeMap::new();
     for board in BOARDS {
         for arm in ARMS {
-            let full = verify(board, &corpus(board, arm), &recorded(board, arm));
-            let fast = fast(board, arm, project_copy(board, arm).path());
-            assert_eq!(full.verdicts.len(), fast.verdicts.len());
-            let mut listed = full.fast_full.iter();
-            for (f, u) in fast.verdicts.iter().zip(&full.verdicts) {
-                assert_eq!((&f.req, f.property), (&u.req, u.property));
-                if f.status == u.status {
+            let judged = verify(board, &corpus(board, arm), &recorded(board, arm));
+            let saved = without_kicad(board, arm, project_copy(board, arm).path());
+            assert_eq!(judged.verdicts.len(), saved.verdicts.len());
+            let mut listed = judged.kicad_moved.iter();
+            for (s, r) in saved.verdicts.iter().zip(&judged.verdicts) {
+                assert_eq!((&s.req, s.property), (&r.req, r.property));
+                if s.status == r.status {
                     continue;
                 }
-                let d = listed.next().unwrap_or_else(|| panic!("{board}/{arm}: {} {} not listed", u.req, u.property));
-                assert_eq!((&d.req, d.property, d.fast, d.full), (&u.req, u.property, f.status, u.status), "{board}/{arm}");
+                let d = listed.next().unwrap_or_else(|| panic!("{board}/{arm}: {} {} not listed", r.req, r.property));
+                assert_eq!((&d.req, d.property, d.saved, d.refilled), (&r.req, r.property, s.status, r.status), "{board}/{arm}");
                 assert!(!d.by.is_empty() && d.by.iter().all(|b| b == "kicad" || b == "fill"), "{board}/{arm}: {d:?}");
                 assert_eq!(d.by.iter().any(|b| b == "fill"), !d.fills.is_empty(), "{board}/{arm}: {d:?}");
                 assert!(d.fills.iter().all(|x| x.saved_mm2 != x.refilled_mm2));
-                *flips.entry(format!("{} {} by {}", d.property, if d.fast == pcbc_model::Status::Pass { "pass to" } else { "to" }, d.by.join("+"))).or_default() += 1;
+                *flips.entry(format!("{} {} by {}", d.property, if d.saved == pcbc_model::Status::Pass { "pass to" } else { "to" }, d.by.join("+"))).or_default() += 1;
             }
             assert!(listed.next().is_none(), "{board}/{arm}");
-            assert_eq!(full.doc["fast_full"].as_array().unwrap().len(), full.fast_full.len());
+            assert_eq!(judged.doc["kicad_moved"].as_array().unwrap().len(), judged.kicad_moved.len());
         }
     }
-    eprintln!("verdicts that differ between fast and full on the twelve recordings: {flips:?}");
+    eprintln!("verdicts KiCad moved on the twelve recordings: {flips:?}");
 }
 
 /// `the_arbiter_judges_its_own_export_not_the_cache` (§32.8): the project's circuit cache is the editor's state, and a
-/// writer can put any circuit there with its digest made right. buck kicad-r1's copy, its fast run given an export with
-/// EN renamed ENX (so fast reads EN's statement unresolved and the record changed, and caches that circuit), is judged in
-/// full on the arbiter's own export: every verdict and the record's circuit equal the clean copy's full run.
+/// writer can put any circuit there with its digest made right. buck kicad-r1's copy, its run without KiCad given an
+/// export with EN renamed ENX (so that run reads EN's statement unresolved and the record changed, and caches that
+/// circuit), is judged by the arbiter on its own export: every verdict and the record's circuit equal the clean copy's.
 #[test]
 fn the_arbiter_judges_its_own_export_not_the_cache() {
     let (board, arm) = ("buck", "kicad-r1");
@@ -489,9 +496,9 @@ fn the_arbiter_judges_its_own_export_not_the_cache() {
     let text = std::fs::read_to_string(export(board, arm)).unwrap().replace("(name \"EN\")", "(name \"ENX\")");
     lie.write("lie.net", text.as_bytes()).unwrap();
     let opts = pcbc_verify::Options { kicad: Ok(exporter(&lie.path().join("lie.net"))), ..opts() };
-    let fast = pcbc_verify::verify(ws.path(), Some(&physics(board)), pcbc_verify::Judged::Fast, &opts);
-    assert_eq!(fast.doc["circuit"]["record"], "changed", "the cached circuit is the lie");
-    assert!(fast.facts.iter().any(|f| f.code == "spec.unknown_net" && f.message.contains("EN")), "{:#?}", fast.facts);
+    let cached = pcbc_verify::verify(ws.path(), Some(&physics(board)), no_kicad(), &opts);
+    assert_eq!(cached.doc["circuit"]["record"], "changed", "the cached circuit is the lie");
+    assert!(cached.facts.iter().any(|f| f.code == "spec.unknown_net" && f.message.contains("EN")), "{:#?}", cached.facts);
     assert!(ws.path().join(".pcbc/circuit.net").is_file());
     let lied = verify(board, ws.path(), &recorded(board, arm));
     let clean = verify(board, &corpus(board, arm), &recorded(board, arm));
@@ -511,7 +518,7 @@ fn the_arbiter_judges_its_own_export_not_the_cache() {
 fn each_judged_verdict_says_who_judged_it_and_progress_leaves_the_record_alone() {
     let run = |progress: bool| {
         let opts = pcbc_verify::Options { progress, ..opts() };
-        pcbc_verify::verify(&corpus("buck", "kicad-r2"), Some(&physics("buck")), pcbc_verify::Judged::Full(&recorded("buck", "kicad-r2")), &opts)
+        pcbc_verify::verify(&corpus("buck", "kicad-r2"), Some(&physics("buck")), pcbc_verify::Judged::Arbiter(&recorded("buck", "kicad-r2")), &opts)
     };
     let v = run(false);
     use pcbc_model::{By, Property, Status};
@@ -533,7 +540,34 @@ fn each_judged_verdict_says_who_judged_it_and_progress_leaves_the_record_alone()
         d
     };
     assert_eq!(untimed(&run(true).doc), untimed(&v.doc), "--progress says the phases and records the same");
-    assert_eq!(pcbc_verify::PHASES_FULL, ["circuit", "load", "read", "fast", "copy", "kicad.erc", "kicad.drc", "full"]);
+    assert_eq!(pcbc_verify::PHASES, ["circuit", "load", "read", "judge", "copy", "kicad.erc", "kicad.drc", "refill"]);
     let timed: BTreeSet<&str> = v.doc["timing_ms"].as_object().unwrap().keys().map(String::as_str).collect();
-    assert!(pcbc_verify::PHASES_FULL.iter().all(|p| timed.contains(p)), "each phase said is one the record times: {timed:?}");
+    assert!(pcbc_verify::PHASES.iter().all(|p| timed.contains(p)), "each phase said is one the record times: {timed:?}");
+}
+
+/// `--board` through the arbiter (§34.6): Verify physics' copy of buck kicad-r1's live board, written as
+/// `.pcbc/live/buck.kicad_pcb`, is judged in place of the saved board, by the arbiter. The project's saved board has a
+/// SW track cut, so the recording, made of the corpus board's run copy, replays only if the run copy is the live
+/// board's. The record names the live file and its sha, and every verdict equals the corpus board's.
+#[test]
+fn the_live_board_is_judged_by_the_arbiter() {
+    let (board, arm) = ("buck", "kicad-r1");
+    let ws = project_copy(board, arm);
+    let bytes = std::fs::read(corpus(board, arm).join("buck.kicad_pcb")).unwrap();
+    let text = String::from_utf8(bytes.clone()).unwrap();
+    let cut = read_board(&text).tracks.iter().find(|t| t.net.as_deref() == Some("SW")).map(|t| t.loc.bytes.clone()).unwrap();
+    let saved = format!("{}{}", &text[..cut.start], &text[cut.end..]);
+    ws.write("buck.kicad_pcb", saved.as_bytes()).unwrap();
+    let live = ".pcbc/live/buck.kicad_pcb";
+    ws.write(live, &bytes).unwrap();
+    let opts = pcbc_verify::Options { board: Some(live.into()), ..opts() };
+    let v = pcbc_verify::verify(ws.path(), Some(&physics(board)), pcbc_verify::Judged::Arbiter(&recorded(board, arm)), &opts);
+    assert!(v.facts.iter().all(|f| f.code != "ext.failed"), "the run copy is not the live board's: {:#?}", v.facts.iter().filter(|f| f.code == "ext.failed").collect::<Vec<_>>());
+    assert!(v.arbiter.as_ref().is_some_and(|a| a.ran));
+    assert_eq!((v.doc["board"]["file"].as_str(), v.doc["board"]["sha"].as_str()), (Some(live), Some(pcbc_model::sha256(&bytes).as_str())));
+    assert_ne!(v.doc["board"]["sha"].as_str(), Some(pcbc_model::sha256(saved.as_bytes()).as_str()));
+    let clean = verify(board, &corpus(board, arm), &recorded(board, arm));
+    assert_eq!(v.doc["board"]["sha"], clean.doc["board"]["sha"]);
+    let (a, b) = (serde_json::to_value(&v.verdicts).unwrap(), serde_json::to_value(&clean.verdicts).unwrap());
+    assert!(a == b, "{:#?}", differences(&a, &b, 8));
 }

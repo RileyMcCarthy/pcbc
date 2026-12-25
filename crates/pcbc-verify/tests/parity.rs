@@ -1,7 +1,7 @@
-//! Fast parity held to KiCad's own (docs/rust-architecture.md §32.7): the board against the sheet, as the pinned KiCad's
-//! `pcb drc --schematic-parity` compares them, through §32.7's map, on every recorded project. The recorded projects are
-//! the twelve corpus boards (KiCad's parity in their arbiter recordings, `tests/recorded/`) and the parity probes
-//! (`tests/fixtures/parity/`: buck kicad-r1 or c3_usb kicad-r1 with one board edit each, and the buck and c3_usb
+//! pcbc's parity held to KiCad's own (docs/rust-architecture.md §32.7): the board against the sheet, as the pinned
+//! KiCad's `pcb drc --schematic-parity` compares them, through §32.7's map, on every recorded project. The recorded
+//! projects are the twelve corpus boards (KiCad's parity in their arbiter recordings, `tests/recorded/`) and the parity
+//! probes (`tests/fixtures/parity/`: buck kicad-r1 or c3_usb kicad-r1 with one board edit each, and the buck and c3_usb
 //! examples as committed, each with KiCad's parity of it, recorded by `record.py` with the pin).
 
 mod common;
@@ -24,15 +24,15 @@ fn physics(board: &str) -> PathBuf {
     common::root().join(format!("tests/corpus/h2h-2026-11/{board}.physics.star"))
 }
 
-/// Fast parity of a board against a circuit, the parts bound under the circuit's base physics file.
-fn fast_on(board: &str, c: &Circuit, k: &KicadBoard) -> Vec<Fact> {
+/// pcbc's parity of a board against a circuit, the parts bound under the circuit's base physics file.
+fn pcbc_on(board: &str, c: &Circuit, k: &KicadBoard) -> Vec<Fact> {
     let s = pcbc_verify::load(c, &physics(board));
     parity::parity(&s.design, c, &parity::bound(c, &s.library), k)
 }
 
-/// Fast parity of a board against a corpus sheet's circuit.
-fn fast(board: &str, arm: &str, k: &KicadBoard) -> Vec<Fact> {
-    fast_on(board, &common::circuit(board, arm), k)
+/// pcbc's parity of a board against a corpus sheet's circuit.
+fn pcbc(board: &str, arm: &str, k: &KicadBoard) -> Vec<Fact> {
+    pcbc_on(board, &common::circuit(board, arm), k)
 }
 
 /// KiCad's parity findings, read as verify reads a DRC report.
@@ -52,8 +52,8 @@ struct Probe {
 }
 
 impl Probe {
-    fn fast(&self) -> Vec<Fact> {
-        fast_on(&self.board, &self.circuit, &self.k)
+    fn pcbc(&self) -> Vec<Fact> {
+        pcbc_on(&self.board, &self.circuit, &self.k)
     }
 }
 
@@ -93,20 +93,20 @@ fn of<'a>(facts: &'a [Fact], code: &str) -> Vec<&'a Fact> {
     facts.iter().filter(|f| f.code == code).collect()
 }
 
-/// `fast_parity_equals_kicads_on_every_recorded_project`: on the twelve corpus boards and the 42 probes (the examples
-/// among them), fast parity reports what KiCad's parity reports finding by finding, each pad or Reference under each
-/// fast code as many times, and the other way round: `parity::differs` is empty. KiCad's counts are the recordings': 0
+/// `pcbc_parity_equals_kicads_on_every_recorded_project`: on the twelve corpus boards and the 42 probes (the examples
+/// among them), pcbc's parity reports what KiCad's parity reports finding by finding, each pad or Reference under each
+/// pcbc code as many times, and the other way round: `parity::differs` is empty. KiCad's counts are the recordings': 0
 /// on the 8 global-label boards; on the pcbc arms the Footprint fields, the pads' nets and the extra footprints
 /// (§32.11.2 item 7).
 #[test]
-fn fast_parity_equals_kicads_on_every_recorded_project() {
+fn pcbc_parity_equals_kicads_on_every_recorded_project() {
     let mut compared = 0;
     for board in common::BOARDS {
         for arm in common::ARMS {
             let k = common::read_board(&std::fs::read_to_string(common::corpus(board, arm).join(format!("{board}.kicad_pcb"))).unwrap());
             let drc = std::fs::read(common::recording(board, arm).join("drc.json")).unwrap();
             let kicad = pcbc_verify::kicad::drc(&drc, "b.kicad_pcb").unwrap_or_else(|f| panic!("{f:?}")).parity;
-            let differs = parity::differs(&fast(board, arm, &k), &kicad);
+            let differs = parity::differs(&pcbc(board, arm, &k), &kicad);
             assert!(differs.is_empty(), "{board}/{arm}: {differs:#?}");
             compared += kicad.len();
         }
@@ -114,7 +114,7 @@ fn fast_parity_equals_kicads_on_every_recorded_project() {
     let probes = probes();
     assert_eq!(probes.len(), 42);
     for p in &probes {
-        let differs = parity::differs(&p.fast(), &p.kicad);
+        let differs = parity::differs(&p.pcbc(), &p.kicad);
         assert!(differs.is_empty(), "{}: {differs:#?}", p.name);
         compared += p.kicad.len();
     }
@@ -129,7 +129,7 @@ fn fast_parity_equals_kicads_on_every_recorded_project() {
 fn a_value_difference_is_parity_value() {
     for (name, reference) in [("value", "C_BOOT"), ("hole_value", "H1")] {
         let p = probe(name);
-        let f = p.fast();
+        let f = p.pcbc();
         let v = of(&f, "parity.value");
         assert_eq!(v.len(), 1, "{name}: {f:#?}");
         assert!(v[0].is_error() && v[0].items == [reference], "{name}: {:#?}", v[0]);
@@ -142,7 +142,7 @@ fn a_value_difference_is_parity_value() {
 #[test]
 fn a_footprint_path_off_its_symbol_is_stated() {
     let p = probe("path");
-    let f = p.fast();
+    let f = p.pcbc();
     let paths = of(&f, "parity.footprint_path");
     assert_eq!(paths.len(), 1, "{f:#?}");
     assert_eq!((paths[0].severity, paths[0].items.as_slice()), (Severity::Warning, &["U1".to_string()][..]));
@@ -150,10 +150,10 @@ fn a_footprint_path_off_its_symbol_is_stated() {
     assert!(f.iter().filter(|x| x.code.starts_with("parity.") && x.code != "parity.footprint_path").all(|x| !x.is_error()), "{f:#?}");
 }
 
-/// Each probe's fast facts, by hand from its edit: the pin's own message for each, mapped to the fast code it is. Every
-/// probe has its answer here. The examples are unedited: buck's board is its sheet's, and c3_usb's leaves a pad with
-/// no net on each pin of its sheet's lone `unconnected-(…)` nets, which the pin reports (§32.7), so its answer is those
-/// pins, read from the export.
+/// Each probe's facts of pcbc's parity, by hand from its edit: the pin's own message for each, mapped to the pcbc code
+/// it is. Every probe has its answer here. The examples are unedited: buck's board is its sheet's, and c3_usb's leaves
+/// a pad with no net on each pin of its sheet's lone `unconnected-(…)` nets, which the pin reports (§32.7), so its
+/// answer is those pins, read from the export.
 #[test]
 fn each_probe_is_the_parity_fact_its_edit_makes() {
     let want: &[(&str, &[(&str, &str)])] = &[
@@ -226,7 +226,7 @@ fn each_probe_is_the_parity_fact_its_edit_makes() {
                 .collect(),
             None => panic!("{}: no answer is written for this probe", p.name),
         };
-        let f = p.fast();
+        let f = p.pcbc();
         let mut got: Vec<(String, String)> = f.iter().filter(|x| sheet_codes.contains(&x.code.as_str())).map(|x| (x.code.clone(), x.items[0].clone())).collect();
         got.sort_unstable();
         w.sort_unstable();
@@ -235,32 +235,32 @@ fn each_probe_is_the_parity_fact_its_edit_makes() {
     assert_eq!(probes.len(), want.len() + 1);
 }
 
-/// `differs` holds the two parities to each other finding by finding, not by (Reference, code) alone: fast's
+/// `differs` holds the two parities to each other finding by finding, not by (Reference, code) alone: pcbc's
 /// `parity.pad_net` on U1.5 (the `pad_net` probe) against KiCad's on U1.99 and its `pin_without_pad` on U1.6 (the
-/// `pad_renumbered` probe) differs on all three pads, though both report `parity.pad_net` on U1; and fast's two attribute
-/// facts on R_EN (`two_attributes`) against KiCad's one (`dnp`) differ by count.
+/// `pad_renumbered` probe) differs on all three pads, though both report `parity.pad_net` on U1; and pcbc's two
+/// attribute facts on R_EN (`two_attributes`) against KiCad's one (`dnp`) differ by count.
 #[test]
 fn a_disagreement_on_one_pad_is_not_masked_by_another() {
     let on = |d: &[Fact]| -> Vec<(String, String)> { d.iter().map(|f| (f.items[0].clone(), f.items[1].clone())).collect() };
-    let d = parity::differs(&probe("pad_net").fast(), &probe("pad_renumbered").kicad);
+    let d = parity::differs(&probe("pad_net").pcbc(), &probe("pad_renumbered").kicad);
     assert_eq!(
         on(&d),
         [("U1.5", "parity.pad_net"), ("U1.6", "parity.pin_without_pad"), ("U1.99", "parity.pad_net")].map(|(a, b)| (a.to_string(), b.to_string())),
         "{d:#?}"
     );
     assert!(d.iter().all(|f| f.is_error() && f.code == "verify.parity_differs"));
-    let d = parity::differs(&probe("two_attributes").fast(), &probe("dnp").kicad);
+    let d = parity::differs(&probe("two_attributes").pcbc(), &probe("dnp").kicad);
     assert_eq!(on(&d), [("R_EN".to_string(), "parity.attributes".to_string())], "{d:#?}");
-    assert!(d[0].message.contains("fast parity reports [parity.attributes] 2 (") && d[0].message.contains("KiCad's parity reports 1 ("), "{}", d[0].message);
+    assert!(d[0].message.contains("pcbc's parity reports [parity.attributes] 2 (") && d[0].message.contains("KiCad's parity reports 1 ("), "{}", d[0].message);
 }
 
 /// A through-hole pad is named by KiCad as `PTH pad 1 [5V] of J_IN`, with no layer: §32.7's map reads its pad all the
-/// same, so the finding is `parity.pad_net` on J_IN.1, the fact fast parity gives, and no difference.
+/// same, so the finding is `parity.pad_net` on J_IN.1, the fact pcbc's parity gives, and no difference.
 #[test]
 fn a_through_hole_pads_finding_maps_to_its_pad() {
     for name in ["pth_pad_net", "pth_pad_no_net"] {
         let p = probe(name);
         assert_eq!(p.kicad.iter().filter_map(parity::kicad_code).collect::<Vec<_>>(), [("J_IN.1".to_string(), "parity.pad_net")], "{name}");
-        assert!(parity::differs(&p.fast(), &p.kicad).is_empty(), "{name}");
+        assert!(parity::differs(&p.pcbc(), &p.kicad).is_empty(), "{name}");
     }
 }

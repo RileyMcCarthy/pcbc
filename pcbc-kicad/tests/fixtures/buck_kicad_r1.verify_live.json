@@ -1,25 +1,91 @@
 {
  "arbiter": {
-  "files": [],
-  "fills": [],
-  "groups": [],
+  "files": [
+   {
+    "edits": [
+     "groups removed: 0",
+     "groups added: 6 (19 members)"
+    ],
+    "name": "buck.kicad_pcb",
+    "project_sha": "acf44f9b68e7e8de2c174d753040858824329726a047f7d79fa3a85132932576",
+    "run_sha": "f8e22a188be027ec1edb21f7fc415ee8f3ffe2f4b0497539ffaa3e6cec4bf081"
+   },
+   {
+    "edits": [
+     "replaced /board/design_settings/rule_severities",
+     "replaced /erc/rule_severities",
+     "replaced /erc/erc_exclusions",
+     "replaced /net_settings/classes",
+     "replaced /net_settings/netclass_patterns"
+    ],
+    "name": "buck.kicad_pro",
+    "project_sha": "82f757025c85876b3be159ed4da033118a604b34130bdf95c21f57f4c3313418",
+    "run_sha": "74893b265e13f6b54ae92394f0b3822a979d1b459e9ad30b0f2c932f92dc4e06"
+   },
+   {
+    "edits": [],
+    "name": "buck.kicad_sch",
+    "project_sha": "fecd9a40a736ef57b88e00fd2b59b794a5f93da56c9cf64a5c2d470cf99b8121",
+    "run_sha": "fecd9a40a736ef57b88e00fd2b59b794a5f93da56c9cf64a5c2d470cf99b8121"
+   },
+   {
+    "edits": [
+     "replaced whole"
+    ],
+    "name": "buck.kicad_dru",
+    "project_sha": "23ab1cc7a58d14ec5e0c5c365e964c9051ed75a8b5ddf54796e96bde9ea58ed5",
+    "run_sha": "a9cc903c76fa39feddd11d584921935775e945927708ef1f0229953456b9c26b"
+   }
+  ],
+  "fills": [
+   {
+    "layer": "B.Cu",
+    "net": "GND",
+    "refilled_mm2": 627.789,
+    "saved_mm2": 626.187,
+    "stale": true
+   },
+   {
+    "layer": "F.Cu",
+    "net": "GND",
+    "refilled_mm2": 515.84,
+    "saved_mm2": 509.584,
+    "stale": true
+   }
+  ],
+  "groups": [
+   "pcbc:link:5V:C_OUT1.1>J_OUT.1",
+   "pcbc:link:5V:C_OUT1.1>R_FB_TOP.1",
+   "pcbc:link:SW:U1.SW>L1.1",
+   "pcbc:link:VIN:C_IN1.1>U1.VIN",
+   "pcbc:link:VIN:C_IN2.1>C_IN1.1",
+   "pcbc:link:VIN:J_IN.1>C_IN2.1"
+  ],
   "kicad": {
-   "canary": false,
-   "drc": {},
-   "erc": {},
+   "canary": true,
+   "drc": {
+    "error:assertion_failure": 1,
+    "error:silk_over_copper": 37
+   },
+   "erc": {
+    "error:unannotated": 1,
+    "warning:pin_to_pin": 12
+   },
    "sch_pcb": {},
    "unconnected": 0
   },
-  "not_checked": [
-   "sheet parity: fast mode starts KiCad for the circuit alone",
-   "ERC: fast mode starts KiCad for the circuit alone",
-   "KiCad's DRC: fast mode starts KiCad for the circuit alone",
-   "the refill: fast mode starts KiCad for the circuit alone"
-  ],
-  "outputs": {},
-  "ran": false,
-  "stem": "",
-  "tool": {}
+  "not_checked": [],
+  "outputs": {
+   "drc.json": "91f2fb90e566c1825f11f504370a9969e8dec67f71de5171b54f809d0ecc90b0",
+   "erc.json": "3c89ce537aa2d90c44e3f73a4ce6b5ad0f4f95781a332c135883e49bccfe6774",
+   "refilled.kicad_pcb": "f00be182748d38a4b26a2730a1401fd0096c6fcced6c453e7ae88f8f982d77c1"
+  },
+  "ran": true,
+  "stem": "buck",
+  "tool": {
+   "kicad-cli": "10.99.0-6353-g0ef63a79e8",
+   "path": "/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli"
+  }
  },
  "baseline": null,
  "board": {
@@ -27,7 +93,7 @@
   "sha": "acf44f9b68e7e8de2c174d753040858824329726a047f7d79fa3a85132932576"
  },
  "circuit": {
-  "cached": true,
+  "cached": false,
   "kicad": "10.99.0-6353-g0ef63a79e8",
   "nets": 7,
   "parts": 12,
@@ -246,6 +312,1519 @@
    ],
    "related": [],
    "req": "Path(SW:U1.SW>L1.1)",
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "9e2e8fc3-5006-4ea8-816a-66b822f7f3cb"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error assertion_failure: Assertion failure (rule 'pcbc track angles: assertion [every leg exactly horizontal, vertical or 45 degrees on integer nm (owner, direction \u00a70.7)]') [Track [SW] on F.Cu, length 0.5122 mm at (110.05, 113.7)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      109.89,
+      113.9
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Segment 9e2e8fc3-5006-4ea8-816a-66b822f7f3cb",
+     "layer": "F.Cu",
+     "line": 3270,
+     "uuid": "9e2e8fc3-5006-4ea8-816a-66b822f7f3cb"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "ac1b21f1-16bb-48a2-8f88-65d46e9e0845",
+    "5d4c0aac-d508-4b1e-9382-0370153dbec3"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0250 mm) [Pad 1 [SW] of L1 on F.Cu at (114.887, 111.8); Segment of L1 on F.Silkscreen at (114.437, 108.42)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      114.887,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint L1 pad 1",
+     "layer": "F.Cu",
+     "line": 844,
+     "uuid": "ac1b21f1-16bb-48a2-8f88-65d46e9e0845"
+    },
+    {
+     "at_mm": [
+      114.437,
+      108.42
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint L1 drawing 5d4c0aac-d508-4b1e-9382-0370153dbec3",
+     "layer": "F.SilkS",
+     "line": 793,
+     "uuid": "5d4c0aac-d508-4b1e-9382-0370153dbec3"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "ac1b21f1-16bb-48a2-8f88-65d46e9e0845",
+    "eb1ee3c7-b27f-4a4b-85e8-a6b90a888a6c"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0250 mm) [Pad 1 [SW] of L1 on F.Cu at (114.887, 111.8); Segment of L1 on F.Silkscreen at (114.437, 115.18)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      114.887,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint L1 pad 1",
+     "layer": "F.Cu",
+     "line": 844,
+     "uuid": "ac1b21f1-16bb-48a2-8f88-65d46e9e0845"
+    },
+    {
+     "at_mm": [
+      114.437,
+      115.18
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint L1 drawing eb1ee3c7-b27f-4a4b-85e8-a6b90a888a6c",
+     "layer": "F.SilkS",
+     "line": 786,
+     "uuid": "eb1ee3c7-b27f-4a4b-85e8-a6b90a888a6c"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "c8565190-459a-47d3-afb7-acc715337956",
+    "5a003503-a5e6-4b4d-b65d-f6965489513e"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0250 mm) [Pad 2 [5V] of L1 on F.Cu at (121.147, 111.8); Segment of L1 on F.Silkscreen at (121.597, 109.84)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      121.147,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint L1 pad 2",
+     "layer": "F.Cu",
+     "line": 851,
+     "uuid": "c8565190-459a-47d3-afb7-acc715337956"
+    },
+    {
+     "at_mm": [
+      121.597,
+      109.84
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint L1 drawing 5a003503-a5e6-4b4d-b65d-f6965489513e",
+     "layer": "F.SilkS",
+     "line": 772,
+     "uuid": "5a003503-a5e6-4b4d-b65d-f6965489513e"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "c8565190-459a-47d3-afb7-acc715337956",
+    "dd30636c-60c0-4ad8-8985-342b88afbd4c"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0250 mm) [Pad 2 [5V] of L1 on F.Cu at (121.147, 111.8); Segment of L1 on F.Silkscreen at (121.597, 113.76)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      121.147,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint L1 pad 2",
+     "layer": "F.Cu",
+     "line": 851,
+     "uuid": "c8565190-459a-47d3-afb7-acc715337956"
+    },
+    {
+     "at_mm": [
+      121.597,
+      113.76
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint L1 drawing dd30636c-60c0-4ad8-8985-342b88afbd4c",
+     "layer": "F.SilkS",
+     "line": 765,
+     "uuid": "dd30636c-60c0-4ad8-8985-342b88afbd4c"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "17c89e2d-5256-467c-8de9-2bf029ff302f",
+    "e35fb1d8-83ed-44f5-8ab3-467c2b1d28fb"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm) [Pad 1 [5V] of R_FB_TOP on F.Cu at (108.649999, 107.6); Segment of R_FB_TOP on F.Silkscreen at (108.269999, 107.956359)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      108.649999,
+      107.6
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_TOP pad 1",
+     "layer": "F.Cu",
+     "line": 2730,
+     "uuid": "17c89e2d-5256-467c-8de9-2bf029ff302f"
+    },
+    {
+     "at_mm": [
+      108.269999,
+      107.956359
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_TOP drawing e35fb1d8-83ed-44f5-8ab3-467c2b1d28fb",
+     "layer": "F.SilkS",
+     "line": 2699,
+     "uuid": "e35fb1d8-83ed-44f5-8ab3-467c2b1d28fb"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "17c89e2d-5256-467c-8de9-2bf029ff302f",
+    "f001cbbd-725d-4210-978e-331ab601767b"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm) [Pad 1 [5V] of R_FB_TOP on F.Cu at (108.649999, 107.6); Segment of R_FB_TOP on F.Silkscreen at (109.029999, 107.956359)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      108.649999,
+      107.6
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_TOP pad 1",
+     "layer": "F.Cu",
+     "line": 2730,
+     "uuid": "17c89e2d-5256-467c-8de9-2bf029ff302f"
+    },
+    {
+     "at_mm": [
+      109.029999,
+      107.956359
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_TOP drawing f001cbbd-725d-4210-978e-331ab601767b",
+     "layer": "F.SilkS",
+     "line": 2692,
+     "uuid": "f001cbbd-725d-4210-978e-331ab601767b"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "6b5d1a60-8a8d-415d-a0d0-1013d669266f",
+    "e546ab42-d918-485f-9ce4-9797b7173c73"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm) [Pad 1 [FB] of R_FB_BOT on F.Cu at (108.65, 109.55); Segment of R_FB_BOT on F.Silkscreen at (109.006359, 109.17)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      108.65,
+      109.55
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_BOT pad 1",
+     "layer": "F.Cu",
+     "line": 1832,
+     "uuid": "6b5d1a60-8a8d-415d-a0d0-1013d669266f"
+    },
+    {
+     "at_mm": [
+      109.006359,
+      109.17
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_BOT drawing e546ab42-d918-485f-9ce4-9797b7173c73",
+     "layer": "F.SilkS",
+     "line": 1794,
+     "uuid": "e546ab42-d918-485f-9ce4-9797b7173c73"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "6b5d1a60-8a8d-415d-a0d0-1013d669266f",
+    "3cd22864-307d-4948-a656-7130d8280fdf"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm) [Pad 1 [FB] of R_FB_BOT on F.Cu at (108.65, 109.55); Segment of R_FB_BOT on F.Silkscreen at (109.006359, 109.93)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      108.65,
+      109.55
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_BOT pad 1",
+     "layer": "F.Cu",
+     "line": 1832,
+     "uuid": "6b5d1a60-8a8d-415d-a0d0-1013d669266f"
+    },
+    {
+     "at_mm": [
+      109.006359,
+      109.93
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_BOT drawing 3cd22864-307d-4948-a656-7130d8280fdf",
+     "layer": "F.SilkS",
+     "line": 1801,
+     "uuid": "3cd22864-307d-4948-a656-7130d8280fdf"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "c797982b-8d8e-4cdb-ae2e-7fe247aaf8c1",
+    "706924bc-6886-4701-a02a-e524fb903177"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm) [Pad 1 [VIN] of R_EN on F.Cu at (107.5, 107.09); Segment of R_EN on F.Silkscreen at (107.12, 107.446359)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      107.5,
+      107.09
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_EN pad 1",
+     "layer": "F.Cu",
+     "line": 370,
+     "uuid": "c797982b-8d8e-4cdb-ae2e-7fe247aaf8c1"
+    },
+    {
+     "at_mm": [
+      107.12,
+      107.446359
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_EN drawing 706924bc-6886-4701-a02a-e524fb903177",
+     "layer": "F.SilkS",
+     "line": 339,
+     "uuid": "706924bc-6886-4701-a02a-e524fb903177"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "c797982b-8d8e-4cdb-ae2e-7fe247aaf8c1",
+    "3cf33a47-f41d-4134-9c32-f649b2e044d6"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm) [Pad 1 [VIN] of R_EN on F.Cu at (107.5, 107.09); Segment of R_EN on F.Silkscreen at (107.88, 107.446359)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      107.5,
+      107.09
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_EN pad 1",
+     "layer": "F.Cu",
+     "line": 370,
+     "uuid": "c797982b-8d8e-4cdb-ae2e-7fe247aaf8c1"
+    },
+    {
+     "at_mm": [
+      107.88,
+      107.446359
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_EN drawing 3cf33a47-f41d-4134-9c32-f649b2e044d6",
+     "layer": "F.SilkS",
+     "line": 332,
+     "uuid": "3cf33a47-f41d-4134-9c32-f649b2e044d6"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "79408a88-a84d-4bc9-a0aa-8409ce2b47fa",
+    "706924bc-6886-4701-a02a-e524fb903177"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm) [Pad 2 [EN] of R_EN on F.Cu at (107.5, 108.11); Segment of R_EN on F.Silkscreen at (107.12, 107.446359)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      107.5,
+      108.11
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_EN pad 2",
+     "layer": "F.Cu",
+     "line": 378,
+     "uuid": "79408a88-a84d-4bc9-a0aa-8409ce2b47fa"
+    },
+    {
+     "at_mm": [
+      107.12,
+      107.446359
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_EN drawing 706924bc-6886-4701-a02a-e524fb903177",
+     "layer": "F.SilkS",
+     "line": 339,
+     "uuid": "706924bc-6886-4701-a02a-e524fb903177"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "79408a88-a84d-4bc9-a0aa-8409ce2b47fa",
+    "3cf33a47-f41d-4134-9c32-f649b2e044d6"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm) [Pad 2 [EN] of R_EN on F.Cu at (107.5, 108.11); Segment of R_EN on F.Silkscreen at (107.88, 107.446359)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      107.5,
+      108.11
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_EN pad 2",
+     "layer": "F.Cu",
+     "line": 378,
+     "uuid": "79408a88-a84d-4bc9-a0aa-8409ce2b47fa"
+    },
+    {
+     "at_mm": [
+      107.88,
+      107.446359
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_EN drawing 3cf33a47-f41d-4134-9c32-f649b2e044d6",
+     "layer": "F.SilkS",
+     "line": 332,
+     "uuid": "3cf33a47-f41d-4134-9c32-f649b2e044d6"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "e66d7967-32af-4aa0-9f12-528923a4270d",
+    "e35fb1d8-83ed-44f5-8ab3-467c2b1d28fb"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm) [Pad 2 [FB] of R_FB_TOP on F.Cu at (108.649999, 108.62); Segment of R_FB_TOP on F.Silkscreen at (108.269999, 107.956359)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      108.649999,
+      108.62
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_TOP pad 2",
+     "layer": "F.Cu",
+     "line": 2738,
+     "uuid": "e66d7967-32af-4aa0-9f12-528923a4270d"
+    },
+    {
+     "at_mm": [
+      108.269999,
+      107.956359
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_TOP drawing e35fb1d8-83ed-44f5-8ab3-467c2b1d28fb",
+     "layer": "F.SilkS",
+     "line": 2699,
+     "uuid": "e35fb1d8-83ed-44f5-8ab3-467c2b1d28fb"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "e66d7967-32af-4aa0-9f12-528923a4270d",
+    "f001cbbd-725d-4210-978e-331ab601767b"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm) [Pad 2 [FB] of R_FB_TOP on F.Cu at (108.649999, 108.62); Segment of R_FB_TOP on F.Silkscreen at (109.029999, 107.956359)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      108.649999,
+      108.62
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_TOP pad 2",
+     "layer": "F.Cu",
+     "line": 2738,
+     "uuid": "e66d7967-32af-4aa0-9f12-528923a4270d"
+    },
+    {
+     "at_mm": [
+      109.029999,
+      107.956359
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_TOP drawing f001cbbd-725d-4210-978e-331ab601767b",
+     "layer": "F.SilkS",
+     "line": 2692,
+     "uuid": "f001cbbd-725d-4210-978e-331ab601767b"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "d7534bb4-b171-419a-9a3f-96d7481e1317",
+    "e546ab42-d918-485f-9ce4-9797b7173c73"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm) [Pad 2 [GND] of R_FB_BOT on F.Cu at (109.67, 109.55); Segment of R_FB_BOT on F.Silkscreen at (109.006359, 109.17)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      109.67,
+      109.55
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_BOT pad 2",
+     "layer": "F.Cu",
+     "line": 1840,
+     "uuid": "d7534bb4-b171-419a-9a3f-96d7481e1317"
+    },
+    {
+     "at_mm": [
+      109.006359,
+      109.17
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_BOT drawing e546ab42-d918-485f-9ce4-9797b7173c73",
+     "layer": "F.SilkS",
+     "line": 1794,
+     "uuid": "e546ab42-d918-485f-9ce4-9797b7173c73"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "d7534bb4-b171-419a-9a3f-96d7481e1317",
+    "3cd22864-307d-4948-a656-7130d8280fdf"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm) [Pad 2 [GND] of R_FB_BOT on F.Cu at (109.67, 109.55); Segment of R_FB_BOT on F.Silkscreen at (109.006359, 109.93)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      109.67,
+      109.55
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_BOT pad 2",
+     "layer": "F.Cu",
+     "line": 1840,
+     "uuid": "d7534bb4-b171-419a-9a3f-96d7481e1317"
+    },
+    {
+     "at_mm": [
+      109.006359,
+      109.93
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_BOT drawing 3cd22864-307d-4948-a656-7130d8280fdf",
+     "layer": "F.SilkS",
+     "line": 1801,
+     "uuid": "3cd22864-307d-4948-a656-7130d8280fdf"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "56d495f4-9b54-405e-9d42-c498597f4196",
+    "4bd93a10-3e56-4576-b92d-ff0aa63a5b2a"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0486 mm) [Pad 1 [BOOT] of C_BOOT on F.Cu at (108.77, 114.1); Segment of C_BOOT on F.Silkscreen at (109.142164, 113.74)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      108.77,
+      114.1
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_BOOT pad 1",
+     "layer": "F.Cu",
+     "line": 2132,
+     "uuid": "56d495f4-9b54-405e-9d42-c498597f4196"
+    },
+    {
+     "at_mm": [
+      109.142164,
+      113.74
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_BOOT drawing 4bd93a10-3e56-4576-b92d-ff0aa63a5b2a",
+     "layer": "F.SilkS",
+     "line": 2094,
+     "uuid": "4bd93a10-3e56-4576-b92d-ff0aa63a5b2a"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "56d495f4-9b54-405e-9d42-c498597f4196",
+    "4132b9fb-21ea-4050-98dd-1e10b07e0e07"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0486 mm) [Pad 1 [BOOT] of C_BOOT on F.Cu at (108.77, 114.1); Segment of C_BOOT on F.Silkscreen at (109.142164, 114.46)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      108.77,
+      114.1
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_BOOT pad 1",
+     "layer": "F.Cu",
+     "line": 2132,
+     "uuid": "56d495f4-9b54-405e-9d42-c498597f4196"
+    },
+    {
+     "at_mm": [
+      109.142164,
+      114.46
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_BOOT drawing 4132b9fb-21ea-4050-98dd-1e10b07e0e07",
+     "layer": "F.SilkS",
+     "line": 2101,
+     "uuid": "4132b9fb-21ea-4050-98dd-1e10b07e0e07"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "60bf75cc-c5ba-4385-b878-5c81ae6b863c",
+    "4bd93a10-3e56-4576-b92d-ff0aa63a5b2a"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0486 mm) [Pad 2 [SW] of C_BOOT on F.Cu at (109.73, 114.1); Segment of C_BOOT on F.Silkscreen at (109.142164, 113.74)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      109.73,
+      114.1
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_BOOT pad 2",
+     "layer": "F.Cu",
+     "line": 2140,
+     "uuid": "60bf75cc-c5ba-4385-b878-5c81ae6b863c"
+    },
+    {
+     "at_mm": [
+      109.142164,
+      113.74
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_BOOT drawing 4bd93a10-3e56-4576-b92d-ff0aa63a5b2a",
+     "layer": "F.SilkS",
+     "line": 2094,
+     "uuid": "4bd93a10-3e56-4576-b92d-ff0aa63a5b2a"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "60bf75cc-c5ba-4385-b878-5c81ae6b863c",
+    "4132b9fb-21ea-4050-98dd-1e10b07e0e07"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0486 mm) [Pad 2 [SW] of C_BOOT on F.Cu at (109.73, 114.1); Segment of C_BOOT on F.Silkscreen at (109.142164, 114.46)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      109.73,
+      114.1
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_BOOT pad 2",
+     "layer": "F.Cu",
+     "line": 2140,
+     "uuid": "60bf75cc-c5ba-4385-b878-5c81ae6b863c"
+    },
+    {
+     "at_mm": [
+      109.142164,
+      114.46
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_BOOT drawing 4132b9fb-21ea-4050-98dd-1e10b07e0e07",
+     "layer": "F.SilkS",
+     "line": 2101,
+     "uuid": "4132b9fb-21ea-4050-98dd-1e10b07e0e07"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "61597412-9692-4840-9c42-e875fe9f5630",
+    "2f97ff91-ebf1-4a3e-9001-778826f2004d"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0798 mm) [Pad [<no net>] of FID1 on F.Cu at (111.3, 103.5); Reference field of C_IN2 at (111.5, 105.2)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      111.3,
+      103.5
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint FID1 pad ",
+     "layer": "F.Cu",
+     "line": 574,
+     "uuid": "61597412-9692-4840-9c42-e875fe9f5630"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "dc7e03ab-c925-41a4-932c-0bc1927ef5c3",
+    "41550753-7b17-4c9b-a4f6-1432b4d0c0eb"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 1 [5V] of C_OUT1 on F.Cu at (123.5, 111.8); Segment of C_OUT1 on F.Silkscreen at (122.765, 111.111252)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      123.5,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT1 pad 1",
+     "layer": "F.Cu",
+     "line": 220,
+     "uuid": "dc7e03ab-c925-41a4-932c-0bc1927ef5c3"
+    },
+    {
+     "at_mm": [
+      122.765,
+      111.111252
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT1 drawing 41550753-7b17-4c9b-a4f6-1432b4d0c0eb",
+     "layer": "F.SilkS",
+     "line": 182,
+     "uuid": "41550753-7b17-4c9b-a4f6-1432b4d0c0eb"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "dc7e03ab-c925-41a4-932c-0bc1927ef5c3",
+    "515c3a4d-5114-43b3-a8de-4e633c14ad90"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 1 [5V] of C_OUT1 on F.Cu at (123.5, 111.8); Segment of C_OUT1 on F.Silkscreen at (124.235, 111.111252)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      123.5,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT1 pad 1",
+     "layer": "F.Cu",
+     "line": 220,
+     "uuid": "dc7e03ab-c925-41a4-932c-0bc1927ef5c3"
+    },
+    {
+     "at_mm": [
+      124.235,
+      111.111252
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT1 drawing 515c3a4d-5114-43b3-a8de-4e633c14ad90",
+     "layer": "F.SilkS",
+     "line": 189,
+     "uuid": "515c3a4d-5114-43b3-a8de-4e633c14ad90"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "c468441b-3170-4087-bdb7-5ee8dcfd9afa",
+    "a549d3e4-a85b-4a22-9993-967365c5d54f"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 1 [5V] of C_OUT2 on F.Cu at (125.6, 111.8); Segment of C_OUT2 on F.Silkscreen at (124.865, 111.111252)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      125.6,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT2 pad 1",
+     "layer": "F.Cu",
+     "line": 1982,
+     "uuid": "c468441b-3170-4087-bdb7-5ee8dcfd9afa"
+    },
+    {
+     "at_mm": [
+      124.865,
+      111.111252
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT2 drawing a549d3e4-a85b-4a22-9993-967365c5d54f",
+     "layer": "F.SilkS",
+     "line": 1944,
+     "uuid": "a549d3e4-a85b-4a22-9993-967365c5d54f"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "c468441b-3170-4087-bdb7-5ee8dcfd9afa",
+    "fdaac975-7395-49ea-b807-91bd9d23aa19"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 1 [5V] of C_OUT2 on F.Cu at (125.6, 111.8); Segment of C_OUT2 on F.Silkscreen at (126.335, 111.111252)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      125.6,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT2 pad 1",
+     "layer": "F.Cu",
+     "line": 1982,
+     "uuid": "c468441b-3170-4087-bdb7-5ee8dcfd9afa"
+    },
+    {
+     "at_mm": [
+      126.335,
+      111.111252
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT2 drawing fdaac975-7395-49ea-b807-91bd9d23aa19",
+     "layer": "F.SilkS",
+     "line": 1951,
+     "uuid": "fdaac975-7395-49ea-b807-91bd9d23aa19"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "19a9e146-25f5-4cbb-80ba-deb3570991d3",
+    "768677f0-671c-4eee-9e77-37e4dc7f3f43"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 1 [VIN] of C_IN1 on F.Cu at (112.55, 110.85); Segment of C_IN1 on F.Silkscreen at (111.815, 111.538748)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      112.55,
+      110.85
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN1 pad 1",
+     "layer": "F.Cu",
+     "line": 1587,
+     "uuid": "19a9e146-25f5-4cbb-80ba-deb3570991d3"
+    },
+    {
+     "at_mm": [
+      111.815,
+      111.538748
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN1 drawing 768677f0-671c-4eee-9e77-37e4dc7f3f43",
+     "layer": "F.SilkS",
+     "line": 1556,
+     "uuid": "768677f0-671c-4eee-9e77-37e4dc7f3f43"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "19a9e146-25f5-4cbb-80ba-deb3570991d3",
+    "8b9eaa86-3c63-4205-a549-f7400272593f"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 1 [VIN] of C_IN1 on F.Cu at (112.55, 110.85); Segment of C_IN1 on F.Silkscreen at (113.285, 111.538748)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      112.55,
+      110.85
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN1 pad 1",
+     "layer": "F.Cu",
+     "line": 1587,
+     "uuid": "19a9e146-25f5-4cbb-80ba-deb3570991d3"
+    },
+    {
+     "at_mm": [
+      113.285,
+      111.538748
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN1 drawing 8b9eaa86-3c63-4205-a549-f7400272593f",
+     "layer": "F.SilkS",
+     "line": 1549,
+     "uuid": "8b9eaa86-3c63-4205-a549-f7400272593f"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "735c4c03-e3cf-4ae9-b15b-c9b534585960",
+    "18db2ea1-d982-4356-8e58-72418a1151c0"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 1 [VIN] of C_IN2 on F.Cu at (112.55, 109.3); Segment of C_IN2 on F.Silkscreen at (111.815, 108.611252)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      112.55,
+      109.3
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN2 pad 1",
+     "layer": "F.Cu",
+     "line": 2377,
+     "uuid": "735c4c03-e3cf-4ae9-b15b-c9b534585960"
+    },
+    {
+     "at_mm": [
+      111.815,
+      108.611252
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN2 drawing 18db2ea1-d982-4356-8e58-72418a1151c0",
+     "layer": "F.SilkS",
+     "line": 2339,
+     "uuid": "18db2ea1-d982-4356-8e58-72418a1151c0"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "735c4c03-e3cf-4ae9-b15b-c9b534585960",
+    "ddcaf6d4-3ce8-479e-bc53-b92f3727602c"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 1 [VIN] of C_IN2 on F.Cu at (112.55, 109.3); Segment of C_IN2 on F.Silkscreen at (113.285, 108.611252)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      112.55,
+      109.3
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN2 pad 1",
+     "layer": "F.Cu",
+     "line": 2377,
+     "uuid": "735c4c03-e3cf-4ae9-b15b-c9b534585960"
+    },
+    {
+     "at_mm": [
+      113.285,
+      108.611252
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN2 drawing ddcaf6d4-3ce8-479e-bc53-b92f3727602c",
+     "layer": "F.SilkS",
+     "line": 2346,
+     "uuid": "ddcaf6d4-3ce8-479e-bc53-b92f3727602c"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "67574db0-4962-4672-8911-7e07a1c75aa1",
+    "768677f0-671c-4eee-9e77-37e4dc7f3f43"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 2 [GND] of C_IN1 on F.Cu at (112.55, 112.75); Segment of C_IN1 on F.Silkscreen at (111.815, 111.538748)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      112.55,
+      112.75
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN1 pad 2",
+     "layer": "F.Cu",
+     "line": 1595,
+     "uuid": "67574db0-4962-4672-8911-7e07a1c75aa1"
+    },
+    {
+     "at_mm": [
+      111.815,
+      111.538748
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN1 drawing 768677f0-671c-4eee-9e77-37e4dc7f3f43",
+     "layer": "F.SilkS",
+     "line": 1556,
+     "uuid": "768677f0-671c-4eee-9e77-37e4dc7f3f43"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "67574db0-4962-4672-8911-7e07a1c75aa1",
+    "8b9eaa86-3c63-4205-a549-f7400272593f"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 2 [GND] of C_IN1 on F.Cu at (112.55, 112.75); Segment of C_IN1 on F.Silkscreen at (113.285, 111.538748)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      112.55,
+      112.75
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN1 pad 2",
+     "layer": "F.Cu",
+     "line": 1595,
+     "uuid": "67574db0-4962-4672-8911-7e07a1c75aa1"
+    },
+    {
+     "at_mm": [
+      113.285,
+      111.538748
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN1 drawing 8b9eaa86-3c63-4205-a549-f7400272593f",
+     "layer": "F.SilkS",
+     "line": 1549,
+     "uuid": "8b9eaa86-3c63-4205-a549-f7400272593f"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "122ed071-d654-4435-9003-5160e2f3de17",
+    "18db2ea1-d982-4356-8e58-72418a1151c0"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 2 [GND] of C_IN2 on F.Cu at (112.55, 107.4); Segment of C_IN2 on F.Silkscreen at (111.815, 108.611252)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      112.55,
+      107.4
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN2 pad 2",
+     "layer": "F.Cu",
+     "line": 2385,
+     "uuid": "122ed071-d654-4435-9003-5160e2f3de17"
+    },
+    {
+     "at_mm": [
+      111.815,
+      108.611252
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN2 drawing 18db2ea1-d982-4356-8e58-72418a1151c0",
+     "layer": "F.SilkS",
+     "line": 2339,
+     "uuid": "18db2ea1-d982-4356-8e58-72418a1151c0"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "122ed071-d654-4435-9003-5160e2f3de17",
+    "ddcaf6d4-3ce8-479e-bc53-b92f3727602c"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 2 [GND] of C_IN2 on F.Cu at (112.55, 107.4); Segment of C_IN2 on F.Silkscreen at (113.285, 108.611252)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      112.55,
+      107.4
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN2 pad 2",
+     "layer": "F.Cu",
+     "line": 2385,
+     "uuid": "122ed071-d654-4435-9003-5160e2f3de17"
+    },
+    {
+     "at_mm": [
+      113.285,
+      108.611252
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN2 drawing ddcaf6d4-3ce8-479e-bc53-b92f3727602c",
+     "layer": "F.SilkS",
+     "line": 2346,
+     "uuid": "ddcaf6d4-3ce8-479e-bc53-b92f3727602c"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "61f88def-caf7-4954-ab94-caa58560b22c",
+    "41550753-7b17-4c9b-a4f6-1432b4d0c0eb"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 2 [GND] of C_OUT1 on F.Cu at (123.5, 109.9); Segment of C_OUT1 on F.Silkscreen at (122.765, 111.111252)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      123.5,
+      109.9
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT1 pad 2",
+     "layer": "F.Cu",
+     "line": 228,
+     "uuid": "61f88def-caf7-4954-ab94-caa58560b22c"
+    },
+    {
+     "at_mm": [
+      122.765,
+      111.111252
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT1 drawing 41550753-7b17-4c9b-a4f6-1432b4d0c0eb",
+     "layer": "F.SilkS",
+     "line": 182,
+     "uuid": "41550753-7b17-4c9b-a4f6-1432b4d0c0eb"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "61f88def-caf7-4954-ab94-caa58560b22c",
+    "515c3a4d-5114-43b3-a8de-4e633c14ad90"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 2 [GND] of C_OUT1 on F.Cu at (123.5, 109.9); Segment of C_OUT1 on F.Silkscreen at (124.235, 111.111252)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      123.5,
+      109.9
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT1 pad 2",
+     "layer": "F.Cu",
+     "line": 228,
+     "uuid": "61f88def-caf7-4954-ab94-caa58560b22c"
+    },
+    {
+     "at_mm": [
+      124.235,
+      111.111252
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT1 drawing 515c3a4d-5114-43b3-a8de-4e633c14ad90",
+     "layer": "F.SilkS",
+     "line": 189,
+     "uuid": "515c3a4d-5114-43b3-a8de-4e633c14ad90"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "d4b51a66-6af6-49e3-aca5-ab529c8b60c8",
+    "a549d3e4-a85b-4a22-9993-967365c5d54f"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 2 [GND] of C_OUT2 on F.Cu at (125.6, 109.9); Segment of C_OUT2 on F.Silkscreen at (124.865, 111.111252)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      125.6,
+      109.9
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT2 pad 2",
+     "layer": "F.Cu",
+     "line": 1990,
+     "uuid": "d4b51a66-6af6-49e3-aca5-ab529c8b60c8"
+    },
+    {
+     "at_mm": [
+      124.865,
+      111.111252
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT2 drawing a549d3e4-a85b-4a22-9993-967365c5d54f",
+     "layer": "F.SilkS",
+     "line": 1944,
+     "uuid": "a549d3e4-a85b-4a22-9993-967365c5d54f"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.drc",
+   "items": [
+    "d4b51a66-6af6-49e3-aca5-ab529c8b60c8",
+    "fdaac975-7395-49ea-b807-91bd9d23aa19"
+   ],
+   "limit_source": null,
+   "message": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 2 [GND] of C_OUT2 on F.Cu at (125.6, 109.9); Segment of C_OUT2 on F.Silkscreen at (126.335, 111.111252)]",
+   "numbers": {},
+   "places": [
+    {
+     "at_mm": [
+      125.6,
+      109.9
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT2 pad 2",
+     "layer": "F.Cu",
+     "line": 1990,
+     "uuid": "d4b51a66-6af6-49e3-aca5-ab529c8b60c8"
+    },
+    {
+     "at_mm": [
+      126.335,
+      111.111252
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT2 drawing fdaac975-7395-49ea-b807-91bd9d23aa19",
+     "layer": "F.SilkS",
+     "line": 1951,
+     "uuid": "fdaac975-7395-49ea-b807-91bd9d23aa19"
+    }
+   ],
+   "related": [],
+   "req": null,
+   "severity": "error",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.erc",
+   "items": [
+    "57958ac0-86fc-5186-8ca1-53f95f3362f0"
+   ],
+   "limit_source": null,
+   "message": "KiCad ERC error unannotated: Item not annotated: C_BOOT? [Symbol C_BOOT [C] at (160.02, 77.47)]",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
    "severity": "error",
    "subject": null,
    "trace": []
@@ -729,6 +2308,58 @@
     "kind": "part",
     "reference": "U1"
    },
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.fill_stale",
+   "items": [
+    "GND",
+    "B.Cu"
+   ],
+   "limit_source": null,
+   "message": "the saved fill of GND on B.Cu (626.187 mm\u00b2 in 1 island(s)) is not KiCad's refill of the board under the compiled rules (627.789 mm\u00b2 in 1)",
+   "numbers": {
+    "refilled": {
+     "unit": "mm2",
+     "value": 627.789
+    },
+    "saved": {
+     "unit": "mm2",
+     "value": 626.187
+    }
+   },
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "arbiter.fill_stale",
+   "items": [
+    "GND",
+    "F.Cu"
+   ],
+   "limit_source": null,
+   "message": "the saved fill of GND on F.Cu (509.584 mm\u00b2 in 2 island(s)) is not KiCad's refill of the board under the compiled rules (515.840 mm\u00b2 in 2)",
+   "numbers": {
+    "refilled": {
+     "unit": "mm2",
+     "value": 515.84
+    },
+    "saved": {
+     "unit": "mm2",
+     "value": 509.584
+    }
+   },
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
    "trace": []
   },
   {
@@ -1603,6 +3234,210 @@
    "trace": []
   },
   {
+   "at": null,
+   "code": "verify.erc",
+   "items": [
+    "731e3da1-9450-528e-b701-1b842fb5637a",
+    "9a87de62-de0d-5687-bd99-7efc05971484"
+   ],
+   "limit_source": null,
+   "message": "KiCad ERC warning pin_to_pin: Pins of type Unspecified and Passive are connected [Symbol C_BOOT Pin 1 [Passive, Line] at (160.02, 73.66); Symbol U1 Pin 6 [BOOT, Unspecified, Line] at (142.24, 71.12)]",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.erc",
+   "items": [
+    "017c7d3e-58e8-59ae-81af-c78100825de0",
+    "22467e8c-3436-525f-9851-98267706e7e9"
+   ],
+   "limit_source": null,
+   "message": "KiCad ERC warning pin_to_pin: Pins of type Unspecified and Passive are connected [Symbol C_BOOT Pin 2 [Passive, Line] at (160.02, 81.28); Symbol L1 Pin 1 [1, Unspecified, Line] at (167.64, 88.9)]",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.erc",
+   "items": [
+    "017c7d3e-58e8-59ae-81af-c78100825de0",
+    "cccc84c7-89a4-5f3d-9267-958db43eec84"
+   ],
+   "limit_source": null,
+   "message": "KiCad ERC warning pin_to_pin: Pins of type Unspecified and Passive are connected [Symbol C_BOOT Pin 2 [Passive, Line] at (160.02, 81.28); Symbol U1 Pin 2 [SW, Unspecified, Line] at (116.84, 73.66)]",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.erc",
+   "items": [
+    "a70f99e6-925a-5138-a467-74cc2b9f834f",
+    "be9c4488-19d0-58a2-82fa-706b202d69ce"
+   ],
+   "limit_source": null,
+   "message": "KiCad ERC warning pin_to_pin: Pins of type Unspecified and Passive are connected [Symbol C_IN1 Pin 2 [Passive, Line] at (83.82, 105.41); Symbol U1 Pin 1 [GND, Unspecified, Line] at (116.84, 71.12)]",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.erc",
+   "items": [
+    "cc3e9bd6-98c5-57cb-9d48-a1fe78b4c363",
+    "245b994e-548c-5e2f-b416-160e125112af"
+   ],
+   "limit_source": null,
+   "message": "KiCad ERC warning pin_to_pin: Pins of type Unspecified and Passive are connected [Symbol C_IN2 Pin 1 [Passive, Line] at (71.12, 97.79); Symbol J_IN Pin 1 [1, Unspecified, Line] at (52.07, 76.2)]",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.erc",
+   "items": [
+    "ac0fee8c-5ba3-5108-b825-c7327628631a",
+    "f011581e-88cd-5926-b9d9-bfda01639189"
+   ],
+   "limit_source": null,
+   "message": "KiCad ERC warning pin_to_pin: Pins of type Unspecified and Passive are connected [Symbol C_IN2 Pin 2 [Passive, Line] at (71.12, 105.41); Symbol J_IN Pin 2 [2, Unspecified, Line] at (52.07, 78.74)]",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.erc",
+   "items": [
+    "735e7df8-b0f1-5084-9f5a-b633d7bc1186",
+    "71923157-7feb-559a-b08f-d14d7ef1a3af"
+   ],
+   "limit_source": null,
+   "message": "KiCad ERC warning pin_to_pin: Pins of type Unspecified and Passive are connected [Symbol C_OUT1 Pin 1 [Passive, Line] at (190.5, 104.14); Symbol L1 Pin 2 [2, Unspecified, Line] at (177.8, 88.9)]",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.erc",
+   "items": [
+    "ba0e2021-6751-54a9-8c62-3a954572a48b",
+    "e948d2a5-3a1e-52b2-a012-71a4df08db1b"
+   ],
+   "limit_source": null,
+   "message": "KiCad ERC warning pin_to_pin: Pins of type Unspecified and Passive are connected [Symbol C_OUT2 Pin 1 [Passive, Line] at (218.44, 104.14); Symbol J_OUT Pin 1 [1, Unspecified, Line] at (236.22, 88.9)]",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.erc",
+   "items": [
+    "c4fea510-3abd-5e0e-9d2d-33dcedb60850",
+    "2c3f2240-f2bd-50ed-841b-acde69ccf442"
+   ],
+   "limit_source": null,
+   "message": "KiCad ERC warning pin_to_pin: Pins of type Unspecified and Passive are connected [Symbol C_OUT2 Pin 2 [Passive, Line] at (218.44, 111.76); Symbol J_OUT Pin 2 [2, Unspecified, Line] at (236.22, 91.44)]",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.erc",
+   "items": [
+    "91629643-1550-5112-9096-b8956cf18f3b",
+    "786b4666-93e5-5357-92a8-fd0be556f94d"
+   ],
+   "limit_source": null,
+   "message": "KiCad ERC warning pin_to_pin: Pins of type Unspecified and Passive are connected [Symbol R_EN Pin 1 [Passive, Line] at (96.52, 85.09); Symbol U1 Pin 3 [VIN, Unspecified, Line] at (116.84, 76.2)]",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.erc",
+   "items": [
+    "8db843a3-e2d7-5a06-b391-a694f5c22550",
+    "114bc8d6-ba6c-5f71-a975-912d9d3524cf"
+   ],
+   "limit_source": null,
+   "message": "KiCad ERC warning pin_to_pin: Pins of type Unspecified and Passive are connected [Symbol R_EN Pin 2 [Passive, Line] at (96.52, 92.71); Symbol U1 Pin 5 [EN, Unspecified, Line] at (142.24, 73.66)]",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
+   "at": null,
+   "code": "verify.erc",
+   "items": [
+    "85a24c11-aff1-5109-aa85-0238363bd738",
+    "efe5917e-f36e-5dda-9946-1cce8a845022"
+   ],
+   "limit_source": null,
+   "message": "KiCad ERC warning pin_to_pin: Pins of type Unspecified and Passive are connected [Symbol R_FB_TOP Pin 2 [Passive, Line] at (203.2, 107.95); Symbol U1 Pin 4 [FB, Unspecified, Line] at (142.24, 76.2)]",
+   "numbers": {},
+   "places": [],
+   "related": [],
+   "req": null,
+   "severity": "warning",
+   "subject": null,
+   "trace": []
+  },
+  {
    "at": {
     "col": 9,
     "file": "buck_reqs.star",
@@ -2391,15 +4226,14 @@
    "trace": []
   }
  ],
- "fast_full": [],
- "mode": "fast",
+ "kicad_moved": [],
  "ok": false,
  "open": [
   {
    "code": "part.rating_volts",
    "fact": "U1 (TPS54202DDCR): pin EN on EN reaches 12 V, over its pin_volts_max[EN] 7 V",
    "facts": [
-    17
+    56
    ],
    "kind": "fact",
    "numbers": {
@@ -2587,7 +4421,7 @@
    "code": "judge.junction",
    "fact": "8f93f3f0-4144-4749-9cf1-965b748b1f9d leg 1 (C_OUT1.1->J_OUT.1) meets C_OUT2.1 (copper of no link) outside C_OUT1.1, J_OUT.1: one current per link, and a Kelvin sense path carries none (direction \u00a75b)",
    "facts": [
-    7
+    46
    ],
    "kind": "fact",
    "numbers": {},
@@ -2624,7 +4458,7 @@
    "code": "judge.junction",
    "fact": "9efc9aaf-4336-4c35-8f35-c0de2591d81d leg 1 (C_OUT1.1->J_OUT.1) meets C_OUT2.1 (copper of no link) outside C_OUT1.1, J_OUT.1: one current per link, and a Kelvin sense path carries none (direction \u00a75b)",
    "facts": [
-    8
+    47
    ],
    "kind": "fact",
    "numbers": {},
@@ -2661,7 +4495,7 @@
    "code": "judge.junction",
    "fact": "3ebf4486-c486-4fa7-bee2-a580fd00f05f leg 1 (copper of no link) meets 4a6bbeac-05bc-467e-8b5b-628fd393f288 leg 1 (J_IN.1->C_IN2.1) outside J_IN.1, C_IN2.1: one current per link, and a Kelvin sense path carries none (direction \u00a75b)",
    "facts": [
-    10
+    49
    ],
    "kind": "fact",
    "numbers": {},
@@ -2698,7 +4532,7 @@
    "code": "judge.junction",
    "fact": "2177950c-d418-4496-a7af-f39008963690 leg 5 (J_IN.1->C_IN2.1) meets 3ebf4486-c486-4fa7-bee2-a580fd00f05f leg 1 (copper of no link) outside J_IN.1, C_IN2.1: one current per link, and a Kelvin sense path carries none (direction \u00a75b)",
    "facts": [
-    9
+    48
    ],
    "kind": "fact",
    "numbers": {},
@@ -2735,7 +4569,7 @@
    "code": "judge.angle",
    "fact": "08af27fc-cff4-46cb-bcaf-61e0a6f877d1 leg 3: (110.05, 113.7) to (109.73, 114.1) runs 6.3402 degrees off 0/45/90 (dx -0.32 mm, dy 0.4 mm on integer nm); every leg is exactly horizontal, vertical or 45 degrees (direction \u00a70.7), or a declared Angles() direction",
    "facts": [
-    11
+    50
    ],
    "kind": "fact",
    "numbers": {
@@ -2766,7 +4600,7 @@
    "code": "judge.entry",
    "fact": "08af27fc-cff4-46cb-bcaf-61e0a6f877d1 leg 3 runs inside the pad C_BOOT.2 off its axes through its centre (109.73, 114.1): a track enters a pad of its net straight, along a pad axis through its centre; any jog is outside the pad (direction \u00a75d)",
    "facts": [
-    12
+    51
    ],
    "kind": "fact",
    "numbers": {},
@@ -2803,7 +4637,7 @@
    "code": "judge.entry",
    "fact": "1efcf80c-e3c9-4f03-813e-bd751c0aa1a4~0 leg 1 runs inside the pad R_FB_BOT.1 off its axes through its centre (108.65, 109.55): a track enters a pad of its net straight, along a pad axis through its centre; any jog is outside the pad (direction \u00a75d)",
    "facts": [
-    13
+    52
    ],
    "kind": "fact",
    "numbers": {},
@@ -2840,7 +4674,7 @@
    "code": "judge.entry",
    "fact": "1efcf80c-e3c9-4f03-813e-bd751c0aa1a4~0 leg 1 runs inside the pad U1.4 off its axes through its centre (108.65, 110.85): a track enters a pad of its net straight, along a pad axis through its centre; any jog is outside the pad (direction \u00a75d)",
    "facts": [
-    14
+    53
    ],
    "kind": "fact",
    "numbers": {},
@@ -2877,7 +4711,7 @@
    "code": "judge.entry",
    "fact": "42b62af3-2eb6-4e4c-8906-4a26ba732332 leg 1 runs inside the pad C_BOOT.1 off its axes through its centre (108.77, 114.1): a track enters a pad of its net straight, along a pad axis through its centre; any jog is outside the pad (direction \u00a75d)",
    "facts": [
-    15
+    54
    ],
    "kind": "fact",
    "numbers": {},
@@ -2914,7 +4748,7 @@
    "code": "judge.entry",
    "fact": "42b62af3-2eb6-4e4c-8906-4a26ba732332 leg 1 runs inside the pad U1.6 off its axes through its centre (108.65, 112.75): a track enters a pad of its net straight, along a pad axis through its centre; any jog is outside the pad (direction \u00a75d)",
    "facts": [
-    16
+    55
    ],
    "kind": "fact",
    "numbers": {},
@@ -3143,6 +4977,1404 @@
    "property": "under",
    "rank": 21,
    "req": "Under(U1)"
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 1 [5V] of C_OUT1 on F.Cu at (123.5, 111.8); Segment of C_OUT1 on F.Silkscreen at (122.765, 111.111252)]",
+   "facts": [
+    29
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      123.5,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT1 pad 1",
+     "layer": "F.Cu",
+     "line": 220,
+     "uuid": "dc7e03ab-c925-41a4-932c-0bc1927ef5c3"
+    },
+    {
+     "at_mm": [
+      122.765,
+      111.111252
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT1 drawing 41550753-7b17-4c9b-a4f6-1432b4d0c0eb",
+     "layer": "F.SilkS",
+     "line": 182,
+     "uuid": "41550753-7b17-4c9b-a4f6-1432b4d0c0eb"
+    }
+   ],
+   "property": null,
+   "rank": 22,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 1 [5V] of C_OUT1 on F.Cu at (123.5, 111.8); Segment of C_OUT1 on F.Silkscreen at (124.235, 111.111252)]",
+   "facts": [
+    30
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      123.5,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT1 pad 1",
+     "layer": "F.Cu",
+     "line": 220,
+     "uuid": "dc7e03ab-c925-41a4-932c-0bc1927ef5c3"
+    },
+    {
+     "at_mm": [
+      124.235,
+      111.111252
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT1 drawing 515c3a4d-5114-43b3-a8de-4e633c14ad90",
+     "layer": "F.SilkS",
+     "line": 189,
+     "uuid": "515c3a4d-5114-43b3-a8de-4e633c14ad90"
+    }
+   ],
+   "property": null,
+   "rank": 23,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 2 [GND] of C_OUT1 on F.Cu at (123.5, 109.9); Segment of C_OUT1 on F.Silkscreen at (122.765, 111.111252)]",
+   "facts": [
+    41
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      123.5,
+      109.9
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT1 pad 2",
+     "layer": "F.Cu",
+     "line": 228,
+     "uuid": "61f88def-caf7-4954-ab94-caa58560b22c"
+    },
+    {
+     "at_mm": [
+      122.765,
+      111.111252
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT1 drawing 41550753-7b17-4c9b-a4f6-1432b4d0c0eb",
+     "layer": "F.SilkS",
+     "line": 182,
+     "uuid": "41550753-7b17-4c9b-a4f6-1432b4d0c0eb"
+    }
+   ],
+   "property": null,
+   "rank": 24,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 2 [GND] of C_OUT1 on F.Cu at (123.5, 109.9); Segment of C_OUT1 on F.Silkscreen at (124.235, 111.111252)]",
+   "facts": [
+    42
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      123.5,
+      109.9
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT1 pad 2",
+     "layer": "F.Cu",
+     "line": 228,
+     "uuid": "61f88def-caf7-4954-ab94-caa58560b22c"
+    },
+    {
+     "at_mm": [
+      124.235,
+      111.111252
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT1 drawing 515c3a4d-5114-43b3-a8de-4e633c14ad90",
+     "layer": "F.SilkS",
+     "line": 189,
+     "uuid": "515c3a4d-5114-43b3-a8de-4e633c14ad90"
+    }
+   ],
+   "property": null,
+   "rank": 25,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm) [Pad 1 [VIN] of R_EN on F.Cu at (107.5, 107.09); Segment of R_EN on F.Silkscreen at (107.12, 107.446359)]",
+   "facts": [
+    16
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      107.5,
+      107.09
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_EN pad 1",
+     "layer": "F.Cu",
+     "line": 370,
+     "uuid": "c797982b-8d8e-4cdb-ae2e-7fe247aaf8c1"
+    },
+    {
+     "at_mm": [
+      107.12,
+      107.446359
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_EN drawing 706924bc-6886-4701-a02a-e524fb903177",
+     "layer": "F.SilkS",
+     "line": 339,
+     "uuid": "706924bc-6886-4701-a02a-e524fb903177"
+    }
+   ],
+   "property": null,
+   "rank": 26,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm) [Pad 1 [VIN] of R_EN on F.Cu at (107.5, 107.09); Segment of R_EN on F.Silkscreen at (107.88, 107.446359)]",
+   "facts": [
+    17
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      107.5,
+      107.09
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_EN pad 1",
+     "layer": "F.Cu",
+     "line": 370,
+     "uuid": "c797982b-8d8e-4cdb-ae2e-7fe247aaf8c1"
+    },
+    {
+     "at_mm": [
+      107.88,
+      107.446359
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_EN drawing 3cf33a47-f41d-4134-9c32-f649b2e044d6",
+     "layer": "F.SilkS",
+     "line": 332,
+     "uuid": "3cf33a47-f41d-4134-9c32-f649b2e044d6"
+    }
+   ],
+   "property": null,
+   "rank": 27,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm) [Pad 2 [EN] of R_EN on F.Cu at (107.5, 108.11); Segment of R_EN on F.Silkscreen at (107.12, 107.446359)]",
+   "facts": [
+    18
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      107.5,
+      108.11
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_EN pad 2",
+     "layer": "F.Cu",
+     "line": 378,
+     "uuid": "79408a88-a84d-4bc9-a0aa-8409ce2b47fa"
+    },
+    {
+     "at_mm": [
+      107.12,
+      107.446359
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_EN drawing 706924bc-6886-4701-a02a-e524fb903177",
+     "layer": "F.SilkS",
+     "line": 339,
+     "uuid": "706924bc-6886-4701-a02a-e524fb903177"
+    }
+   ],
+   "property": null,
+   "rank": 28,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm) [Pad 2 [EN] of R_EN on F.Cu at (107.5, 108.11); Segment of R_EN on F.Silkscreen at (107.88, 107.446359)]",
+   "facts": [
+    19
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      107.5,
+      108.11
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_EN pad 2",
+     "layer": "F.Cu",
+     "line": 378,
+     "uuid": "79408a88-a84d-4bc9-a0aa-8409ce2b47fa"
+    },
+    {
+     "at_mm": [
+      107.88,
+      107.446359
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_EN drawing 3cf33a47-f41d-4134-9c32-f649b2e044d6",
+     "layer": "F.SilkS",
+     "line": 332,
+     "uuid": "3cf33a47-f41d-4134-9c32-f649b2e044d6"
+    }
+   ],
+   "property": null,
+   "rank": 29,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0798 mm) [Pad [<no net>] of FID1 on F.Cu at (111.3, 103.5); Reference field of C_IN2 at (111.5, 105.2)]",
+   "facts": [
+    28
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      111.3,
+      103.5
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint FID1 pad ",
+     "layer": "F.Cu",
+     "line": 574,
+     "uuid": "61597412-9692-4840-9c42-e875fe9f5630"
+    }
+   ],
+   "property": null,
+   "rank": 30,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0250 mm) [Pad 1 [SW] of L1 on F.Cu at (114.887, 111.8); Segment of L1 on F.Silkscreen at (114.437, 108.42)]",
+   "facts": [
+    8
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      114.887,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint L1 pad 1",
+     "layer": "F.Cu",
+     "line": 844,
+     "uuid": "ac1b21f1-16bb-48a2-8f88-65d46e9e0845"
+    },
+    {
+     "at_mm": [
+      114.437,
+      108.42
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint L1 drawing 5d4c0aac-d508-4b1e-9382-0370153dbec3",
+     "layer": "F.SilkS",
+     "line": 793,
+     "uuid": "5d4c0aac-d508-4b1e-9382-0370153dbec3"
+    }
+   ],
+   "property": null,
+   "rank": 31,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0250 mm) [Pad 1 [SW] of L1 on F.Cu at (114.887, 111.8); Segment of L1 on F.Silkscreen at (114.437, 115.18)]",
+   "facts": [
+    9
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      114.887,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint L1 pad 1",
+     "layer": "F.Cu",
+     "line": 844,
+     "uuid": "ac1b21f1-16bb-48a2-8f88-65d46e9e0845"
+    },
+    {
+     "at_mm": [
+      114.437,
+      115.18
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint L1 drawing eb1ee3c7-b27f-4a4b-85e8-a6b90a888a6c",
+     "layer": "F.SilkS",
+     "line": 786,
+     "uuid": "eb1ee3c7-b27f-4a4b-85e8-a6b90a888a6c"
+    }
+   ],
+   "property": null,
+   "rank": 32,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0250 mm) [Pad 2 [5V] of L1 on F.Cu at (121.147, 111.8); Segment of L1 on F.Silkscreen at (121.597, 109.84)]",
+   "facts": [
+    10
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      121.147,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint L1 pad 2",
+     "layer": "F.Cu",
+     "line": 851,
+     "uuid": "c8565190-459a-47d3-afb7-acc715337956"
+    },
+    {
+     "at_mm": [
+      121.597,
+      109.84
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint L1 drawing 5a003503-a5e6-4b4d-b65d-f6965489513e",
+     "layer": "F.SilkS",
+     "line": 772,
+     "uuid": "5a003503-a5e6-4b4d-b65d-f6965489513e"
+    }
+   ],
+   "property": null,
+   "rank": 33,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0250 mm) [Pad 2 [5V] of L1 on F.Cu at (121.147, 111.8); Segment of L1 on F.Silkscreen at (121.597, 113.76)]",
+   "facts": [
+    11
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      121.147,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint L1 pad 2",
+     "layer": "F.Cu",
+     "line": 851,
+     "uuid": "c8565190-459a-47d3-afb7-acc715337956"
+    },
+    {
+     "at_mm": [
+      121.597,
+      113.76
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint L1 drawing dd30636c-60c0-4ad8-8985-342b88afbd4c",
+     "layer": "F.SilkS",
+     "line": 765,
+     "uuid": "dd30636c-60c0-4ad8-8985-342b88afbd4c"
+    }
+   ],
+   "property": null,
+   "rank": 34,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 1 [VIN] of C_IN1 on F.Cu at (112.55, 110.85); Segment of C_IN1 on F.Silkscreen at (111.815, 111.538748)]",
+   "facts": [
+    33
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      112.55,
+      110.85
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN1 pad 1",
+     "layer": "F.Cu",
+     "line": 1587,
+     "uuid": "19a9e146-25f5-4cbb-80ba-deb3570991d3"
+    },
+    {
+     "at_mm": [
+      111.815,
+      111.538748
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN1 drawing 768677f0-671c-4eee-9e77-37e4dc7f3f43",
+     "layer": "F.SilkS",
+     "line": 1556,
+     "uuid": "768677f0-671c-4eee-9e77-37e4dc7f3f43"
+    }
+   ],
+   "property": null,
+   "rank": 35,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 1 [VIN] of C_IN1 on F.Cu at (112.55, 110.85); Segment of C_IN1 on F.Silkscreen at (113.285, 111.538748)]",
+   "facts": [
+    34
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      112.55,
+      110.85
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN1 pad 1",
+     "layer": "F.Cu",
+     "line": 1587,
+     "uuid": "19a9e146-25f5-4cbb-80ba-deb3570991d3"
+    },
+    {
+     "at_mm": [
+      113.285,
+      111.538748
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN1 drawing 8b9eaa86-3c63-4205-a549-f7400272593f",
+     "layer": "F.SilkS",
+     "line": 1549,
+     "uuid": "8b9eaa86-3c63-4205-a549-f7400272593f"
+    }
+   ],
+   "property": null,
+   "rank": 36,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 2 [GND] of C_IN1 on F.Cu at (112.55, 112.75); Segment of C_IN1 on F.Silkscreen at (111.815, 111.538748)]",
+   "facts": [
+    37
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      112.55,
+      112.75
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN1 pad 2",
+     "layer": "F.Cu",
+     "line": 1595,
+     "uuid": "67574db0-4962-4672-8911-7e07a1c75aa1"
+    },
+    {
+     "at_mm": [
+      111.815,
+      111.538748
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN1 drawing 768677f0-671c-4eee-9e77-37e4dc7f3f43",
+     "layer": "F.SilkS",
+     "line": 1556,
+     "uuid": "768677f0-671c-4eee-9e77-37e4dc7f3f43"
+    }
+   ],
+   "property": null,
+   "rank": 37,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 2 [GND] of C_IN1 on F.Cu at (112.55, 112.75); Segment of C_IN1 on F.Silkscreen at (113.285, 111.538748)]",
+   "facts": [
+    38
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      112.55,
+      112.75
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN1 pad 2",
+     "layer": "F.Cu",
+     "line": 1595,
+     "uuid": "67574db0-4962-4672-8911-7e07a1c75aa1"
+    },
+    {
+     "at_mm": [
+      113.285,
+      111.538748
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN1 drawing 8b9eaa86-3c63-4205-a549-f7400272593f",
+     "layer": "F.SilkS",
+     "line": 1549,
+     "uuid": "8b9eaa86-3c63-4205-a549-f7400272593f"
+    }
+   ],
+   "property": null,
+   "rank": 38,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm) [Pad 1 [FB] of R_FB_BOT on F.Cu at (108.65, 109.55); Segment of R_FB_BOT on F.Silkscreen at (109.006359, 109.17)]",
+   "facts": [
+    14
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      108.65,
+      109.55
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_BOT pad 1",
+     "layer": "F.Cu",
+     "line": 1832,
+     "uuid": "6b5d1a60-8a8d-415d-a0d0-1013d669266f"
+    },
+    {
+     "at_mm": [
+      109.006359,
+      109.17
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_BOT drawing e546ab42-d918-485f-9ce4-9797b7173c73",
+     "layer": "F.SilkS",
+     "line": 1794,
+     "uuid": "e546ab42-d918-485f-9ce4-9797b7173c73"
+    }
+   ],
+   "property": null,
+   "rank": 39,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm) [Pad 1 [FB] of R_FB_BOT on F.Cu at (108.65, 109.55); Segment of R_FB_BOT on F.Silkscreen at (109.006359, 109.93)]",
+   "facts": [
+    15
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      108.65,
+      109.55
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_BOT pad 1",
+     "layer": "F.Cu",
+     "line": 1832,
+     "uuid": "6b5d1a60-8a8d-415d-a0d0-1013d669266f"
+    },
+    {
+     "at_mm": [
+      109.006359,
+      109.93
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_BOT drawing 3cd22864-307d-4948-a656-7130d8280fdf",
+     "layer": "F.SilkS",
+     "line": 1801,
+     "uuid": "3cd22864-307d-4948-a656-7130d8280fdf"
+    }
+   ],
+   "property": null,
+   "rank": 40,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm) [Pad 2 [GND] of R_FB_BOT on F.Cu at (109.67, 109.55); Segment of R_FB_BOT on F.Silkscreen at (109.006359, 109.17)]",
+   "facts": [
+    22
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      109.67,
+      109.55
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_BOT pad 2",
+     "layer": "F.Cu",
+     "line": 1840,
+     "uuid": "d7534bb4-b171-419a-9a3f-96d7481e1317"
+    },
+    {
+     "at_mm": [
+      109.006359,
+      109.17
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_BOT drawing e546ab42-d918-485f-9ce4-9797b7173c73",
+     "layer": "F.SilkS",
+     "line": 1794,
+     "uuid": "e546ab42-d918-485f-9ce4-9797b7173c73"
+    }
+   ],
+   "property": null,
+   "rank": 41,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm) [Pad 2 [GND] of R_FB_BOT on F.Cu at (109.67, 109.55); Segment of R_FB_BOT on F.Silkscreen at (109.006359, 109.93)]",
+   "facts": [
+    23
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      109.67,
+      109.55
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_BOT pad 2",
+     "layer": "F.Cu",
+     "line": 1840,
+     "uuid": "d7534bb4-b171-419a-9a3f-96d7481e1317"
+    },
+    {
+     "at_mm": [
+      109.006359,
+      109.93
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_BOT drawing 3cd22864-307d-4948-a656-7130d8280fdf",
+     "layer": "F.SilkS",
+     "line": 1801,
+     "uuid": "3cd22864-307d-4948-a656-7130d8280fdf"
+    }
+   ],
+   "property": null,
+   "rank": 42,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 1 [5V] of C_OUT2 on F.Cu at (125.6, 111.8); Segment of C_OUT2 on F.Silkscreen at (124.865, 111.111252)]",
+   "facts": [
+    31
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      125.6,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT2 pad 1",
+     "layer": "F.Cu",
+     "line": 1982,
+     "uuid": "c468441b-3170-4087-bdb7-5ee8dcfd9afa"
+    },
+    {
+     "at_mm": [
+      124.865,
+      111.111252
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT2 drawing a549d3e4-a85b-4a22-9993-967365c5d54f",
+     "layer": "F.SilkS",
+     "line": 1944,
+     "uuid": "a549d3e4-a85b-4a22-9993-967365c5d54f"
+    }
+   ],
+   "property": null,
+   "rank": 43,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 1 [5V] of C_OUT2 on F.Cu at (125.6, 111.8); Segment of C_OUT2 on F.Silkscreen at (126.335, 111.111252)]",
+   "facts": [
+    32
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      125.6,
+      111.8
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT2 pad 1",
+     "layer": "F.Cu",
+     "line": 1982,
+     "uuid": "c468441b-3170-4087-bdb7-5ee8dcfd9afa"
+    },
+    {
+     "at_mm": [
+      126.335,
+      111.111252
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT2 drawing fdaac975-7395-49ea-b807-91bd9d23aa19",
+     "layer": "F.SilkS",
+     "line": 1951,
+     "uuid": "fdaac975-7395-49ea-b807-91bd9d23aa19"
+    }
+   ],
+   "property": null,
+   "rank": 44,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 2 [GND] of C_OUT2 on F.Cu at (125.6, 109.9); Segment of C_OUT2 on F.Silkscreen at (124.865, 111.111252)]",
+   "facts": [
+    43
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      125.6,
+      109.9
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT2 pad 2",
+     "layer": "F.Cu",
+     "line": 1990,
+     "uuid": "d4b51a66-6af6-49e3-aca5-ab529c8b60c8"
+    },
+    {
+     "at_mm": [
+      124.865,
+      111.111252
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT2 drawing a549d3e4-a85b-4a22-9993-967365c5d54f",
+     "layer": "F.SilkS",
+     "line": 1944,
+     "uuid": "a549d3e4-a85b-4a22-9993-967365c5d54f"
+    }
+   ],
+   "property": null,
+   "rank": 45,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 2 [GND] of C_OUT2 on F.Cu at (125.6, 109.9); Segment of C_OUT2 on F.Silkscreen at (126.335, 111.111252)]",
+   "facts": [
+    44
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      125.6,
+      109.9
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT2 pad 2",
+     "layer": "F.Cu",
+     "line": 1990,
+     "uuid": "d4b51a66-6af6-49e3-aca5-ab529c8b60c8"
+    },
+    {
+     "at_mm": [
+      126.335,
+      111.111252
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_OUT2 drawing fdaac975-7395-49ea-b807-91bd9d23aa19",
+     "layer": "F.SilkS",
+     "line": 1951,
+     "uuid": "fdaac975-7395-49ea-b807-91bd9d23aa19"
+    }
+   ],
+   "property": null,
+   "rank": 46,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0486 mm) [Pad 1 [BOOT] of C_BOOT on F.Cu at (108.77, 114.1); Segment of C_BOOT on F.Silkscreen at (109.142164, 113.74)]",
+   "facts": [
+    24
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      108.77,
+      114.1
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_BOOT pad 1",
+     "layer": "F.Cu",
+     "line": 2132,
+     "uuid": "56d495f4-9b54-405e-9d42-c498597f4196"
+    },
+    {
+     "at_mm": [
+      109.142164,
+      113.74
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_BOOT drawing 4bd93a10-3e56-4576-b92d-ff0aa63a5b2a",
+     "layer": "F.SilkS",
+     "line": 2094,
+     "uuid": "4bd93a10-3e56-4576-b92d-ff0aa63a5b2a"
+    }
+   ],
+   "property": null,
+   "rank": 47,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0486 mm) [Pad 1 [BOOT] of C_BOOT on F.Cu at (108.77, 114.1); Segment of C_BOOT on F.Silkscreen at (109.142164, 114.46)]",
+   "facts": [
+    25
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      108.77,
+      114.1
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_BOOT pad 1",
+     "layer": "F.Cu",
+     "line": 2132,
+     "uuid": "56d495f4-9b54-405e-9d42-c498597f4196"
+    },
+    {
+     "at_mm": [
+      109.142164,
+      114.46
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_BOOT drawing 4132b9fb-21ea-4050-98dd-1e10b07e0e07",
+     "layer": "F.SilkS",
+     "line": 2101,
+     "uuid": "4132b9fb-21ea-4050-98dd-1e10b07e0e07"
+    }
+   ],
+   "property": null,
+   "rank": 48,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0486 mm) [Pad 2 [SW] of C_BOOT on F.Cu at (109.73, 114.1); Segment of C_BOOT on F.Silkscreen at (109.142164, 113.74)]",
+   "facts": [
+    26
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      109.73,
+      114.1
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_BOOT pad 2",
+     "layer": "F.Cu",
+     "line": 2140,
+     "uuid": "60bf75cc-c5ba-4385-b878-5c81ae6b863c"
+    },
+    {
+     "at_mm": [
+      109.142164,
+      113.74
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_BOOT drawing 4bd93a10-3e56-4576-b92d-ff0aa63a5b2a",
+     "layer": "F.SilkS",
+     "line": 2094,
+     "uuid": "4bd93a10-3e56-4576-b92d-ff0aa63a5b2a"
+    }
+   ],
+   "property": null,
+   "rank": 49,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0486 mm) [Pad 2 [SW] of C_BOOT on F.Cu at (109.73, 114.1); Segment of C_BOOT on F.Silkscreen at (109.142164, 114.46)]",
+   "facts": [
+    27
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      109.73,
+      114.1
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_BOOT pad 2",
+     "layer": "F.Cu",
+     "line": 2140,
+     "uuid": "60bf75cc-c5ba-4385-b878-5c81ae6b863c"
+    },
+    {
+     "at_mm": [
+      109.142164,
+      114.46
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_BOOT drawing 4132b9fb-21ea-4050-98dd-1e10b07e0e07",
+     "layer": "F.SilkS",
+     "line": 2101,
+     "uuid": "4132b9fb-21ea-4050-98dd-1e10b07e0e07"
+    }
+   ],
+   "property": null,
+   "rank": 50,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 1 [VIN] of C_IN2 on F.Cu at (112.55, 109.3); Segment of C_IN2 on F.Silkscreen at (111.815, 108.611252)]",
+   "facts": [
+    35
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      112.55,
+      109.3
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN2 pad 1",
+     "layer": "F.Cu",
+     "line": 2377,
+     "uuid": "735c4c03-e3cf-4ae9-b15b-c9b534585960"
+    },
+    {
+     "at_mm": [
+      111.815,
+      108.611252
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN2 drawing 18db2ea1-d982-4356-8e58-72418a1151c0",
+     "layer": "F.SilkS",
+     "line": 2339,
+     "uuid": "18db2ea1-d982-4356-8e58-72418a1151c0"
+    }
+   ],
+   "property": null,
+   "rank": 51,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 1 [VIN] of C_IN2 on F.Cu at (112.55, 109.3); Segment of C_IN2 on F.Silkscreen at (113.285, 108.611252)]",
+   "facts": [
+    36
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      112.55,
+      109.3
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN2 pad 1",
+     "layer": "F.Cu",
+     "line": 2377,
+     "uuid": "735c4c03-e3cf-4ae9-b15b-c9b534585960"
+    },
+    {
+     "at_mm": [
+      113.285,
+      108.611252
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN2 drawing ddcaf6d4-3ce8-479e-bc53-b92f3727602c",
+     "layer": "F.SilkS",
+     "line": 2346,
+     "uuid": "ddcaf6d4-3ce8-479e-bc53-b92f3727602c"
+    }
+   ],
+   "property": null,
+   "rank": 52,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 2 [GND] of C_IN2 on F.Cu at (112.55, 107.4); Segment of C_IN2 on F.Silkscreen at (111.815, 108.611252)]",
+   "facts": [
+    39
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      112.55,
+      107.4
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN2 pad 2",
+     "layer": "F.Cu",
+     "line": 2385,
+     "uuid": "122ed071-d654-4435-9003-5160e2f3de17"
+    },
+    {
+     "at_mm": [
+      111.815,
+      108.611252
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN2 drawing 18db2ea1-d982-4356-8e58-72418a1151c0",
+     "layer": "F.SilkS",
+     "line": 2339,
+     "uuid": "18db2ea1-d982-4356-8e58-72418a1151c0"
+    }
+   ],
+   "property": null,
+   "rank": 53,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.1464 mm) [Pad 2 [GND] of C_IN2 on F.Cu at (112.55, 107.4); Segment of C_IN2 on F.Silkscreen at (113.285, 108.611252)]",
+   "facts": [
+    40
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      112.55,
+      107.4
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN2 pad 2",
+     "layer": "F.Cu",
+     "line": 2385,
+     "uuid": "122ed071-d654-4435-9003-5160e2f3de17"
+    },
+    {
+     "at_mm": [
+      113.285,
+      108.611252
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint C_IN2 drawing ddcaf6d4-3ce8-479e-bc53-b92f3727602c",
+     "layer": "F.SilkS",
+     "line": 2346,
+     "uuid": "ddcaf6d4-3ce8-479e-bc53-b92f3727602c"
+    }
+   ],
+   "property": null,
+   "rank": 54,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm) [Pad 1 [5V] of R_FB_TOP on F.Cu at (108.649999, 107.6); Segment of R_FB_TOP on F.Silkscreen at (108.269999, 107.956359)]",
+   "facts": [
+    12
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      108.649999,
+      107.6
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_TOP pad 1",
+     "layer": "F.Cu",
+     "line": 2730,
+     "uuid": "17c89e2d-5256-467c-8de9-2bf029ff302f"
+    },
+    {
+     "at_mm": [
+      108.269999,
+      107.956359
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_TOP drawing e35fb1d8-83ed-44f5-8ab3-467c2b1d28fb",
+     "layer": "F.SilkS",
+     "line": 2699,
+     "uuid": "e35fb1d8-83ed-44f5-8ab3-467c2b1d28fb"
+    }
+   ],
+   "property": null,
+   "rank": 55,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm) [Pad 1 [5V] of R_FB_TOP on F.Cu at (108.649999, 107.6); Segment of R_FB_TOP on F.Silkscreen at (109.029999, 107.956359)]",
+   "facts": [
+    13
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      108.649999,
+      107.6
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_TOP pad 1",
+     "layer": "F.Cu",
+     "line": 2730,
+     "uuid": "17c89e2d-5256-467c-8de9-2bf029ff302f"
+    },
+    {
+     "at_mm": [
+      109.029999,
+      107.956359
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_TOP drawing f001cbbd-725d-4210-978e-331ab601767b",
+     "layer": "F.SilkS",
+     "line": 2692,
+     "uuid": "f001cbbd-725d-4210-978e-331ab601767b"
+    }
+   ],
+   "property": null,
+   "rank": 56,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm) [Pad 2 [FB] of R_FB_TOP on F.Cu at (108.649999, 108.62); Segment of R_FB_TOP on F.Silkscreen at (108.269999, 107.956359)]",
+   "facts": [
+    20
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      108.649999,
+      108.62
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_TOP pad 2",
+     "layer": "F.Cu",
+     "line": 2738,
+     "uuid": "e66d7967-32af-4aa0-9f12-528923a4270d"
+    },
+    {
+     "at_mm": [
+      108.269999,
+      107.956359
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_TOP drawing e35fb1d8-83ed-44f5-8ab3-467c2b1d28fb",
+     "layer": "F.SilkS",
+     "line": 2699,
+     "uuid": "e35fb1d8-83ed-44f5-8ab3-467c2b1d28fb"
+    }
+   ],
+   "property": null,
+   "rank": 57,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error silk_over_copper: Silkscreen clipped by solder mask (rule 'pcbc fab h2h_2026_11 silk to mask: silk_clearance>=0.15mm [h2h_2026_11: docs/h2h-2026-11/SPEC-buck.md and SPEC-c3_usb.md, Fab and stackup (the fab.md every cell read), Limits: 'Silkscreen to pad / silk to silk 0.15 mm', profile: JLCPCB's 'The Minimum Distance Between Pad and Silkscreen is 0.15mm']' clearance 0.1500 mm; actual 0.0474 mm) [Pad 2 [FB] of R_FB_TOP on F.Cu at (108.649999, 108.62); Segment of R_FB_TOP on F.Silkscreen at (109.029999, 107.956359)]",
+   "facts": [
+    21
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      108.649999,
+      108.62
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_TOP pad 2",
+     "layer": "F.Cu",
+     "line": 2738,
+     "uuid": "e66d7967-32af-4aa0-9f12-528923a4270d"
+    },
+    {
+     "at_mm": [
+      109.029999,
+      107.956359
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Footprint R_FB_TOP drawing f001cbbd-725d-4210-978e-331ab601767b",
+     "layer": "F.SilkS",
+     "line": 2692,
+     "uuid": "f001cbbd-725d-4210-978e-331ab601767b"
+    }
+   ],
+   "property": null,
+   "rank": 58,
+   "req": null
+  },
+  {
+   "code": "verify.drc",
+   "fact": "KiCad DRC error assertion_failure: Assertion failure (rule 'pcbc track angles: assertion [every leg exactly horizontal, vertical or 45 degrees on integer nm (owner, direction \u00a70.7)]') [Track [SW] on F.Cu, length 0.5122 mm at (110.05, 113.7)]",
+   "facts": [
+    7
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [
+    {
+     "at_mm": [
+      109.89,
+      113.9
+     ],
+     "file": "buck.kicad_pcb",
+     "item": "Segment 9e2e8fc3-5006-4ea8-816a-66b822f7f3cb",
+     "layer": "F.Cu",
+     "line": 3270,
+     "uuid": "9e2e8fc3-5006-4ea8-816a-66b822f7f3cb"
+    }
+   ],
+   "property": null,
+   "rank": 59,
+   "req": null
+  },
+  {
+   "code": "verify.erc",
+   "fact": "KiCad ERC error unannotated: Item not annotated: C_BOOT? [Symbol C_BOOT [C] at (160.02, 77.47)]",
+   "facts": [
+    45
+   ],
+   "kind": "fact",
+   "numbers": {},
+   "physics": null,
+   "places": [],
+   "property": null,
+   "rank": 60,
+   "req": null
   }
  ],
  "physics": "buck.physics.star",
@@ -3311,13 +6543,11 @@
   }
  ],
  "rules_outside": [],
- "schema": "pcbc.verify/2",
+ "schema": "pcbc.verify/3",
  "stamp": {
-  "build": "8a7685eb496de0d8",
+  "build": "7e23f417fba3c107",
   "inputs": {},
-  "options": {
-   "mode": "fast"
-  },
+  "options": {},
   "pcbc_version": "0.1.0",
   "reads": {
    "@pcbc//footprints/C_0402_1005Metric.kicad_mod": "0403382fc4583ed510b461b1fa4a36dfaec6f4c0d9b1a67e6b0027837a54e1b5",
@@ -3450,58 +6680,49 @@
    "components/UniOhm/0402WGF5113TCE/*/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
    "components/UniOhm/0402WGF5113TCE/part.star": "180559b1f267ce2f16810d3d73bcd916403c47ee37fa0feb7bc1fa900baad431",
    "h2h_2026_11.star": "2681209dcd6ec648498f8429f71ecedf0df78af2f3bb624e1e45eb6b994bcade",
-   "project/buck.kicad_dru": "1c5980454e92fd42f0c3055fa6df35280fe675516539e020e06444195acc1291",
+   "project/buck.kicad_dru": "23ab1cc7a58d14ec5e0c5c365e964c9051ed75a8b5ddf54796e96bde9ea58ed5",
    "project/buck.kicad_pro": "82f757025c85876b3be159ed4da033118a604b34130bdf95c21f57f4c3313418",
-   "project/buck.kicad_sch": "fecd9a40a736ef57b88e00fd2b59b794a5f93da56c9cf64a5c2d470cf99b8121"
+   "project/buck.kicad_sch": "fecd9a40a736ef57b88e00fd2b59b794a5f93da56c9cf64a5c2d470cf99b8121",
+   "run/buck.kicad_dru": "a9cc903c76fa39feddd11d584921935775e945927708ef1f0229953456b9c26b",
+   "run/buck.kicad_pcb": "f8e22a188be027ec1edb21f7fc415ee8f3ffe2f4b0497539ffaa3e6cec4bf081",
+   "run/buck.kicad_pro": "74893b265e13f6b54ae92394f0b3822a979d1b459e9ad30b0f2c932f92dc4e06",
+   "run/buck.kicad_sch": "fecd9a40a736ef57b88e00fd2b59b794a5f93da56c9cf64a5c2d470cf99b8121"
   },
-  "sha": "064063dc3cbf3f49c22db08e6383fc38fd150f5c0283f2a037cb59bd67834943",
+  "sha": "bc3d0eaa8578bf3b5a78cfc524151ee027159e2df8f6bf070c75f3072afb5305",
   "stage": "verify",
   "tools": {
    "kicad-cli": "10.99.0-6353-g0ef63a79e8"
   }
  },
  "summary": {
-  "errors": 18,
+  "errors": 57,
   "fail": 4,
   "improvements": 0,
-  "not_checked": 6,
+  "not_checked": 3,
   "notes": 19,
   "pass": 6,
   "regressions": 0,
   "requirements": 10,
-  "warnings": 59
+  "warnings": 73
  },
  "timing_ms": {
-  "circuit": 2.755,
-  "fast": 16.158,
-  "load": 14.337,
-  "read": 2.493,
-  "total": 37.942,
-  "verdicts": 1.758
+  "circuit": 530.997,
+  "copy": 3.998,
+  "judge": 46.483,
+  "kicad.drc": 702.811,
+  "kicad.erc": 666.037,
+  "load": 73.716,
+  "read": 11.325,
+  "refill": 19.263,
+  "total": 2577.166
  },
  "unchecked": [
   {
    "blocker": "rail.partial",
    "evidence": [],
-   "property": "clearance",
-   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
-   "req": "Rail(VIN)",
-   "stage": "verify"
-  },
-  {
-   "blocker": "rail.partial",
-   "evidence": [],
    "property": "tolerance",
    "reason": "judged at verify by ngspice (IR drop); check runs before placement",
    "req": "Rail(VIN)",
-   "stage": "verify"
-  },
-  {
-   "blocker": "rail.partial",
-   "evidence": [],
-   "property": "clearance",
-   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
-   "req": "Rail(5V)",
    "stage": "verify"
   },
   {
@@ -3515,18 +6736,10 @@
   {
    "blocker": null,
    "evidence": [],
-   "property": "clearance",
-   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
-   "req": "Net(SW)",
-   "stage": "verify"
-  },
-  {
-   "blocker": null,
-   "evidence": [],
-   "property": "clearance",
-   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
+   "property": "statement",
+   "reason": "not judged: it states no property pcbc judges: its clearance is KiCad DRC's, beside pcbc",
    "req": "Net(BOOT)",
-   "stage": "verify"
+   "stage": "spec"
   }
  ],
  "verdicts": [
@@ -3544,80 +6757,10 @@
     }
    ],
    "checker": null,
-   "evidence": [
-    {
-     "at": null,
-     "hi": null,
-     "items": [],
-     "keep": "at_least",
-     "limit": {
-      "unit": "mm",
-      "value": 0.127
-     },
-     "lo": null,
-     "measured": null,
-     "name": "largest clearance to another net, external copper"
-    }
-   ],
-   "property": "clearance",
-   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
-   "req": "Rail(VIN)",
-   "stage": "verify",
-   "status": "not_checked"
-  },
-  {
-   "affects": [
-    {
-     "col": 9,
-     "file": "buck_reqs.star",
-     "line": 25
-    },
-    {
-     "col": 1,
-     "file": "buck.physics.star",
-     "line": 4
-    }
-   ],
-   "checker": null,
    "evidence": [],
    "property": "tolerance",
    "reason": "judged at verify by ngspice (IR drop); check runs before placement",
    "req": "Rail(VIN)",
-   "stage": "verify",
-   "status": "not_checked"
-  },
-  {
-   "affects": [
-    {
-     "col": 9,
-     "file": "buck_reqs.star",
-     "line": 26
-    },
-    {
-     "col": 1,
-     "file": "buck.physics.star",
-     "line": 4
-    }
-   ],
-   "checker": null,
-   "evidence": [
-    {
-     "at": null,
-     "hi": null,
-     "items": [],
-     "keep": "at_least",
-     "limit": {
-      "unit": "mm",
-      "value": 0.127
-     },
-     "lo": null,
-     "measured": null,
-     "name": "largest clearance to another net, external copper"
-    }
-   ],
-   "property": "clearance",
-   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
-   "req": "Rail(5V)",
    "stage": "verify",
    "status": "not_checked"
   },
@@ -3655,40 +6798,8 @@
      "line": 4
     }
    ],
-   "checker": null,
-   "evidence": [
-    {
-     "at": null,
-     "hi": null,
-     "items": [],
-     "keep": "at_least",
-     "limit": {
-      "unit": "mm",
-      "value": 0.127
-     },
-     "lo": null,
-     "measured": null,
-     "name": "largest clearance to another net, external copper"
-    }
-   ],
-   "property": "clearance",
-   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
-   "req": "Net(SW)",
-   "stage": "verify",
-   "status": "not_checked"
-  },
-  {
-   "affects": [
-    {
-     "col": 9,
-     "file": "buck_reqs.star",
-     "line": 27
-    },
-    {
-     "col": 1,
-     "file": "buck.physics.star",
-     "line": 4
-    }
+   "by": [
+    "pcbc"
    ],
    "checker": "pcbc_geom::span: the farthest two pad centres, exact on integer nm",
    "evidence": [
@@ -3771,25 +6882,11 @@
     }
    ],
    "checker": null,
-   "evidence": [
-    {
-     "at": null,
-     "hi": null,
-     "items": [],
-     "keep": "at_least",
-     "limit": {
-      "unit": "mm",
-      "value": 0.127
-     },
-     "lo": null,
-     "measured": null,
-     "name": "largest clearance to another net, external copper"
-    }
-   ],
-   "property": "clearance",
-   "reason": "judged at verify by KiCad DRC (rules generated from the requirement); check runs before placement; compile derived the limits (evidence)",
+   "evidence": [],
+   "property": "statement",
+   "reason": "not judged: it states no property pcbc judges: its clearance is KiCad DRC's, beside pcbc",
    "req": "Net(BOOT)",
-   "stage": "verify",
+   "stage": "spec",
    "status": "not_checked"
   },
   {
@@ -3809,6 +6906,9 @@
      "file": "buck.physics.star",
      "line": 4
     }
+   ],
+   "by": [
+    "pcbc"
    ],
    "checker": "pcbc link inference on the contact graph (\u00a725.6)",
    "evidence": [
@@ -3853,7 +6953,10 @@
      "line": 4
     }
    ],
-   "checker": "exact item cores and the isolated narrow cut, on integer nm; 0.01 mm raster with a distance transform where it cannot decide; the minimum cut of the barrels, IPC-2221B's internal curve on each (Brooks and Adam 2021 ch. 9), and the minimum cut of the barrels on the 0.01 mm raster's pieces; widths by Max at 2 A, 10 \u00b0C; the plane on the saved fill",
+   "by": [
+    "pcbc"
+   ],
+   "checker": "exact item cores and the isolated narrow cut, on integer nm; 0.01 mm raster with a distance transform where it cannot decide; the minimum cut of the barrels, IPC-2221B's internal curve on each (Brooks and Adam 2021 ch. 9), and the minimum cut of the barrels on the 0.01 mm raster's pieces; widths by Max at 2 A, 10 \u00b0C; the plane on KiCad 10.99.0-6353-g0ef63a79e8's refill",
    "evidence": [
     {
      "at": null,
@@ -3911,6 +7014,9 @@
      "line": 4
     }
    ],
+   "by": [
+    "pcbc"
+   ],
    "checker": "pcbc link inference on the contact graph (\u00a725.6)",
    "evidence": [
     {
@@ -3954,7 +7060,10 @@
      "line": 4
     }
    ],
-   "checker": "exact item cores and the isolated narrow cut, on integer nm; 0.01 mm raster with a distance transform where it cannot decide; the minimum cut of the barrels, IPC-2221B's internal curve on each (Brooks and Adam 2021 ch. 9), and the minimum cut of the barrels on the 0.01 mm raster's pieces; widths by Max at 2 A, 10 \u00b0C; the plane on the saved fill",
+   "by": [
+    "pcbc"
+   ],
+   "checker": "exact item cores and the isolated narrow cut, on integer nm; 0.01 mm raster with a distance transform where it cannot decide; the minimum cut of the barrels, IPC-2221B's internal curve on each (Brooks and Adam 2021 ch. 9), and the minimum cut of the barrels on the 0.01 mm raster's pieces; widths by Max at 2 A, 10 \u00b0C; the plane on KiCad 10.99.0-6353-g0ef63a79e8's refill",
    "evidence": [
     {
      "at": null,
@@ -4038,6 +7147,9 @@
      "line": 4
     }
    ],
+   "by": [
+    "pcbc"
+   ],
    "checker": "pcbc link inference on the contact graph (\u00a725.6)",
    "evidence": [
     {
@@ -4080,6 +7192,9 @@
      "file": "buck.physics.star",
      "line": 4
     }
+   ],
+   "by": [
+    "pcbc"
    ],
    "checker": "pcbc link inference on the contact graph (\u00a725.6)",
    "evidence": [
@@ -4124,7 +7239,10 @@
      "line": 4
     }
    ],
-   "checker": "exact item cores and the isolated narrow cut, on integer nm; 0.01 mm raster with a distance transform where it cannot decide; the minimum cut of the barrels, IPC-2221B's internal curve on each (Brooks and Adam 2021 ch. 9), and the minimum cut of the barrels on the 0.01 mm raster's pieces; widths by Max at 1.36 A, 10 \u00b0C; the plane on the saved fill",
+   "by": [
+    "pcbc"
+   ],
+   "checker": "exact item cores and the isolated narrow cut, on integer nm; 0.01 mm raster with a distance transform where it cannot decide; the minimum cut of the barrels, IPC-2221B's internal curve on each (Brooks and Adam 2021 ch. 9), and the minimum cut of the barrels on the 0.01 mm raster's pieces; widths by Max at 1.36 A, 10 \u00b0C; the plane on KiCad 10.99.0-6353-g0ef63a79e8's refill",
    "evidence": [
     {
      "at": null,
@@ -4239,7 +7357,10 @@
      "line": 4
     }
    ],
-   "checker": "pcbc_physics::loop_measure (Hoer and Love 1965; Ruehli 1972; Grover 1946; Campbell 1915; Paul 2010), an upper bound: [L/1.19, L], on the saved fill",
+   "by": [
+    "pcbc"
+   ],
+   "checker": "pcbc_physics::loop_measure (Hoer and Love 1965; Ruehli 1972; Grover 1946; Campbell 1915; Paul 2010), an upper bound: [L/1.19, L], on KiCad 10.99.0-6353-g0ef63a79e8's refill",
    "evidence": [
     {
      "at": null,
@@ -4371,7 +7492,10 @@
      "line": 4
     }
    ],
-   "checker": "pcbc_geom::clip: centre lines, vias and fills inside the region, exact on integer nm; fills on the saved fill",
+   "by": [
+    "pcbc"
+   ],
+   "checker": "pcbc_geom::clip: centre lines, vias and fills inside the region, exact on integer nm; fills on KiCad 10.99.0-6353-g0ef63a79e8's refill",
    "evidence": [
     {
      "at": null,

@@ -1,4 +1,4 @@
-//! The record a model reads, `pcbc.verify/2` (docs/rust-architecture.md §25.11, §32.8), its text output, and where it
+//! The record a model reads, `pcbc.verify/3` (docs/rust-architecture.md §25.11, §32.8), its text output, and where it
 //! is written.
 //!
 //! - `physics` names the physics file and `closure` the sha-256 of every file its load and its part library read;
@@ -21,21 +21,20 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// The record's shape.
-pub const SCHEMA: &str = "pcbc.verify/2";
+pub const SCHEMA: &str = "pcbc.verify/3";
 
 /// What the record is made of.
 pub struct Parts<'a> {
     pub ok: bool,
-    pub mode: &'a str,
     /// The physics file's name.
     pub physics: &'a str,
     /// The physics closure's sha-256 (`pcbc_check::closure`), null when the physics file was not loaded: what a
     /// verdict was judged against, so a reader tells a verdict of other physics as stale (§34.3.3).
     pub closure: Value,
     pub project: &'a str,
-    /// The board judged (`crate::full::BoardRecord`), null when none was read.
+    /// The board judged (`crate::verify::BoardRecord`), null when none was read.
     pub board: Value,
-    /// The circuit (`crate::full::CircuitRecord`), null when none was read.
+    /// The circuit (`crate::verify::CircuitRecord`), null when none was read.
     pub circuit: Value,
     pub design: &'a Design,
     /// Each requirement's id, subject and its nets' pins, for a later baseline (`crate::baseline::requirements`).
@@ -47,7 +46,8 @@ pub struct Parts<'a> {
     pub arbiter: Value,
     /// The names of the owner's rules outside pcbc's block of the project's `.kicad_dru` (§34.5): his, never compared.
     pub rules_outside: &'a [String],
-    pub fast_full: Value,
+    /// Each verdict KiCad moved, with its cause (`crate::verify::KicadMoved`).
+    pub kicad_moved: Value,
     pub baseline: Value,
     pub stamp: &'a Stamp,
     pub timing: &'a BTreeMap<String, f64>,
@@ -269,7 +269,6 @@ pub fn document(p: &Parts<'_>) -> Value {
     json!({
         "schema": SCHEMA,
         "ok": p.ok,
-        "mode": p.mode,
         "physics": p.physics,
         "closure": p.closure,
         "project": p.project,
@@ -293,7 +292,7 @@ pub fn document(p: &Parts<'_>) -> Value {
         "facts": p.facts,
         "arbiter": p.arbiter,
         "rules_outside": p.rules_outside,
-        "fast_full": p.fast_full,
+        "kicad_moved": p.kicad_moved,
         "baseline": p.baseline,
         "stamp": p.stamp,
         "timing_ms": p.timing,
@@ -358,9 +357,8 @@ pub fn text(doc: &Value) -> String {
     }
     let s = &doc["summary"];
     out.push_str(&format!(
-        "{} ({}): {} requirement(s), {} pass, {} fail, {} not checked; {} error(s), {} warning(s), {} note(s){}; stamp {}\n",
+        "{}: {} requirement(s), {} pass, {} fail, {} not checked; {} error(s), {} warning(s), {} note(s){}; stamp {}\n",
         if doc["ok"] == true { "ok" } else { "failed" },
-        doc["mode"].as_str().unwrap_or(""),
         s["requirements"],
         s["pass"],
         s["fail"],
@@ -382,9 +380,12 @@ pub fn json_text(doc: &Value) -> String {
 /// Where a record goes unless `--record-dir` says otherwise, relative to the project's directory: the model's runs.
 pub const RECORD_DIR: &str = ".pcbc/verify";
 
-/// Where the KiCad plugin's runs put their records (§34.6: Verify physics on the live board, Full check), so they never
-/// replace the model's, which it may be using as a `--baseline <file>`.
+/// Where the KiCad plugin's runs put their records (§34.6: Verify physics on the live board), so they never replace the
+/// model's, which it may be using as a `--baseline <file>`.
 pub const LIVE_RECORD_DIR: &str = ".pcbc/verify/live";
+
+/// The record's file in its record directory.
+pub const RECORD_FILE: &str = "record.json";
 
 /// A record directory as `--record-dir` gives it: a relative path inside the project's directory, its components
 /// plain names (§34.6: the plugin's `.pcbc/verify/live`), and none of a stage's own working directories
@@ -397,10 +398,11 @@ pub fn record_dir(given: &str) -> Option<String> {
     (plain && !working).then(|| parts.join("/"))
 }
 
-/// Write the record and the review lens into the project, replaced whole under the lock: `<dir>/<mode>.json` and
-/// `<dir>/board.lines`, `dir` a record directory inside the project's (`record_dir`; `RECORD_DIR` by default).
-pub fn write(project_dir: &Path, dir: &str, mode: &str, doc: &Value, lens: Option<&str>) -> Result<Vec<PathBuf>, Box<Fact>> {
-    let name = format!("{dir}/{mode}.json");
+/// Write the record and the review lens into the project, replaced whole under the lock: `<dir>/record.json`
+/// (`RECORD_FILE`) and `<dir>/board.lines`, `dir` a record directory inside the project's (`record_dir`; `RECORD_DIR`
+/// by default).
+pub fn write(project_dir: &Path, dir: &str, doc: &Value, lens: Option<&str>) -> Result<Vec<PathBuf>, Box<Fact>> {
+    let name = format!("{dir}/{RECORD_FILE}");
     let lines = format!("{dir}/board.lines");
     let text = json_text(doc);
     let mut files: Vec<(&str, &[u8])> = vec![(name.as_str(), text.as_bytes())];

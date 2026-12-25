@@ -142,9 +142,9 @@ mod tests {
         assert!(!dir.join(".pcbc/sch/staging").exists());
         keep_ok(dir, "sch", &[("a.txt", b"two")]).unwrap();
         assert_eq!(std::fs::read(dir.join(".pcbc/sch/ok/a.txt")).unwrap(), b"two");
-        // A record in a directory of its own (verify's `.pcbc/verify/full.json`).
-        replace_whole(dir, "verify", &[(".pcbc/verify/full.json", b"{}")]).unwrap();
-        assert_eq!(std::fs::read(dir.join(".pcbc/verify/full.json")).unwrap(), b"{}");
+        // A record in a directory of its own (verify's `.pcbc/verify/record.json`).
+        replace_whole(dir, "verify", &[(".pcbc/verify/record.json", b"{}")]).unwrap();
+        assert_eq!(std::fs::read(dir.join(".pcbc/verify/record.json")).unwrap(), b"{}");
         assert_eq!(std::fs::read_to_string(dir.join(".pcbc/.gitignore")).unwrap(), "*\n");
     }
 

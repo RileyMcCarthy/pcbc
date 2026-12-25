@@ -16,8 +16,8 @@
 //! those files or to KiCad is another key, so a stale circuit is never read; a board edit changes no key. A cache
 //! whose rest is not what its digest says is no cache: it is exported again.
 //!
-//! The cache is the editor's state: fast commands read it. The arbiter never does; full verify makes its circuit of
-//! its own export (`export`, in the arbiter's run, §32.8).
+//! The cache is the editor's state: `check`, `compile`, `spec` and a verify with no arbiter read it. The arbiter never
+//! does; verify makes its circuit of the arbiter's own export (`export`, in the arbiter's run, §32.8).
 
 use crate::{run_in, unpinned, Input, KicadCli, SheetFiles, Workspace};
 use pcbc_kicad::circuit::{of_export, Circuit};

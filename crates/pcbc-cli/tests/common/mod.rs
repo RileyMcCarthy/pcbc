@@ -1,6 +1,8 @@
 //! The CLI's tests' projects: copies of the corpus's circuits where the commands may write, KiCad a stand-in kicad-cli
 //! that writes the pinned KiCad's recorded export of the sheet (`tests/fixtures/circuit/corpus/`) and counts its calls.
-//! Shared by `project.rs` and `spec.rs`.
+//! The stand-in answers no `version`, so every `pcbc verify` here runs without the arbiter: `arbiter.no_kicad`, the
+//! circuit from the project's cache and the verdicts on the saved fills. Shared by `project.rs`, `spec.rs` and
+//! `live.rs`.
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};

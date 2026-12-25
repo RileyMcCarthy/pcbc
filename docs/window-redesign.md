@@ -3,7 +3,9 @@
 Status: designed 2026-11-29. Build after the four bug-fix sessions working on `pcbc-kicad/` have landed (the window's
 lifetime, DRC exclusions, a window acting on another project, layout). Build it on top of their commits.
 Built 2026-11-29 (stages 1, 2, 3 and 5, and the headless halves of 4 and 6): docs/rust-architecture.md §37.17 records
-what was built and what differs. Open: pcbc's fast mode (decision 1) and the GUI pass in KiCad. At the owner's word,
+what was built and what differs. pcbc's fast mode (decision 1) did not land on `remove-fast` before the redesign: the
+redesign removed Full check and the board half of `check_unsaved` itself (§37.17), and pcbc's fast mode went on
+2026-12-05, redone on main (§37.20). Open: the GUI pass in KiCad. At the owner's word,
 the tree's columns in §1 C became Requirement | Required | Measured | Status | By, with no `:line` on a row (§37.17
 item 10), and the window shows no check KiCad's DRC decides, such as a clearance (item 11). pcbc itself gives those no
 verdict now (§37.18).
@@ -363,7 +365,7 @@ InfoBar (one message at a time).
 ## 7. Removed
 
 - **The window's KiCad DRC task through the API**, and with it the DRC markers it left on the open board. (Full
-  check and the board half of `check_unsaved` leave with `remove-fast`.)
+  check and the board half of `check_unsaved` leave too, §37.17.)
 - **Both wx.ListCtrls,** with PHYSICS_COLUMNS, FINDING_COLUMNS and draw()'s delete-and-reinsert of every row.
 - **Dialogs:** SetDialog, AddDialog and its free-text field box, approve()/listing(), the Remove and refused-write
   MessageBoxes, modal() and ask().

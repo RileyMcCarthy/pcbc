@@ -1,9 +1,10 @@
-//! The record a model reads (docs/rust-architecture.md §25.11, §32.8: `pcbc.verify/2`) and the review lens (§25.9.7),
-//! on the h2h corpus under its physics files, in fast mode.
+//! The record a model reads (docs/rust-architecture.md §25.11, §32.8: `pcbc.verify/3`) and the review lens (§25.9.7),
+//! on the h2h corpus under its physics files, verified without KiCad; the gate's runs by the arbiter, on KiCad's
+//! recorded answers.
 
 mod common;
 
-use pcbc_verify::{Judged, Verified};
+use pcbc_verify::Verified;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -16,19 +17,20 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/h2h-2026-11")
 }
 
-/// Fast verify of a copy of the corpus project (fast mode caches its circuit in the project) under a physics file.
-fn fast(physics: &str, board: &str, arm: &str) -> Verified {
+/// Verify without KiCad of a copy of the corpus project (the run caches its circuit in the project) under a physics
+/// file.
+fn without_kicad(physics: &str, board: &str, arm: &str) -> Verified {
     let ws = common::project_copy(board, arm);
-    pcbc_verify::verify(ws.path(), Some(&root().join(physics)), Judged::Fast, &common::fast_opts(board, arm))
+    pcbc_verify::verify(ws.path(), Some(&root().join(physics)), common::no_kicad(), &common::cached_opts(board, arm))
 }
 
-/// Every corpus board under each of its physics files, fast.
+/// Every corpus board under each of its physics files, verified without KiCad.
 fn all() -> Vec<(String, Verified)> {
     let mut out = Vec::new();
     for (b, specs) in SPECS {
         for s in specs {
             for arm in ARMS {
-                out.push((format!("{s} {b}/{arm}"), fast(s, b, arm)));
+                out.push((format!("{s} {b}/{arm}"), without_kicad(s, b, arm)));
             }
         }
     }
@@ -48,8 +50,8 @@ fn set(words: &[&str]) -> BTreeSet<String> {
 #[test]
 fn verify_json_has_one_shape() {
     let top = set(&[
-        "schema", "ok", "mode", "physics", "closure", "project", "board", "circuit", "summary", "open", "unchecked", "requirements", "verdicts", "facts",
-        "arbiter", "rules_outside", "fast_full", "baseline", "stamp", "timing_ms",
+        "schema", "ok", "physics", "closure", "project", "board", "circuit", "summary", "open", "unchecked", "requirements", "verdicts", "facts",
+        "arbiter", "rules_outside", "kicad_moved", "baseline", "stamp", "timing_ms",
     ]);
     let circuit = set(&["sheets", "parts", "nets", "record", "kicad", "cached"]);
     let open = set(&["rank", "kind", "code", "req", "property", "fact", "numbers", "places", "physics", "facts"]);
@@ -61,7 +63,7 @@ fn verify_json_has_one_shape() {
     for (name, v) in all() {
         let d = &v.doc;
         assert_eq!(keys(d), top, "{name}");
-        assert_eq!(d["schema"], "pcbc.verify/2");
+        assert_eq!(d["schema"], "pcbc.verify/3");
         assert_eq!(keys(&d["circuit"]), circuit, "{name}");
         assert_eq!(keys(&d["board"]), set(&["file", "sha"]), "{name}");
         assert_eq!(d["closure"].as_str().map(str::len), Some(64), "{name}");
@@ -97,8 +99,9 @@ fn verify_json_has_one_shape() {
 }
 
 /// `every_open_item_has_a_place_or_a_physics_line`: on every corpus board under each physics file, each open item
-/// names a place or a line of the physics file. A place on the board is in the project's board file with a line; one
-/// on the sheet is a symbol of the project's sheet, by its uuid, or a net of it.
+/// names a place or a line of the physics file, but `arbiter.no_kicad`, which is said of the run and stands on no file.
+/// A place on the board is in the project's board file with a line; one on the sheet is a symbol of the project's
+/// sheet, by its uuid, or a net of it.
 #[test]
 fn every_open_item_has_a_place_or_a_physics_line() {
     for (name, v) in all() {
@@ -106,7 +109,7 @@ fn every_open_item_has_a_place_or_a_physics_line() {
         let sheet = v.doc["project"].as_str().unwrap().replace(".kicad_pro", ".kicad_sch");
         for o in v.doc["open"].as_array().unwrap() {
             let places = o["places"].as_array().unwrap();
-            assert!(!places.is_empty() || o["physics"].is_object(), "{name}: {o}");
+            assert!(!places.is_empty() || o["physics"].is_object() || o["code"] == "arbiter.no_kicad", "{name}: {o}");
             for p in places {
                 if p["file"] == sheet.as_str() {
                     let item = p["item"].as_str().unwrap();
@@ -212,19 +215,19 @@ fn open_holds_every_error_and_failure_once_in_order() {
 /// on line 31 of buck_reqs.star. buck pcbc-r1's sheet names SW `/SW`, so on it the statement does not resolve.
 #[test]
 fn the_text_output_is_one_line_per_open_item_then_the_summary() {
-    let v = fast("buck.gate-h2h.physics.star", "buck", "kicad-r1");
+    let v = without_kicad("buck.gate-h2h.physics.star", "buck", "kicad-r1");
     let text = pcbc_verify::record::text(&v.doc);
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines.len(), v.doc["open"].as_array().unwrap().len() + 1, "{text}");
     let last = lines.last().unwrap();
-    assert!(last.starts_with("failed (fast): 10 requirement(s), "), "{last}");
+    assert!(last.starts_with("failed: 10 requirement(s), "), "{last}");
 }
 
 /// `unchecked` holds every verdict not checked, with the fact that blocks it: under the base buck spec, which states
 /// no temperature rise, each Path's current names `path.no_temp_rise`.
 #[test]
 fn unchecked_names_what_blocks_it() {
-    let v = fast("buck.physics.star", "buck", "kicad-r1");
+    let v = without_kicad("buck.physics.star", "buck", "kicad-r1");
     let u = v.doc["unchecked"].as_array().unwrap();
     assert_eq!(u.len(), v.verdicts.iter().filter(|x| x.status == pcbc_model::Status::NotChecked).count());
     let current: Vec<&Value> = u.iter().filter(|x| x["property"] == "current").collect();
@@ -232,29 +235,29 @@ fn unchecked_names_what_blocks_it() {
     assert!(current.iter().all(|x| x["blocker"] == "path.no_temp_rise"), "{current:?}");
 }
 
-/// Fast mode starts KiCad for the circuit alone and says what it did not check; every verdict judged on a fill says it
-/// was the saved one.
+/// Verify without KiCad says what KiCad did not check; every verdict judged on a fill says it was the saved one, and no
+/// verdict is one KiCad moved.
 #[test]
-fn fast_says_what_kicad_did_not_check_and_names_the_saved_fill() {
-    let v = fast("buck.gate-h2h.physics.star", "buck", "limits-r1");
+fn without_kicad_says_what_kicad_did_not_check_and_names_the_saved_fill() {
+    let v = without_kicad("buck.gate-h2h.physics.star", "buck", "limits-r1");
     let a = &v.doc["arbiter"];
     assert_eq!(a["ran"], false);
     let nc: Vec<&str> = a["not_checked"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
-    let why = "fast mode starts KiCad for the circuit alone";
+    let why = "KiCad is not available (arbiter.no_kicad)";
     assert_eq!(nc, [format!("sheet parity: {why}"), format!("ERC: {why}"), format!("KiCad's DRC: {why}"), format!("the refill: {why}")]);
     let filled: Vec<&String> = v.verdicts.iter().filter_map(|x| x.checker.as_ref()).filter(|c| c.contains("fill")).collect();
     assert!(filled.len() >= 3, "{filled:?}");
     assert!(filled.iter().all(|c| c.contains("on the saved fill") && !c.contains("refill")), "{filled:?}");
-    assert!(v.fast_full.is_empty() && v.doc["fast_full"] == Value::Array(vec![]));
+    assert!(v.kicad_moved.is_empty() && v.doc["kicad_moved"] == Value::Array(vec![]));
 }
 
-/// Two fast runs give one record byte for byte but for `timing_ms`, and one lens; the circuit's cache as it was (each
-/// run its own copy, so each exports its circuit).
+/// Two runs without KiCad give one record byte for byte but for `timing_ms`, and one lens; the circuit's cache as it
+/// was (each run its own copy, so each exports its circuit).
 #[test]
-fn fast_verify_is_deterministic() {
+fn verify_without_kicad_is_deterministic() {
     for (b, arm) in [("buck", "kicad-r2"), ("c3_usb", "pcbc-r1")] {
         let physics = format!("{b}.gate.physics.star");
-        let (x, y) = (fast(&physics, b, arm), fast(&physics, b, arm));
+        let (x, y) = (without_kicad(&physics, b, arm), without_kicad(&physics, b, arm));
         let untimed = |d: &Value| {
             let mut d = d.clone();
             d.as_object_mut().unwrap().remove("timing_ms");
@@ -292,20 +295,22 @@ fn board_lines_is_one_sorted_line_per_item_and_a_move_changes_only_its_own() {
     assert!(came.iter().any(|l| l.starts_with("Pad(\"C_BOOT.2\"") && l.contains("at=(18.92, 8.85)")), "{came:#?}");
 }
 
-/// A baseline fact is never merged into a verdict's item (§25.11), though it names the requirement: buck kicad-r1
-/// against its own record with Under(U1)'s failing verdict set to pass there regresses that verdict, once, and the
-/// regression stands alone, last; the text's summary counts it.
+/// A baseline fact is never merged into a verdict's item (§25.11), though it names the requirement: buck kicad-r1,
+/// judged by KiCad's recorded answers, against its own record with Under(U1)'s failing verdict set to pass there
+/// regresses that verdict, once, and the regression stands alone, last; the text's summary counts it.
 #[test]
 fn a_baseline_fact_stands_alone_and_the_summary_counts_it() {
     let ws = pcbc_ext::Workspace::new("record-baseline").unwrap();
-    let first = fast("buck.gate-h2h.physics.star", "buck", "kicad-r1");
+    let arbiter = common::recorded("buck", "kicad-r1");
+    let first = common::verify("buck", &common::corpus("buck", "kicad-r1"), &arbiter);
     let mut doc = first.doc.clone();
     let under = doc["verdicts"].as_array_mut().unwrap().iter_mut().find(|v| v["req"] == "Under(U1)" && v["status"] == "fail").unwrap();
     under["status"] = "pass".into();
-    ws.write("fast.json", pcbc_verify::record::json_text(&doc).as_bytes()).unwrap();
-    let o = pcbc_verify::Options { baseline: Some(pcbc_verify::Baseline::File(ws.path().join("fast.json"))), ..common::fast_opts("buck", "kicad-r1") };
+    ws.write("record.json", pcbc_verify::record::json_text(&doc).as_bytes()).unwrap();
+    let o = pcbc_verify::Options { baseline: Some(pcbc_verify::Baseline::File(ws.path().join("record.json"))), ..common::opts() };
     let copy = common::project_copy("buck", "kicad-r1");
-    let v = pcbc_verify::verify(copy.path(), Some(&root().join("buck.gate-h2h.physics.star")), Judged::Fast, &o);
+    let v = pcbc_verify::verify(copy.path(), Some(&common::physics("buck")), pcbc_verify::Judged::Arbiter(&arbiter), &o);
+    assert!(v.facts.iter().all(|f| f.code != "ext.failed"), "the recording replays: {:#?}", v.facts.iter().filter(|f| f.code == "ext.failed").collect::<Vec<_>>());
     let regressions: Vec<usize> = v.facts.iter().enumerate().filter(|(_, f)| f.code == "baseline.regression").map(|(i, _)| i).collect();
     assert_eq!(regressions.len(), 1, "{:#?}", v.facts.iter().filter(|f| f.code.starts_with("baseline.")).collect::<Vec<_>>());
     let r = regressions[0];
@@ -326,7 +331,7 @@ fn a_baseline_fact_stands_alone_and_the_summary_counts_it() {
 /// footprint.
 #[test]
 fn a_parts_requirement_stands_on_its_footprint() {
-    let v = fast("buck.gate-h2h.physics.star", "buck", "kicad-r1");
+    let v = without_kicad("buck.gate-h2h.physics.star", "buck", "kicad-r1");
     let item = v.doc["open"].as_array().unwrap().iter().find(|x| x["kind"] == "verdict" && x["req"] == "Under(U1)").unwrap().clone();
     let places: Vec<&str> = item["places"].as_array().unwrap().iter().map(|p| p["item"].as_str().unwrap()).collect();
     assert_eq!(places, ["Footprint U1"], "{item}");
@@ -349,7 +354,7 @@ fn unchecked_keeps_what_was_measured() {
         }
     }
     assert!(with >= 1);
-    let v = fast("buck.gate-h2h.physics.star", "buck", "kicad-r2");
+    let v = without_kicad("buck.gate-h2h.physics.star", "buck", "kicad-r2");
     assert!(v.doc["unchecked"].as_array().unwrap().iter().any(|x| !x["evidence"].as_array().unwrap().is_empty()));
 }
 
@@ -374,7 +379,7 @@ fn a_fill_stands_on_its_zone_on_its_own_layer() {
 fn a_text_line_prints_the_side_its_measure_keeps() {
     let line = |keep: Value, value: f64, limit: f64, unit: &str| {
         let doc = serde_json::json!({
-            "ok": false, "mode": "fast", "baseline": null, "stamp": {"sha": "0123456789abcdef"},
+            "ok": false, "baseline": null, "stamp": {"sha": "0123456789abcdef"},
             "summary": {"requirements": 1, "pass": 0, "fail": 1, "not_checked": 0, "errors": 0, "warnings": 0, "notes": 0},
             "open": [{"kind": "verdict", "req": "R", "property": "p", "fact": "f", "places": [], "physics": null,
                       "numbers": {"measured": {"value": value, "unit": unit}, "limit": {"value": limit, "unit": unit}, "keep": keep}}],

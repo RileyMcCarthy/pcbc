@@ -57,7 +57,7 @@ pub struct Fact {
     pub places: Vec<Place>,
     /// The source of its `required` number where the stage that held it to that number set one: the fab profile's
     /// cite, an owner's decision, the standard a derived number comes from. A requirement's citation and a part's
-    /// rating source are found through `req` and the subject (`pcbc.verify/2`'s `numbers.limit.source`).
+    /// rating source are found through `req` and the subject (the verify record's `numbers.limit.source`).
     #[serde(default)]
     pub limit_source: Option<String>,
 }

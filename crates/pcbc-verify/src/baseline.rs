@@ -1,12 +1,13 @@
 //! The commit gate (docs/rust-architecture.md §25.10 `--baseline <rev|file>`): this run against a baseline.
 //!
-//! - **A revision:** its tree (`Git::archive`) verified in the same mode by this same binary, in process, so a
-//!   difference is the design's, never the tool's.
-//! - **A file:** a prior `fast.json` or `full.json` of this record's shape (`pcbc.verify/2`); another pcbc build or
-//!   KiCad version is `baseline.other_build`.
+//! - **A revision:** its tree (`Git::archive`) verified as this run is, by the same arbiter and this same binary, in
+//!   process, so a difference is the design's, never the tool's.
+//! - **A file:** a prior `record.json` of this record's shape (`pcbc.verify/3`); another pcbc build or KiCad version is
+//!   `baseline.other_build`.
 //! - Either way the gate fails closed: `baseline.unavailable` when the baseline cannot be compared
-//!   (`crate::Verified::fails`): a revision with no physics file, a record of another shape, or a physics file that
-//!   does not load, at the baseline or now.
+//!   (`crate::Verified::fails`): a run without the arbiter (`arbiter.no_kicad`), since what only KiCad judges would be
+//!   compared on neither side; a revision with no physics file, a record of another shape, or a physics file that does
+//!   not load, at the baseline or now.
 //!
 //! Verdicts are keyed by (requirement id, property), and requirement ids are subject keys, so editing the physics file
 //! elsewhere moves nothing. An id maps through a net the sheet renamed (the baseline's net gone, and a net of exactly
@@ -20,7 +21,7 @@
 //! its limit with none further, an error fact gone. Not checked to fail is `baseline.newly_judged_fails` (a warning),
 //! as a new requirement that fails is: the baseline never judged it.
 
-use crate::full::{Baseline, Judged, Options};
+use crate::verify::{Baseline, Judged, Options};
 use pcbc_kicad::circuit::Circuit;
 use pcbc_model::num::Quantity;
 use pcbc_model::{Fact, Measure, PadRef, Requirement, Status, Subject, Verdict};
@@ -149,7 +150,7 @@ fn then_of(doc: &Value) -> Result<Then, String> {
 
 /// The record's `baseline` when nothing was compared: its shape, every field but `against` null.
 fn not_compared(b: &Baseline) -> Value {
-    json!({ "against": b.words(), "available": false, "commit": null, "mode": null, "stamp": null, "ok": null, "summary": null })
+    json!({ "against": b.words(), "available": false, "commit": null, "stamp": null, "ok": null, "summary": null })
 }
 
 fn unavailable(b: &Baseline, why: String) -> (Vec<Fact>, Value) {
@@ -170,6 +171,9 @@ pub fn against(b: &Baseline, project: &Path, physics: Option<&Path>, judged: &Ju
     let Some(sheet) = now.sheet else {
         return unavailable(b, "this run judged no physics: its circuit or its physics file did not load".to_string());
     };
+    if let Judged::NoKicad(_) = judged {
+        return unavailable(b, "this run has no arbiter (arbiter.no_kicad): what only KiCad judges would be compared on neither side".to_string());
+    }
     match b {
         Baseline::Rev(rev) => {
             // The repository is the physics file's when one is named, else the project's: a project outside it is
@@ -207,21 +211,21 @@ pub fn against(b: &Baseline, project: &Path, physics: Option<&Path>, judged: &Ju
             let then_project = ws.path().join(&rel_project);
             let then_physics = rel_physics.map(|f| ws.path().join(f));
             if let Ok((p, _)) = pcbc_ext::project::read(&then_project) {
-                let file = crate::full::physics_of(&p, then_physics.as_deref());
+                let file = crate::verify::physics_of(&p, then_physics.as_deref());
                 if !file.is_file() {
                     let shown = file.strip_prefix(ws.path()).unwrap_or(&file).display().to_string();
                     return unavailable(b, format!("holds no physics file {shown} at {commit}"));
                 }
             }
             let then_opts = Options { keep_run: None, baseline: None, board: None, progress: false, ..opts.clone() };
-            let then = crate::full::verify(&then_project, then_physics.as_deref(), judged.clone(), &then_opts);
+            let then = crate::verify::verify(&then_project, then_physics.as_deref(), judged.clone(), &then_opts);
             let t = match then_of(&then.doc) {
                 Ok(t) => t,
                 Err(why) => return unavailable(b, format!("at {commit} {why}")),
             };
             let found = regressions(&t, now, sheet);
             let record = json!({
-                "against": b.words(), "available": true, "commit": commit, "mode": then.mode.word(), "stamp": then.stamp.sha,
+                "against": b.words(), "available": true, "commit": commit, "stamp": then.stamp.sha,
                 "ok": then.ok, "summary": then.doc["summary"],
             });
             (found, record)
@@ -256,7 +260,7 @@ pub fn against(b: &Baseline, project: &Path, physics: Option<&Path>, judged: &Ju
             }
             found.extend(regressions(&t, now, sheet));
             let record = json!({
-                "against": b.words(), "available": true, "commit": Value::Null, "mode": doc["mode"], "stamp": stamp["sha"],
+                "against": b.words(), "available": true, "commit": Value::Null, "stamp": stamp["sha"],
                 "ok": doc["ok"], "summary": doc["summary"],
             });
             (found, record)
@@ -378,8 +382,8 @@ fn mapped(id: &str, subject: &Subject, map: &BTreeMap<String, String>) -> String
     }
 }
 
-/// The baseline facts of this run against a baseline record (`pcbc.verify/2`), or why it cannot be compared: a record
-/// of another shape, or one whose physics file did not load.
+/// The baseline facts of this run against a baseline record (`crate::record::SCHEMA`), or why it cannot be compared:
+/// a record of another shape, or one whose physics file did not load.
 pub fn against_record(doc: &Value, now: &Now<'_>) -> Result<Vec<Fact>, String> {
     let sheet = now.sheet.ok_or("this run judged no physics: its circuit or its physics file did not load")?;
     Ok(regressions(&then_of(doc)?, now, sheet))

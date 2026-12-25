@@ -550,10 +550,8 @@ fn show_names_every_file_its_answer_reads() {
         "buck.kicad_pcb",
         "buck.kicad_sch",
         "buck.kicad_dru",
-        ".pcbc/verify/live/fast.json",
-        ".pcbc/verify/live/full.json",
-        ".pcbc/verify/fast.json",
-        ".pcbc/verify/full.json",
+        ".pcbc/verify/live/record.json",
+        ".pcbc/verify/record.json",
         "components",
         "components/Changjiang",
         "components/Changjiang/FXL0630-150-M/part.star",
@@ -562,6 +560,8 @@ fn show_names_every_file_its_answer_reads() {
         assert!(reads.contains(&at(name)), "{name} in {reads:#?}");
     }
     assert!(!reads.iter().any(|r| r.contains("@pcbc") || r.contains('*') || r.ends_with("?3d")), "{reads:#?}");
+    let records: Vec<&String> = reads.iter().filter(|r| r.contains("/.pcbc/")).collect();
+    assert_eq!(records, [&at(".pcbc/verify/live/record.json"), &at(".pcbc/verify/record.json")], "the verify records alone");
     let mut sorted = reads.clone();
     sorted.sort();
     sorted.dedup();

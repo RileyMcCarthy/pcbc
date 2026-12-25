@@ -186,9 +186,10 @@ enum Command {
         no_kicad: bool,
     },
     /// Verify a KiCad project a model edited against its physics file (docs/rust-architecture.md §25, §32.8): the
-    /// circuit KiCad exports from the sheet, the board held to it and judged with its links inferred; in full mode
-    /// (the default) the circuit KiCad's own export, KiCad's DRC, ERC and parity on a copy under the compiled rules,
-    /// and the board judged again on KiCad's refill. The record goes to <project>/.pcbc/verify/ unless --record-dir.
+    /// circuit KiCad's own export of the sheets, the board held to it and judged with its links inferred, KiCad's DRC,
+    /// ERC and parity on a copy under the compiled rules, then the board judged again on KiCad's refill. Without the
+    /// pinned kicad-cli the run says arbiter.no_kicad and gives the verdicts on the saved fills. The record goes to
+    /// <project>/.pcbc/verify/record.json unless --record-dir.
     Verify {
         /// The project: a directory holding one .kicad_pro, or the .kicad_pro.
         project: PathBuf,
@@ -203,18 +204,15 @@ enum Command {
         /// The directory the record and board.lines go to, relative to the project's directory and inside it.
         #[arg(long, default_value = pcbc_verify::record::RECORD_DIR)]
         record_dir: String,
-        /// Start KiCad for the circuit alone, on a miss of the project's cache: the board on its saved fills, and
-        /// drift.
-        #[arg(long)]
-        fast: bool,
         /// Copy the arbiter's run directory here before it is removed.
         #[arg(long)]
         keep_run: Option<PathBuf>,
         /// Seconds each KiCad call may take (headroom, not physics: a short limit can only lose verdicts).
         #[arg(long, default_value_t = 120)]
         kicad_timeout: u64,
-        /// Compare with a baseline: a prior fast.json or full.json when a file of that name exists, else a git
-        /// revision (its tree verified in the same mode). The exit code is then 1 only on a regression.
+        /// Compare with a baseline: a prior record.json when a file of that name exists, else a git revision (its
+        /// tree verified by the same arbiter). The exit code is then 1 only on a regression or a baseline that cannot
+        /// be compared, as none can without the pinned kicad-cli.
         #[arg(long)]
         baseline: Option<String>,
         /// Name each phase on stderr as it starts ("pcbc verify: phase <i> of <n>: <name>"), for the KiCad plugin's
@@ -440,8 +438,8 @@ fn main() -> ExitCode {
             draw(&board, DrawCall { net, pts, layer, width, link, via_drill, via_diameter, dry }, json)
         }
         Command::Rip { board, targets, dry, json } => rip(&board, &targets, dry, json),
-        Command::Verify { project, physics, board, record_dir, fast, keep_run, kicad_timeout, baseline, progress, json } => {
-            verify(&project, physics.as_deref(), VerifyCall { fast, keep_run, timeout: kicad_timeout, baseline, board, record_dir, progress }, json)
+        Command::Verify { project, physics, board, record_dir, keep_run, kicad_timeout, baseline, progress, json } => {
+            verify(&project, physics.as_deref(), VerifyCall { keep_run, timeout: kicad_timeout, baseline, board, record_dir, progress }, json)
         }
         Command::Fab { .. } => not_yet("fab", "7"),
         Command::Build { .. } => not_yet("build", "2-7"),
@@ -1206,7 +1204,6 @@ fn rip(board: &Path, targets: &[String], dry: bool, json: bool) -> ExitCode {
 
 /// How `pcbc verify` was asked to run.
 struct VerifyCall {
-    fast: bool,
     keep_run: Option<PathBuf>,
     timeout: u64,
     baseline: Option<String>,
@@ -1217,17 +1214,16 @@ struct VerifyCall {
 
 /// `pcbc verify` (§25.10, §32.8, §34.6): the record and the review lens written into the project's record directory,
 /// the text output or the record printed. Exit 0 when ok, else 1; with `--baseline`, 1 only on a regression or a
-/// baseline that cannot be compared; 2 for a record directory outside the project's.
+/// baseline that cannot be compared (as none can without the arbiter); 2 for a record directory outside the project's.
 fn verify(project: &Path, physics: Option<&Path>, call: VerifyCall, json: bool) -> ExitCode {
     let Some(record_dir) = pcbc_verify::record::record_dir(&call.record_dir) else {
         eprintln!("--record-dir {}: the record directory is a relative path inside the project's directory, in none of a stage's working directories (.pcbc/<stage>/lock, staging, prev, ok)", call.record_dir);
         return ExitCode::from(2);
     };
-    let kicad = (!call.fast).then(|| pcbc_verify::Kicad::find(std::time::Duration::from_secs(call.timeout)));
+    let kicad = pcbc_verify::Kicad::find(std::time::Duration::from_secs(call.timeout));
     let judged = match &kicad {
-        None => pcbc_verify::Judged::Fast,
-        Some(Ok(k)) => pcbc_verify::Judged::Full(k),
-        Some(Err(f)) => pcbc_verify::Judged::NoKicad(f.clone()),
+        Ok(k) => pcbc_verify::Judged::Arbiter(k),
+        Err(f) => pcbc_verify::Judged::NoKicad(f.clone()),
     };
     let baseline = call.baseline.as_deref().map(pcbc_verify::Baseline::named);
     let opts = pcbc_verify::Options {
@@ -1243,7 +1239,7 @@ fn verify(project: &Path, physics: Option<&Path>, call: VerifyCall, json: bool) 
     let dir = if project.is_dir() { project.to_path_buf() } else { project.parent().map(Path::to_path_buf).unwrap_or_default() };
     let mut write_fact = None;
     if dir.join(".").is_dir() && v.doc["project"].as_str().is_some_and(|p| !p.is_empty()) {
-        if let Err(f) = pcbc_verify::record::write(&dir, &record_dir, v.mode.word(), &v.doc, v.lens.as_deref()) {
+        if let Err(f) = pcbc_verify::record::write(&dir, &record_dir, &v.doc, v.lens.as_deref()) {
             write_fact = Some(*f);
         }
     }

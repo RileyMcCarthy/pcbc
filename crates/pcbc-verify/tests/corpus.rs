@@ -1,5 +1,5 @@
 //! The h2h-2026-11 corpus under its physics files (docs/rust-architecture.md §25.14.1, §32.11.2): parity of each board
-//! against its sheet, KiCad's own parity held to fast's (§32.7), V2 on each bound part's land, and the verdicts of
+//! against its sheet, KiCad's own parity held to pcbc's (§32.7), V2 on each bound part's land, and the verdicts of
 //! §25.8 against the known answers others measured (`tests/corpus/h2h-2026-11/known.json`).
 
 mod common;
@@ -30,7 +30,7 @@ fn circuit(sheet: &str) -> Circuit {
 fn loaded(physics: &str, sheet: &str) -> &'static Spec {
     static CACHE: OnceLock<std::sync::Mutex<BTreeMap<(String, String), &'static Spec>>> = OnceLock::new();
     let mut m = CACHE.get_or_init(Default::default).lock().unwrap();
-    m.entry((physics.to_string(), sheet.to_string())).or_insert_with(|| Box::leak(Box::new(full::load(&circuit(sheet), &root().join(physics)))))
+    m.entry((physics.to_string(), sheet.to_string())).or_insert_with(|| Box::leak(Box::new(verify::load(&circuit(sheet), &root().join(physics)))))
 }
 
 fn design(physics: &str, sheet: &str) -> &'static Design {
@@ -149,7 +149,7 @@ fn pair_sections_keep_their_band() {
     let mut sections = 0;
     for arm in GLOBAL {
         let copy = common::project_copy("c3_usb", arm);
-        let v = pcbc_verify::verify(copy.path(), Some(&root().join("c3_usb.gate-h2h-land.physics.star")), pcbc_verify::Judged::Fast, &common::fast_opts("c3_usb", arm));
+        let v = pcbc_verify::verify(copy.path(), Some(&root().join("c3_usb.gate-h2h-land.physics.star")), common::no_kicad(), &common::cached_opts("c3_usb", arm));
         let z = v.verdicts.iter().find(|x| x.req == "Pair(USB_DP/USB_DN)" && x.property == pcbc_model::Property::Impedance).unwrap();
         for m in z.evidence.iter().filter(|m| m.name.starts_with("section ")) {
             let Some(pcbc_model::Keep::Within { lo, hi }) = m.keep else { panic!("{arm}: {m:?}") };
@@ -211,7 +211,7 @@ fn a_pairs_sizing_facts_are_warnings_in_verify() {
     let in_verify: Vec<&Fact> = s.facts.iter().filter(|f| ["pair.no_gap", "impedance.no_layer"].contains(&f.code.as_str())).collect();
     assert!(in_verify.len() == 2 && in_verify.iter().all(|f| f.severity == pcbc_model::Severity::Warning), "{in_verify:#?}");
     let copy = common::project_copy("c3_usb", "limits-r2");
-    let v = pcbc_verify::verify(copy.path(), Some(&root().join("c3_usb.gate-h2h-land.physics.star")), pcbc_verify::Judged::Fast, &common::fast_opts("c3_usb", "limits-r2"));
+    let v = pcbc_verify::verify(copy.path(), Some(&root().join("c3_usb.gate-h2h-land.physics.star")), common::no_kicad(), &common::cached_opts("c3_usb", "limits-r2"));
     let z = v.verdicts.iter().find(|x| x.req == "Pair(USB_DP/USB_DN)" && x.property == pcbc_model::Property::Impedance).unwrap();
     assert_eq!(z.status, pcbc_model::Status::Fail, "{z:?}");
 }
@@ -442,7 +442,7 @@ fn gate_physics_reproduces_the_corpus_expected_verdicts() {
                 .collect();
             let then: BTreeMap<(String, String), String> = all.iter().filter(|((r, p), _)| !drcs(r, p)).map(|(k, s)| (k.clone(), s.clone())).collect();
             let emptied: BTreeSet<&String> = all.keys().map(|(r, _)| r).filter(|r| !then.keys().any(|(t, _)| t == *r)).collect();
-            let now: BTreeMap<(String, String), String> = fast_answer(physics, b, arm)["verdicts"]
+            let now: BTreeMap<(String, String), String> = answer_without_kicad(physics, b, arm)["verdicts"]
                 .as_array()
                 .unwrap()
                 .iter()
@@ -478,7 +478,7 @@ fn a_board_only_footprint_without_symbol_or_attribute_is_an_error() {
 
 use pcbc_judge::Judge;
 use pcbc_model::{Property, Status, Verdict};
-use pcbc_verify::full::{self, Spec};
+use pcbc_verify::verify::{self, Spec};
 use pcbc_verify::width::{self, Inputs};
 use serde_json::Value;
 
@@ -497,11 +497,11 @@ fn measured_board(b: &str, arm: &str) -> KicadBoard {
     pcbc_kicad::pcb::read(&text, &format!("{b}/{arm}/{b}.kicad_pcb")).unwrap()
 }
 
-/// A board judged with its links inferred under a physics file, and its verdicts (fast: the saved fills).
+/// A board judged with its links inferred under a physics file, and its verdicts on the saved fills.
 fn verdicts(spec_name: &str, b: &str, arm: &str) -> (Judge, KicadBoard, Vec<Verdict>, Vec<Fact>) {
     let s = spec(spec_name);
     let k = measured_board(b, arm);
-    let (j, _) = full::judged(&s.numbers, &k);
+    let (j, _) = verify::judged(&s.numbers, &k);
     let (v, f) = pcbc_verify::verdicts::judge(&s.design, &s.verdicts, &j, &k, &Default::default(), &pcbc_verify::verdicts::Fill::Saved);
     (j, k, v, f)
 }
@@ -779,27 +779,27 @@ fn topology_h2h_c3() {
     }
 }
 
-/// What fast verify says of a board under a spec, as the expected file holds it: each verdict's (requirement,
+/// What verify without KiCad says of a board under a spec, as the expected file holds it: each verdict's (requirement,
 /// property, status), and each fact code with its count.
-fn fast_answer(physics: &str, b: &str, arm: &str) -> Value {
+fn answer_without_kicad(physics: &str, b: &str, arm: &str) -> Value {
     let copy = common::project_copy(b, arm);
-    let v = pcbc_verify::verify(copy.path(), Some(&root().join(physics)), pcbc_verify::Judged::Fast, &common::fast_opts(b, arm));
+    let v = pcbc_verify::verify(copy.path(), Some(&root().join(physics)), common::no_kicad(), &common::cached_opts(b, arm));
     let verdicts: Vec<Value> = v.verdicts.iter().map(|x| serde_json::json!([x.req, x.property, x.status])).collect();
     serde_json::json!({ "verdicts": verdicts, "facts": codes(&v.facts) })
 }
 
-/// `expected_fast_verdicts`: each corpus board's fast verdicts and fact counts under each of its circuit's three
-/// physics files equal its `expected.verify.json`, keyed by physics file and reviewed as a diff (§32.11.2).
-/// `PCBC_EXPECT=1` writes the files (the explicit update switch).
+/// `expected_verdicts_without_kicad`: each corpus board's verdicts and fact counts without KiCad under each of its
+/// circuit's three physics files equal its `expected.verify.json`, keyed by physics file and reviewed as a diff
+/// (§32.11.2). `PCBC_EXPECT=1` writes the files (the explicit update switch).
 #[test]
-fn expected_fast_verdicts() {
+fn expected_verdicts_without_kicad() {
     let specs: [(&str, &[&str]); 2] = [
         ("buck", &["buck.physics.star", "buck.gate.physics.star", "buck.gate-h2h.physics.star"]),
         ("c3_usb", &["c3_usb.physics.star", "c3_usb.gate.physics.star", "c3_usb.gate-h2h-land.physics.star"]),
     ];
     for (b, names) in specs {
         for arm in ARMS {
-            let got: serde_json::Map<String, Value> = names.iter().map(|s| (s.to_string(), fast_answer(s, b, arm))).collect();
+            let got: serde_json::Map<String, Value> = names.iter().map(|s| (s.to_string(), answer_without_kicad(s, b, arm))).collect();
             let got = Value::Object(got);
             let path = root().join(format!("{b}/{arm}/expected.verify.json"));
             if std::env::var("PCBC_EXPECT").as_deref() == Ok("1") {
@@ -815,7 +815,7 @@ fn expected_fast_verdicts() {
 fn hot_loop(arm: &str) -> pcbc_physics::loop_measure::LoopMeasure {
     let s = spec("buck.gate-h2h.physics.star");
     let k = measured_board("buck", arm);
-    let (j, _) = full::judged(&s.numbers, &k);
+    let (j, _) = verify::judged(&s.numbers, &k);
     let req = s.design.spec.iter().find(|r| r.id.starts_with("Loop")).unwrap();
     let pcbc_model::Subject::Loop { pads } = &req.subject else { unreachable!("a Loop") };
     pcbc_verify::loops::measure(&s.design, &j, &k, &req.id, pads).unwrap()
@@ -871,7 +871,7 @@ fn under_h2h_buck() {
     let req = s.design.spec.iter().find(|r| r.id.starts_with("Under")).unwrap();
     for (arm, sw, route) in KNOWN_UNDER {
         let k = measured_board("buck", arm);
-        let (j, _) = full::judged(&s.numbers, &k);
+        let (j, _) = verify::judged(&s.numbers, &k);
         let loops = pcbc_verify::loops::Loops::new(&s.design, &j, &k);
         let m = pcbc_verify::under::measure(&s.design, &j, &k, &loops, "U1", &req.body);
         let got_sw: f64 = m.tracks.iter().filter(|t| t.0 == "SW").map(|t| t.2 / 1e6).sum();
@@ -893,7 +893,7 @@ fn under_sees_every_copper_in_the_antenna_area() {
     let s = spec("c3_usb.gate-h2h-land.physics.star");
     let req = s.design.spec.iter().find(|r| r.id.starts_with("Under")).unwrap();
     let measure = |k: &KicadBoard| {
-        let (j, _) = full::judged(&s.numbers, k);
+        let (j, _) = verify::judged(&s.numbers, k);
         let loops = pcbc_verify::loops::Loops::new(&s.design, &j, k);
         pcbc_verify::under::measure(&s.design, &j, k, &loops, "U1", &req.body)
     };
@@ -925,7 +925,7 @@ fn a_pairs_impedance_without_an_uncoupled_budget_is_not_checked() {
     let pcbc_model::ReqBody::Pair { uncoupled_mm, .. } = &mut pair.body else { unreachable!("a Pair") };
     *uncoupled_mm = None;
     let k = measured_board("c3_usb", "kicad-r1");
-    let (j, _) = full::judged(&s.numbers, &k);
+    let (j, _) = verify::judged(&s.numbers, &k);
     let (v, _) = pcbc_verify::verdicts::judge(&design, &s.verdicts, &j, &k, &Default::default(), &pcbc_verify::verdicts::Fill::Saved);
     let x = v.iter().find(|x| x.req == "Pair(USB_DP/USB_DN)" && x.property == Property::Impedance).unwrap();
     assert_eq!(x.status, Status::NotChecked, "{}", x.reason);
@@ -956,7 +956,7 @@ fn hygiene_h2h() {
     for (b, arm, grid, fids, least) in rows {
         let s = spec(if b == "buck" { "buck.gate-h2h.physics.star" } else { "c3_usb.gate-h2h-land.physics.star" });
         let k = measured_board(b, arm);
-        let (j, _) = full::judged(&s.numbers, &k);
+        let (j, _) = verify::judged(&s.numbers, &k);
         let facts = pcbc_verify::hygiene::facts(&s.design, &j, &k);
         assert_eq!(facts.iter().filter(|f| f.code == "hygiene.grid").count(), grid, "{b} {arm}: {facts:#?}");
         let found: Vec<_> = k.footprints.iter().filter(|f| pcbc_verify::hygiene::is_fiducial(f)).collect();
@@ -990,7 +990,7 @@ fn pair_h2h() {
     let outside = [8.226, 7.893, 8.496, 7.641, 8.563, 8.466];
     for (arm, want) in ARMS.into_iter().zip(outside) {
         let k = measured_board("c3_usb", arm);
-        let (j, _) = full::judged(&s.numbers, &k);
+        let (j, _) = verify::judged(&s.numbers, &k);
         let refs = pcbc_verify::pair::reference_nets(&s.design, None);
         let m = pcbc_verify::pair::measure(&s.design, &j, "USB_DP", "USB_DN", &refs, Some(0.15));
         let (lo, hi) = m.uncoupled_mm;

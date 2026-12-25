@@ -19,7 +19,7 @@
 //! `(version 1)` and the block alone, and whose classes and minimums are pcbc's.
 
 use crate::canary::Canary;
-use crate::full::Spec;
+use crate::verify::Spec;
 use pcbc_judge::dru;
 use pcbc_kicad::dru::{rule_text, Rule};
 use pcbc_kicad::{Dec, KicadBoard, Sexp};
@@ -320,7 +320,7 @@ fn net_words(spec: &Spec, net: &str) -> String {
 /// net is named as KiCad names it, which is the sheet's name (§32.2.3).
 pub fn compiled(spec: &Spec, k: &KicadBoard, which: RulesFor<'_>) -> Vec<Rule> {
     let areas = crate::under::areas(&spec.design, k);
-    let mut out = vec![Canary::of(spec, &areas).rule(&crate::full::canary_reference(k))];
+    let mut out = vec![Canary::of(spec, &areas).rule(&crate::verify::canary_reference(k))];
     let fab = spec.design.board.as_ref().map_or_else(String::new, |b| format!("fab {}", b.fab.name));
     for r in pcbc_place::placement_rules(&spec.design) {
         let what = format!("{fab} {}", r.name.replace('_', " "));

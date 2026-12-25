@@ -11013,6 +11013,16 @@ Under `heavy.py`, one run at a time, on the committed tree:
   2026-12-05: `pcbc verify` has one mode, redone on main (§37.20).
 - The GUI steps the pass did not run: 7, 8, 11, 13, 14.1, 14.3, 16, 20, 25, 26, 27.1 and 32, 23's schematic and
   Findings jumps, and 27.3's restart. Each step it ran has its record in CHECKLIST.results.md ("Third pass").
+  A fourth pass on 2026-12-05 ran 7.1, 7.2, 7.5's list, 13, 14.1, 14.3, 16, 20, 25, 26 and 27.3's restart, and 32
+  by an accessibility read in place of Accessibility Inspector ("Fourth pass"). Still not run: 7.3 and 7.4 (Discard,
+  Apply and Board Setup after each), 8, 11, 23's schematic and Findings jumps, 27.1 and 31's Discard of a request's
+  sync. Each needs a press in the physics window, which that session had no grant to control, and 8 and 11 a route
+  on the canvas.
+- A pending Sync review is hidden by a Physics-window press or a row click, with nothing saying it waits, and a
+  second Sync leaves the first's requests `awaiting_owner` for good (CHECKLIST.results.md "Fourth pass", found 1).
+  What the pane shows while a question waits, and what a superseded request answers, are the owner's to choose.
+- On KiCad 10.99 any DRC drops CHECKLIST step 14's seeded exclusion: 10.99 no longer reports C_OUT1's
+  library-footprint issue. On 10.99 the step needs a seed on a violation it still reports.
 - §34.3's text is not rewritten beyond §34.3.5 and §34.6; direction §8's wording is not touched.
 
 ### 37.18 pcbc gives no verdict for what KiCad's DRC holds

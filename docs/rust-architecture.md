@@ -11469,10 +11469,12 @@ Net(BOOT)'s recorded statement verdict. On the merged tree, on the pin: `cargo t
 and pcbc-cli's two slow tests pass; clippy and ruff are clean; the plugin's suite with `PCBC_LIVE=1` runs 175 tests, all
 pass but the one skipped.
 
+**The GUI pass in KiCad** (2026-12-26, on dc777e5; `pcbc-kicad/CHECKLIST.results.md`, fifth pass). CHECKLIST.md steps 5
+(the read-only rows), 17, 20 and 30 pass on `OWNER/buck` and `OWNER/flat/buck`. Every statement of `OWNER/buck` says
+"read-only" in By. The SW Path's row shows whole, and U1's and L1's Values and Descriptions are their Symbol
+Properties'. A box drawn over C_OUT1 selects its footprint. A request's Remove asks in the row's words, and Keep declines
+it. The window opened 1413 pt wide on a 1470 pt display, so the 1372 pt layout is held by the geometry tests alone.
+
 **Open**
-- The GUI pass in KiCad: CHECKLIST.md step 17 checks a row's values against U1's and L1's Symbol Properties, and that
-  the SW Path's row shows whole on the 1372 pt display. Step 5 checks the read-only mark: `OWNER/buck`'s physics file
-  is the corpus's buck.gate-h2h.physics.star, whose `buck(gate = True)` builds every statement, so every row the
-  window shows there says "read-only" in By. The Add page's menu with a long offer, and the pane's sideways scroller,
-  were seen only in the plugin's own window drawn by AppKit, not in KiCad. The pane's width after Add's Cancel is
-  tested headless only.
+- The Add page's menu with a long offer, and the pane's sideways scroller, were seen only in the plugin's own window
+  drawn by AppKit, not in KiCad. The pane's width after Add's Cancel is tested headless only.

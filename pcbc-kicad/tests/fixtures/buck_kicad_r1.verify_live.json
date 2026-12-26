@@ -6545,7 +6545,7 @@
  "rules_outside": [],
  "schema": "pcbc.verify/3",
  "stamp": {
-  "build": "7e23f417fba3c107",
+  "build": "d504f00fbc9ece01",
   "inputs": {},
   "options": {},
   "pcbc_version": "0.1.0",
@@ -6688,7 +6688,7 @@
    "run/buck.kicad_pro": "74893b265e13f6b54ae92394f0b3822a979d1b459e9ad30b0f2c932f92dc4e06",
    "run/buck.kicad_sch": "fecd9a40a736ef57b88e00fd2b59b794a5f93da56c9cf64a5c2d470cf99b8121"
   },
-  "sha": "bc3d0eaa8578bf3b5a78cfc524151ee027159e2df8f6bf070c75f3072afb5305",
+  "sha": "5fb4381f5948cd8232005ff39826415baf598fdeaae96a2f1bcd492e5d631b8c",
   "stage": "verify",
   "tools": {
    "kicad-cli": "10.99.0-6353-g0ef63a79e8"
@@ -6706,15 +6706,15 @@
   "warnings": 73
  },
  "timing_ms": {
-  "circuit": 530.997,
-  "copy": 3.998,
-  "judge": 46.483,
-  "kicad.drc": 702.811,
-  "kicad.erc": 666.037,
-  "load": 73.716,
-  "read": 11.325,
-  "refill": 19.263,
-  "total": 2577.166
+  "circuit": 415.879,
+  "copy": 2.522,
+  "judge": 16.884,
+  "kicad.drc": 681.042,
+  "kicad.erc": 440.724,
+  "load": 13.954,
+  "read": 2.53,
+  "refill": 18.224,
+  "total": 1901.447
  },
  "unchecked": [
   {

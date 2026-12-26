@@ -538,6 +538,45 @@ fn show_gives_the_rows_the_rules_and_the_scope() {
     assert_eq!(pair("USB_DP,USB_DN,SW"), Value::Null);
 }
 
+/// show gives every part a statement of the file names, whatever the scope, with its Value and its Description as
+/// KiCad's export of the saved sheet reads them, so a reader sees what each part is. By hand from buck kicad-r1's
+/// sheet: U1 is the TPS54202DDCR buck and L1 its 15uH inductor; the two connectors' Description is empty, so null, and
+/// so is a Description that is KiCad's `~`. A part the circuit does not hold is not among them.
+#[test]
+fn show_gives_each_part_the_file_names_its_value_and_description() {
+    let p = with_appendix("A.2");
+    let (code, doc) = p.json(&["spec", "show"], &["--nets", "FB"]);
+    assert_eq!(code, 0, "{doc:#}");
+    let ids: Vec<&str> = doc["statements"].as_array().unwrap().iter().map(|r| r["ids"][0].as_str().unwrap()).collect();
+    assert_eq!(ids, ["Net(FB)"], "a scope whose rows name no part");
+    let named = serde_json::json!({
+        "C_IN1": { "value": "22uF", "description": "22uF 25V X5R 0805" },
+        "C_IN2": { "value": "22uF", "description": "22uF 25V X5R 0805" },
+        "C_OUT1": { "value": "22uF", "description": "22uF 25V X5R 0805" },
+        "J_IN": { "value": "B2B-XH-A", "description": null },
+        "J_OUT": { "value": "B2B-XH-A", "description": null },
+        "L1": { "value": "15uH", "description": "15uH 20% shielded power inductor 7x6.6 mm" },
+        "R_FB_TOP": { "value": "100k", "description": "100k 1% 0402" },
+        "U1": { "value": "TPS54202DDCR", "description": "4.5-28 V in, 2 A synchronous buck, 500 kHz, SOT-23-6" },
+    });
+    assert_eq!(doc["parts"], named);
+
+    std::fs::write(p.physics(), format!("{}\nUnder(\"X9\", nets = [\"SW\"], source = \"a test\")\n", text(&p)))
+        .unwrap();
+    let doc = show(&p);
+    assert_eq!(row(&doc, "Under(X9)")["names"]["parts"], serde_json::json!(["X9"]));
+    assert_eq!(doc["parts"], named, "X9 is no part of the sheet");
+
+    let export = std::fs::read_to_string(root().join("tests/fixtures/circuit/corpus/buck-kicad-r1.net")).unwrap();
+    let tilde = export.replace(
+        "(name \"Description\") \"15uH 20% shielded power inductor 7x6.6 mm\")",
+        "(name \"Description\") \"~\")",
+    );
+    assert_ne!(tilde, export, "the recorded export gives L1 its Description");
+    let doc = show(&with_appendix("A.2").answering(&tilde));
+    assert_eq!(doc["parts"]["L1"], serde_json::json!({ "value": "15uH", "description": null }));
+}
+
 #[test]
 fn show_names_every_file_its_answer_reads() {
     let p = with_appendix("A.2");

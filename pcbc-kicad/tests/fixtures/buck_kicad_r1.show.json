@@ -1195,6 +1195,40 @@
   "state": "absent"
  },
  "ok": true,
+ "parts": {
+  "C_IN1": {
+   "description": "22uF 25V X5R 0805",
+   "value": "22uF"
+  },
+  "C_IN2": {
+   "description": "22uF 25V X5R 0805",
+   "value": "22uF"
+  },
+  "C_OUT1": {
+   "description": "22uF 25V X5R 0805",
+   "value": "22uF"
+  },
+  "J_IN": {
+   "description": null,
+   "value": "B2B-XH-A"
+  },
+  "J_OUT": {
+   "description": null,
+   "value": "B2B-XH-A"
+  },
+  "L1": {
+   "description": "15uH 20% shielded power inductor 7x6.6 mm",
+   "value": "15uH"
+  },
+  "R_FB_TOP": {
+   "description": "100k 1% 0402",
+   "value": "100k"
+  },
+  "U1": {
+   "description": "4.5-28 V in, 2 A synchronous buck, 500 kHz, SOT-23-6",
+   "value": "TPS54202DDCR"
+  }
+ },
  "physics": "<work>/flat/buck/buck.physics.star",
  "project": "<work>/flat/buck",
  "reads": [
@@ -4838,7 +4872,7 @@
  },
  "unbound": [],
  "verdicts": {
-  "at": 1796523222,
+  "at": 1798236632,
   "board": {
    "file": ".pcbc/live/buck.kicad_pcb",
    "sha": "acf44f9b68e7e8de2c174d753040858824329726a047f7d79fa3a85132932576"
@@ -4848,15 +4882,15 @@
   "record": "live",
   "stale": false,
   "timing_ms": {
-   "circuit": 496.251,
-   "copy": 2.591,
-   "judge": 17.399,
-   "kicad.drc": 744.171,
-   "kicad.erc": 497.745,
-   "load": 14.159,
-   "read": 2.548,
-   "refill": 18.365,
-   "total": 2147.242
+   "circuit": 437.08,
+   "copy": 2.42,
+   "judge": 15.873,
+   "kicad.drc": 637.371,
+   "kicad.erc": 436.44,
+   "load": 14.288,
+   "read": 2.568,
+   "refill": 17.237,
+   "total": 1870.747
   }
  }
 }

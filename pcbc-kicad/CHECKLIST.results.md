@@ -301,3 +301,48 @@ files) and the probe board were byte-identical to their manifests, KiCad's plugi
   started with X on the canvas, which background input does not reach; full-screen control was not asked for. 27.1
   also renames the shared `~/.cargo/bin/pcbc`, and other sessions were running pcbc's tests on this machine.
 - **32** with Accessibility Inspector itself (read as above instead).
+
+## Fifth pass, the part names (§37.21): dc777e5 on 2026-12-26
+
+PR #8's plugin at dc777e5 (merged with main 951b964) in the plugin folder, and its release `pcbc` at `~/.cargo/bin`,
+found without asking. KiCad 10.99.0-6353-g0ef63a79e8 on owner/buck and owner/flat/buck, driven by full-screen clicks,
+the board canvas and the physics window included. The display is 1470 x 956 pt with the Dock at its side, and the window
+opened 1413 pt wide; the 1372 pt of §37.21 is held by `test_window.py` only. Afterwards the scratch projects (199 files)
+were byte-identical to their manifest and KiCad's preferences were as before. Steps 5's read-only rows, 17, 20 and 30
+pass.
+
+- **5** (buck, every statement built by `buck(gate = True)`) S, C and P at the right end of the toolbar. C opened the
+  window in front and its Check ran in 3.3 s: "12 checks on 9 requirements: 6 pass · 4 FAIL · 2 not checked · 8 owed ·
+  57 errors, 75 warnings". Every statement row's By says "read-only" in plain type. The SW Path's row shows its whole
+  words, "Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH)". Only the rows naming three or more stations end in "…". The
+  toolbar of the schematic editor, the External Plugins menu and System Events were not looked at again.
+- **17** (flat/buck) Two SW tracks picked on the canvas (the board has no SW via), then P: "Scope: nets SW", rows Net SW
+  ("1 pass"), Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH) ("1 FAIL · 1 pass", whole) and Under U1 (TPS54202DDCR)
+  ("1 FAIL"), no file or line on any; "Verdicts: Check · live board, saved sheet and project · 2026-12-26 03:57:41 ·
+  current". The Path's `current`: "≥ 0.781437 mm", "0.5 mm", FAIL in red and bold; pass green, not checked grey. Its
+  detail: "Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH) · current", "required ≥ 0.781437 mm · measured 0.5 mm", pcbc's
+  reason, the checker and evidence, and last "Path(SW:U1.SW>L1.1), stated at buck.physics.star:28". The Path's own page
+  starts with U1's and L1's lines, as step 17 gives them. Symbol Properties: U1 Value `TPS54202DDCR`, Description
+  "4.5-28 V in, 2 A synchronous buck, 500 kHz, SOT-23-6"; L1 `15uH`, "15uH 20% shielded power inductor 7x6.6 mm": the
+  window's words exactly. The `judge.width` finding: "requirement: Path on SW: U1.SW (TPS54202DDCR) → L1.1 (15uH)", then
+  "Path(SW:U1.SW>L1.1), stated at buck.physics.star:28".
+- **20** (flat/buck) A box drawn on the canvas from right to left over C_OUT1 and the 5V track selects the footprint,
+  not its pads (§34.3.2; not seen before), and three 5V tracks: "Scope: nets 5V, GND; parts C_OUT1", rows Ground GND,
+  Rail 5V, the two Paths on 5V and the Loop. Ending in "…": "Path on 5V: L1.2 (15uH) → C_OUT1.1 (22uF) → J_O…" and
+  "Loop C_IN1.1 (22uF) → U1.VIN (TPS54202DDCR) →…". "Path on 5V: C_OUT1.1 (22uF) → R_FB_TOP.1 (100k)" shows whole. The
+  Loop selected: the detail pane's head gives "Loop C_IN1.1 (22uF) → U1.VIN (TPS54202DDCR) → U1.GND → C_IN1.2" on two
+  lines. L1's footprint alone (selected by cross-probing from its symbol): "Scope: nets 5V, SW; parts L1".
+- **30** (flat/buck, under the scope "nets 5V, GND; parts C_OUT1", which does not show Net EN) a-1 (set Net(EN).volts
+  3.3) went running, then done in 0.34 s, writing buck.physics.star:26; the Activity row is by a-1, and so is the Check
+  that followed (2.2 s). a-2 (remove Net(EN)) answered `awaiting_owner`: the window went to the whole file with Net EN
+  selected, asking "A request asks: Remove Net EN, stated at buck.physics.star:26? The commit gate reports
+  baseline.requirement_removed (W)." with Remove and Keep. Keep: a-2 `declined`, "the owner kept Net(EN)", and the
+  statement stays.
+
+Seen, and not of this change:
+- Activity's Set, waiting and Keep rows give the key ("Set Net(EN).volts = 3.3 V", "Keep: Net(EN) stays"). Only its
+  Check rows and a finished Remove say the statement in words (§37.21).
+- After each P that hands its press to the open window, KiCad's status bar shows a warning holding the plugin's line
+  "pcbc window: handed to the project's physics window (log …)".
+- Quitting KiCad after a Check alone, with nothing saved, rewrote `buck.kicad_pro` in 10.99's newer form (new severities
+  at their defaults and BOM settings, `meta.version` 3): no class or pattern of pcbc's, and the exclusion kept.

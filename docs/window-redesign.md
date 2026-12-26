@@ -109,6 +109,9 @@ While a Check runs, E becomes:
 
 **B. Attention list**
 - `shim.banners` as today, each banner with its action button.
+- First, while a Sync waits for the owner's answer: "Sync waiting: its changes to KiCad's open project need your Apply
+  or Discard" [Review]. D follows the selection, so another row hides the review; this line stays whatever is selected,
+  and Review brings the review back (the owner, 2026-12-26).
 - At most `ERRORS_SHOWN` rows. Anything beyond goes into one row, "and N more: Show all", which lists them in D.
 
 **C. Notebook, three tabs**
@@ -264,7 +267,9 @@ commit gate reports baseline.requirement_removed (W)." [Remove] [Keep].
 - "Sync rules will make these changes in KiCad's open project:", then the list.
 - "Board Setup changes are saved with the project when KiCad next saves its settings, even if you discard the board's
   edits, and Ctrl+Z does not undo them." (Measured in the 2026-11-29 GUI pass.)
-- [Apply] [Discard].
+- [Apply] [Discard]. Apply pushes the list it was pressed on and no other.
+- A newer Sync's list takes an unanswered one's place. One that has nothing to push closes it, and D goes back to the
+  selected row.
 - `sync_rules` splits into plan() and apply(), and the approve callback goes.
 
 **Unchanged:** Create physics file, Accept and Locate pcbc stay as attention-row actions. Locate keeps the native
@@ -356,10 +361,12 @@ The same key is the tree item, the `select` target and the state.json key.
 
 A request's set, add and remove go through the same Session methods as the buttons (decision 2).
 
-**Responses.** `.pcbc/window/response/<id>.json` holds `{"id","state":"queued|running|done|refused|awaiting_owner|declined|cancelled","said","facts":[…],"state_seq"}`.
+**Responses.** `.pcbc/window/response/<id>.json` holds `{"id","state":"queued|running|done|refused|awaiting_owner|declined|superseded|cancelled","said","facts":[…],"state_seq"}`.
 - It is rewritten at each transition.
 - A request the window cannot read is answered "refused" with the reason. Nothing is dropped silently.
 - Sync Apply and a Remove confirm are owner-only: such a request sets `question` and answers `awaiting_owner`.
+  One question waits at a time: when a newer one takes its place, the requests of the one before are answered
+  `superseded`.
 
 **Accessibility**
 - Native controls only, so rows and cells are AXRow/AXCell and carry the full string even when the screen cuts it

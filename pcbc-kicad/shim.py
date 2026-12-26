@@ -1404,6 +1404,15 @@ def _kept_in_order(was, now):
 ERRORS_SHOWN = 3
 
 
+def waiting(question):
+    """The attention list's row for a Sync the owner has not answered (docs/window-redesign.md §1 B), as `banners`'s
+    triples: the detail pane follows the selection, so another row hides the review; this row stays until Apply or
+    Discard, and its Review brings the review back."""
+    if question is None or question["kind"] != "sync":
+        return []
+    return [("sync.waiting", "Sync waiting: its changes to KiCad's open project need your Apply or Discard", "review")]
+
+
 def banners(show, editor, sheet_modified):
     """The attention list (§34.3.3, docs/window-redesign.md §1 B), each (key, text, the action its button runs or
     None): the physics file's errors no row can show (a file that does not parse), the first `ERRORS_SHOWN` and how
@@ -1525,7 +1534,7 @@ def read_request(text, fallback_id):
     return out, None
 
 
-RESPONSE_STATES = ("queued", "running", "done", "refused", "awaiting_owner", "declined", "cancelled")
+RESPONSE_STATES = ("queued", "running", "done", "refused", "awaiting_owner", "declined", "superseded", "cancelled")
 
 
 def response_doc(rid, state, said, facts=(), state_seq=None):
@@ -1546,8 +1555,8 @@ def state_doc(raw):
     """The window's one document, `pcbc.window.state/1` (docs/window-redesign.md §5): what the window draws and what
     `.pcbc/window/state.json` holds, built from `raw`: seq, pid, project, editor, scope, ui (tab, selected, filter,
     page), show (`spec show`'s document or None), gaps (`gap_fields`), record (the verify record spec show names, or
-    None) and record_at (its time), live_sha (the live board's sha, or None while unread), attention (`banners`'s
-    triples), offers, busy, question, last, activity. Its `parts` are spec show's: every part the physics file names,
+    None) and record_at (its time), live_sha (the live board's sha, or None while unread), attention (`waiting`'s and
+    `banners`'s triples), offers, busy, question, last, activity. Its `parts` are spec show's: every part the physics file names,
     by reference, with its KiCad value and description, by which every requirement and every finding's requirement is
     said in words (`subject_words`)."""
     show = raw.get("show") or {}

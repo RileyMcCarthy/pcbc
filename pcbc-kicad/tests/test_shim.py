@@ -967,6 +967,12 @@ class WhatTheWindowSays(unittest.TestCase):
         self.assertEqual([k for k, _, _ in shim.banners({"unbound": many}, "pcb", False)], ["file.error.0", "file.error.1", "file.error.2", "file.errors.more"])
         self.assertEqual(shim.banners({"unbound": many}, "pcb", False)[3], ("file.errors.more", "and 2 more error(s) in the physics file: Show all", "errors"))
 
+    def test_a_sync_the_owner_has_not_answered_is_said_with_its_way_back(self):
+        self.assertEqual(shim.waiting({"kind": "sync", "lines": ["x"], "requests": []}),
+                         [("sync.waiting", "Sync waiting: its changes to KiCad's open project need your Apply or Discard", "review")])
+        self.assertEqual(shim.waiting(None), [])
+        self.assertEqual(shim.waiting({"kind": "remove", "key": "Net(EN)", "requests": ["a-2"]}), [], "a request's Remove asks on its statement's page")
+
     def test_what_is_offered_for_a_scope(self):
         rows = [{"ids": ["Net(SW)"]}, {"ids": ["Rail(5V)"]}]
         scope = {**shim.empty_scope(), "nets": ["SW", "EN"]}

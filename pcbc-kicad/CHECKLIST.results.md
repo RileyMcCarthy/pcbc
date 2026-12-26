@@ -284,8 +284,8 @@ files) and the probe board were byte-identical to their manifests, KiCad's plugi
    same). A second S brought a review back as a new question (`render` shows a question only when it differs from the
    last seen), and the first Sync's request stayed `awaiting_owner`: `session._run_sync` replaces `question` without
    answering the requests of the list it replaces, so a request file's sync superseded that way is never answered.
-   Not fixed: what the pane does with a pending question when the owner moves on, and what a superseded request
-   answers, are the owner's to choose (§37.17 Open).
+   Not fixed in this pass: what the pane does with a pending question when the owner moves on, and what a superseded
+   request answers, are the owner's to choose. Fixed since (§37.17 Open), not yet seen in KiCad.
 2. **KiCad 10.99 drops step 14's seeded exclusion on any DRC**, the dialog's or the API's task, as it no longer
    reports C_OUT1's library-footprint issue; closing, Discard Changes included, then writes `"drc_exclusions": []`
    (bug 3's mechanism). KiCad's, on 10.99 only; on 10.99 step 14 needs a seed on a violation it still reports.

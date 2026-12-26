@@ -41,7 +41,7 @@ FINDING_COLUMNS = [("Severity", 55), ("From", 75), ("Code", 120), ("Requirement"
 ACTIVITY_COLUMNS = [("Time", 75), ("By", 120), ("Action", 260), ("Result", 760), ("Took", 70)]
 FROM_CHOICES = ["All", "pcbc", "KiCad DRC", "KiCad ERC"]
 FILTER_CHOICES = [("all", "All"), ("attention", "Needs attention")]
-ACTION_BUTTONS = {"sync": "Sync rules", "accept": "Accept", "init": "Create physics file", "check": "Check", "locate": "Locate pcbc", "errors": "Show all"}
+ACTION_BUTTONS = {"sync": "Sync rules", "accept": "Accept", "init": "Create physics file", "check": "Check", "locate": "Locate pcbc", "errors": "Show all", "review": "Review"}
 # Dark-mode variants of shim.COLOURS (the doc names the light ones only): each lighter, to keep its contrast on a dark
 # background.
 DARK = {"red": (255, 120, 120), "amber": (235, 175, 70), "grey": (165, 165, 165), "green": (90, 205, 130)}
@@ -870,7 +870,8 @@ class PhysicsWindow(wx.Frame):
             if q and q["kind"] == "sync":
                 self.fill_sync(q)
             else:
-                self.show_page("empty")
+                # A newer Sync with nothing to push took the review's place.
+                self.back_to_row()
         elif self.page == "add":
             self.check_add_result()
 
@@ -1201,6 +1202,9 @@ class PhysicsWindow(wx.Frame):
             self.er_head.SetLabel(f"The physics file has {len(errors)} error(s) no row shows:")
             self.er_body.ChangeValue("\n".join(errors))
             self.show_page("errors")
+        elif action == "review":
+            self.show_page("sync")
+            self.refresh_page()
         elif action == "locate":
             wx.CallAfter(self.on_locate)
 

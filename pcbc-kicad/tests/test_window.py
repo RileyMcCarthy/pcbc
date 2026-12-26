@@ -454,7 +454,7 @@ class FakeSession:
         show = self.show if show is None else show
         extra = {k: raw.pop(k) for k in ("changed", "queued") if k in raw}
         d = shim.state_doc({"seq": 1, "pid": 1, "project": self.project, "show": show, "gaps": shim.gap_fields(self.lang), "record": fixture("verify_live"),
-                            "record_at": "2026-11-29 18:13:56", "scope": self.scope, "attention": shim.banners(show, "pcb", False),
+                            "record_at": "2026-11-29 18:13:56", "scope": self.scope, "attention": shim.waiting(raw.get("question")) + shim.banners(show, "pcb", False),
                             "offers": shim.add_offers(self.scope, show.get("statements", []), None), **raw})
         d["changed"] = extra.get("changed", [])
         d["queued"] = extra.get("queued", [])
@@ -1061,6 +1061,32 @@ class TheWxWindow(unittest.TestCase):
         self.assertEqual(w.s.requests[-1], {"action": "answer", "id": "owner-1", "kind": "sync", "yes": True})
         w.Destroy()
 
+    def test_a_waiting_sync_says_so_whatever_row_is_selected_and_review_brings_it_back(self):
+        """The GUI pass of 0e81739 (2026-12-05): with Sync's list waiting, a row click or a Physics window press put the
+        row's detail over the review, and nothing said that a Sync waits. Its attention line stays until the owner's
+        answer, Review brings the list back with the row still selected, and a review a newer Sync closed gives way to
+        that row's detail."""
+        q = {"kind": "sync", "intro": shim.SYNC_INTRO, "lines": ["net class pcbc:SW: track width 1.09 mm, priority -1", shim.apply_warning("buck")], "warning": shim.apply_warning("buck"), "requests": [], "notes": []}
+        w = self.window(question=q)
+        said = shim.waiting(q)[0][1]
+        self.assertEqual((w.page, attention_texts(w, self.wx)[0]), ("sync", said))
+        for move in ({"tab": "requirements", "selected": "Path(SW:U1.SW>L1.1)#current"}, {"tab": "requirements", "selected": "Net(EN)"}):
+            w.render(w.s.doc(question=q), move)
+            self.assertIn(w.page, ("check", "statement"))
+            w.render(w.s.doc(question=q))
+            self.assertNotEqual(w.page, "sync", "the pane follows the selection")
+            self.assertEqual(attention_texts(w, self.wx)[0], said)
+        review = w.attention_box.GetChildren()[0].GetSizer().GetChildren()[1].GetWindow()
+        self.assertEqual(review.GetLabel(), "Review")
+        w.sy_list.ChangeValue("")
+        review.Command(self.wx.CommandEvent(self.wx.wxEVT_BUTTON, review.GetId()))
+        self.assertEqual((w.page, w.sy_list.GetValue(), w.selected), ("sync", q["lines"][0], "Net(EN)"))
+        self.assertEqual(w.s.requests, [], "Review asks nothing of KiCad or pcbc")
+        w.render(w.s.doc(question=None))
+        self.assertEqual((w.page, w.st_head.GetLabel()), ("statement", "Net EN"))
+        self.assertNotIn(said, attention_texts(w, self.wx))
+        w.Destroy()
+
     def test_every_control_an_agent_drives_is_named_for_accessibility(self):
         """§5 Accessibility: each id on its control's native view and on the element AX clients see for it (a
         button's or a text field's cell; read back through the Objective-C runtime on macOS), and its label as the
@@ -1189,7 +1215,8 @@ class KiCadOnASocket:
 # and at the phase of KiCad's ERC starts a child that sleeps FAKE_SLEEP seconds (KiCad's CLI, which Cancel must end
 # with it) before it writes its record; with FAKE_OLD it is a pcbc from before `--progress`, which refuses the flag;
 # `spec set` writes against `--expect`, refusing a stale one as pcbc does
-# (edit.conflict); `compile` states one pcbc class, so a Sync has one live change to approve. Every run is logged.
+# (edit.conflict); `compile` states one pcbc class, FAKE_WIDTH wide, so a Sync has one live change to approve, and takes
+# FAKE_COMPILE_SLEEP seconds. Every run is logged.
 ENGINE_PCBC = """import json, os, subprocess, sys, time
 args = sys.argv[1:]
 with open(sys.argv[0] + ".log", "a", encoding="utf-8") as f:
@@ -1252,9 +1279,10 @@ elif args[0] == "verify":
         json.dump(r, f)
     print(json.dumps(r))
 elif args[0] == "compile":
+    time.sleep(float(os.environ.get("FAKE_COMPILE_SLEEP", "0")))
     print(json.dumps({"ok": True, "written": ["buck.kicad_dru"], "block": {"sha": "0" * 64},
                       "facts": [{"code": "project.open_in_kicad", "severity": "warning", "message": "KiCad holds ~buck.kicad_pro.lck"}],
-                      "namespace": {"classes": [{"name": "pcbc:SW", "track_width": "1.09", "priority": -1}], "patterns": [], "minimums": {}, "severities": {}}}))
+                      "namespace": {"classes": [{"name": "pcbc:SW", "track_width": os.environ.get("FAKE_WIDTH", "1.09"), "priority": -1}], "patterns": [], "minimums": {}, "severities": {}}}))
 elif args[:2] == ["spec", "set"]:
     p, expect = args[2], args[args.index("--expect") + 1]
     if expect != closure(p):
@@ -1271,6 +1299,11 @@ elif args[:2] == ["spec", "remove"]:
 else:
     print(json.dumps({"ok": False, "facts": []}))
 """
+
+
+def live_class(name, priority, width_nm):
+    """A net class as KiCad's `GetNetClasses` gives it."""
+    return {"name": name, "priority": priority, "board": {"track_width": {"value_nm": str(width_nm)}}}
 
 
 class NoKiCad:
@@ -1302,6 +1335,7 @@ class TheEngine(unittest.TestCase):
         self.env = {**os.environ, "FAKE_SHOW": os.path.join(HERE, "fixtures", "buck_kicad_r1.show.json"), "FAKE_RECORD": os.path.join(HERE, "fixtures", "buck_kicad_r1.verify_live.json")}
         self.board = "(kicad_pcb live)\n"
         self.pushed = []
+        self.live_classes, self.live_patterns = [], []
         board = {"board_filename": "buck.kicad_pcb", "project": {"name": "buck", "path": self.project}}
         stand_ins = {
             "open_documents": lambda c, kind="pcb": [board] if kind == "pcb" else [],
@@ -1311,8 +1345,8 @@ class TheEngine(unittest.TestCase):
             "kicad_binary_path": lambda c, name: shim.KICAD_CLI,
             "custom_rules": lambda c, name: ("CRS_VALID", ""),
             "board_rules": lambda c, name: {"constraints": {}, "severities": []},
-            "net_classes": lambda c: [],
-            "net_class_assignments": lambda c, project: {"pattern_assignments": []},
+            "net_classes": lambda c: self.live_classes,
+            "net_class_assignments": lambda c, project: {"pattern_assignments": self.live_patterns},
             "net_classes_for_nets": lambda c, nets: {},
             "merge_net_classes": lambda c, classes: self.pushed.append(("classes", classes)),
             "merge_patterns": lambda c, project, patterns: self.pushed.append(("patterns", patterns)),
@@ -1540,6 +1574,86 @@ class TheEngine(unittest.TestCase):
         self.s.dispatch({"action": "answer", "id": "owner-3", "kind": "remove", "yes": True})
         self.until(lambda: (self.answer("r-2") or {}).get("state") == "done", "the owner's Remove was not done")
         self.assertEqual(self.runs("spec remove"), [f"spec remove {self.project} Net(EN) --expect {expect} --json"])
+
+    def waits(self, rid):
+        self.until(lambda: (self.answer(rid) or {}).get("state") == "awaiting_owner", f"{rid} did not wait for the owner")
+
+    def attention(self):
+        return [a["key"] for a in self.s.doc["attention"]]
+
+    def test_a_question_a_newer_one_replaces_answers_its_requests_superseded(self):
+        """The GUI pass of 0e81739 (2026-12-05): a second Sync replaced the list the first waited on, and the first's
+        request stayed `awaiting_owner` for good. One question waits at a time; the requests of one a newer replaces are
+        answered `superseded`, and the owner's Apply answers the newer's alone. A Sync that has nothing to push replaces
+        an older list too, but no request's Remove."""
+        self.s.dispatch({"action": "window", "id": "w-1", "editor": "pcb", "scope": shim.empty_scope()})
+        self.idle()
+        self.s.dispatch({"action": "sync", "id": "y-1"})
+        self.waits("y-1")
+        self.idle()
+        self.assertIn("sync.waiting", self.attention())
+        self.s.dispatch({"action": "sync", "id": "y-2"})
+        self.waits("y-2")
+        self.idle()
+        self.assertEqual((self.answer("y-1")["state"], self.answer("y-1")["said"]), ("superseded", "a newer Sync rules took its place before the owner answered"))
+        self.assertEqual(self.s.question["requests"], ["y-2"])
+        self.assertIn({"by": "window", "action": "Sync rules", "result": self.answer("y-1")["said"]}, [{k: a[k] for k in ("by", "action", "result")} for a in self.s.activity])
+        self.s.dispatch({"action": "answer", "id": "owner-1", "kind": "sync", "yes": True})
+        self.until(lambda: (self.answer("y-2") or {}).get("state") == "done", "Apply was not done")
+        self.idle()
+        self.assertEqual((self.answer("y-1")["state"], [k for k, _ in self.pushed]), ("superseded", ["classes"]))
+        self.assertNotIn("sync.waiting", self.attention())
+        # KiCad comes to hold the class by itself: the next Sync has nothing to push, so the list before it is over.
+        self.s.dispatch({"action": "sync", "id": "y-3"})
+        self.waits("y-3")
+        self.idle()
+        self.live_classes = [live_class("pcbc:SW", -1, 1090000)]
+        self.s.dispatch({"action": "sync", "id": "y-4"})
+        self.until(lambda: (self.answer("y-4") or {}).get("state") == "done", "a Sync with nothing to push was not done")
+        self.idle()
+        self.assertEqual((self.answer("y-3")["state"], self.s.question), ("superseded", None))
+        self.assertNotIn("sync.waiting", self.attention())
+        # A request's Remove waits: a Sync with nothing to ask leaves it, one with a list replaces it.
+        self.s.dispatch({"action": "remove", "id": "r-1", "key": "Net(EN)", "expect": self.s.doc["closure"]})
+        self.waits("r-1")
+        self.s.dispatch({"action": "sync", "id": "y-5"})
+        self.until(lambda: (self.answer("y-5") or {}).get("state") == "done", "a Sync with nothing to push was not done")
+        self.idle()
+        self.assertEqual((self.answer("r-1")["state"], self.s.question["kind"]), ("awaiting_owner", "remove"))
+        self.live_classes = []
+        self.s.dispatch({"action": "sync", "id": "y-6"})
+        self.waits("y-6")
+        self.assertEqual((self.answer("r-1")["state"], self.runs("spec remove")), ("superseded", []))
+
+    def test_apply_pushes_the_list_it_was_pressed_on(self):
+        """Apply pressed on one Sync's list while a newer Sync runs pushes the list the owner read, never the newer's;
+        the newer's still waits for him. When KiCad's project moved under the list, nothing is pushed and the new list
+        waits in its place, its request `awaiting_owner` again; with nothing left to push, nothing is asked."""
+        self.s.dispatch({"action": "window", "id": "w-1", "editor": "pcb", "scope": shim.empty_scope()})
+        self.idle()
+        self.s.dispatch({"action": "sync", "id": "y-1"})
+        self.waits("y-1")
+        self.idle()
+        self.env.update(FAKE_WIDTH="2.5", FAKE_COMPILE_SLEEP="1")
+        self.s.dispatch({"action": "sync", "id": "y-2"})
+        self.until(lambda: self.s.busy is not None and self.s.busy["action"] == "sync", "the newer Sync never ran")
+        self.s.dispatch({"action": "answer", "id": "owner-1", "kind": "sync", "yes": True})
+        self.until(lambda: (self.answer("y-1") or {}).get("state") == "done", "Apply was not done")
+        self.idle()
+        self.assertEqual([c["track_width_nm"] for _, classes in self.pushed for c in classes], [1090000], "the list Apply was pressed on")
+        self.assertEqual((self.answer("y-2")["state"], self.s.question["lines"][0]), ("awaiting_owner", "net class pcbc:SW: track width 2.5 mm, priority -1"))
+        # KiCad's project moves under the question: the list is new, and waits again.
+        self.live_patterns = [{"pattern": "OLD", "netclass": "pcbc:OLD"}]
+        self.s.dispatch({"action": "answer", "id": "owner-2", "kind": "sync", "yes": True})
+        self.until(lambda: self.s.question is not None and self.s.idle(), "the new list was not asked")
+        self.assertIn("pattern OLD removed", self.s.question["lines"])
+        self.assertEqual((len(self.pushed), self.answer("y-2")["state"], self.s.question["requests"]), (1, "awaiting_owner", ["y-2"]))
+        self.live_patterns = []
+        self.live_classes = [live_class("pcbc:SW", -1, 2500000)]
+        self.s.dispatch({"action": "answer", "id": "owner-3", "kind": "sync", "yes": True})
+        self.until(lambda: (self.answer("y-2") or {}).get("state") == "done", "an Apply with nothing left to push was not done")
+        self.idle()
+        self.assertEqual((len(self.pushed), self.s.question), (1, None))
 
     def test_kicads_client_is_called_from_the_ipc_thread_alone(self):
         from kiapi.client import PB

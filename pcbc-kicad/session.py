@@ -40,6 +40,8 @@ PICK_S = 0.3
 GONE_S = 5.0
 # How many Activity rows the document keeps, newest last: a day's work at a press a minute. No measure of anything.
 ACTIVITY_KEPT = 500
+# What each kind of question to the owner is called where the window says it.
+ASKED = {"sync": "Sync rules", "remove": "Remove"}
 STOPS = (shim.Stop, Refused, Unanswered)
 
 
@@ -481,7 +483,7 @@ class Session:
                 "record_at": self.record_at,
                 "live_sha": self.live_sha,
                 "saved_board": {"modified": self.board_modified, "sha": self.saved_sha},
-                "attention": self.banners(),
+                "attention": shim.waiting(self.question) + self.banners(),
                 "offers": self.offers(),
                 "busy": busy,
                 "question": self.question,
@@ -526,6 +528,31 @@ class Session:
             respond(self.project, rid, state, said, facts, self.seq)
         except shim.Stop as e:
             self.say_once("response", str(e))
+
+    # The one question that waits for the owner: Sync's Apply or Discard, or a request's Remove or Keep.
+
+    def _ask(self, question, said, plan=None):
+        """`question` put to the owner, its requests answered `awaiting_owner` with `said`; `plan` is the Sync plan its
+        Apply pushes. One question waits at a time, so one still unanswered gives way to it."""
+        self._replace(question, plan, question["kind"])
+        for r in question["requests"]:
+            self.answer(r, "awaiting_owner", said)
+
+    def _ask_sync(self, r, requests, said):
+        self._ask({"kind": "sync", "intro": shim.SYNC_INTRO, "lines": r.lines, "warning": shim.apply_warning(r.stem), "requests": requests, "notes": r.notes}, said, r)
+
+    def _replace(self, question, plan, by):
+        """What waits for the owner made `question` (None: nothing), by a newer `by`. The requests of the question it
+        replaces are answered `superseded`, so none waits for an answer the owner can no longer give."""
+        with self.lock:
+            old = self.question
+            self.question, self.pending_sync = question, plan
+        if old is None:
+            return
+        said = f"a newer {ASKED[by]} took its place before the owner answered"
+        self.note("window", ASKED[old["kind"]], said)
+        for r in old["requests"]:
+            self.answer(r, "superseded", said)
 
     # The threads.
 
@@ -859,10 +886,9 @@ class Session:
                     self.scope = shim.empty_scope()
                     self.refresh()
                     self.note(by, "Physics window", f"{shim.scope_line(self.scope)}, to show {key}")
-                self.question = {"kind": "remove", "key": key, "subject": entry["subject"], "at": entry["at"], "expect": request["expect"],
-                                 "requests": [rid], "text": shim.remove_text(entry)}
                 self.note(by, "Remove", f"{key}: waiting for the owner's Remove or Keep")
-                self.answer(rid, "awaiting_owner", f"Remove {key} waits for the owner")
+                self._ask({"kind": "remove", "key": key, "subject": entry["subject"], "at": entry["at"], "expect": request["expect"],
+                           "requests": [rid], "text": shim.remove_text(entry)}, f"Remove {key} waits for the owner")
                 self.ui.update(tab="requirements", selected=key)
                 self.document(move={"tab": "requirements", "selected": key})
                 return
@@ -882,17 +908,21 @@ class Session:
 
     def _on_answer(self, request, rid, by):
         """The owner's answer to a question (Apply or Discard Sync's list, Remove or Keep a request's removal); only
-        the owner answers, so a request file cannot carry one (`answer` is not among `shim.ACCEPTS`)."""
-        q = self.question
-        if q is None or q["kind"] != request.get("kind"):
+        the owner answers, so a request file cannot carry one (`answer` is not among `shim.ACCEPTS`). Apply takes its
+        list's own plan with it, so a newer Sync that lands before it runs cannot change what it pushes."""
+        with self.lock:
+            q, plan = self.question, self.pending_sync
+            asked = q is not None and q["kind"] == request.get("kind")
+            if asked:
+                self.question, self.pending_sync = None, None
+        if not asked:
             self.note(by, "answer", "no question is asked")
             return
-        self.question = None
         yes = bool(request.get("yes"))
         if q["kind"] == "sync":
             if yes:
                 with self.work_ready:
-                    self.queued.insert(0, {"action": "apply", "requests": q["requests"], "by": by, "why": "Apply pressed"})
+                    self.queued.insert(0, {"action": "apply", "plan": plan, "requests": q["requests"], "by": by, "why": "Apply pressed"})
                     self.work_ready.notify()
                 if not self.started:
                     with self.work_ready:
@@ -901,7 +931,6 @@ class Session:
                 else:
                     self.document()
             else:
-                self.pending_sync = None
                 self.note(by, "Sync rules", "Discard: the live changes were not applied")
                 for r in q["requests"]:
                     self.answer(r, "declined", "the owner discarded the live changes")
@@ -1053,13 +1082,13 @@ class Session:
         self.refresh()
         took = _took(time.perf_counter() - t0)
         if r.lines:
-            self.pending_sync = r
-            self.question = {"kind": "sync", "intro": shim.SYNC_INTRO, "lines": r.lines, "warning": shim.apply_warning(r.stem), "requests": item["requests"], "notes": r.notes}
             said = f"{r.summary}; {len(r.plan['lines'])} live change(s) wait for your Apply"
             self.note(item["by"], "Sync rules", said, took)
-            for rq in item["requests"]:
-                self.answer(rq, "awaiting_owner", said)
+            self._ask_sync(r, item["requests"], said)
             return
+        with self.lock:
+            if self.question is not None and self.question["kind"] == "sync":
+                self._replace(None, None, "sync")
         said = "; ".join([r.summary] + r.notes + (["nothing to push"] if shim.open_in_kicad(r.doc) else []))
         self.note(item["by"], "Sync rules", said, took)
         self.last = {"action": "sync", "request": self.busy.get("request"), "ok": bool(r.doc.get("ok")), "said": said, "ended": _now(), "timing_ms": r.timing_ms, "changes": []}
@@ -1067,19 +1096,15 @@ class Session:
             self.answer(rq, "done", said)
 
     def _run_apply(self, item, on_step, t0):
-        r = self.pending_sync
-        if r is None:
-            raise shim.Stop("no Sync list waits for Apply")
         on_step(5, len(flows.SYNC_STEPS), flows.SYNC_STEPS[4])
-        fresh, pushed = flows.sync_apply(self.ipc, self.project, r)
+        fresh, pushed = flows.sync_apply(self.ipc, self.project, item["plan"])
         self.refresh()
         took = _took(time.perf_counter() - t0)
-        if not pushed:
-            self.pending_sync = fresh
-            self.question = {"kind": "sync", "intro": shim.SYNC_INTRO, "lines": fresh.lines, "warning": shim.apply_warning(fresh.stem), "requests": item["requests"], "notes": fresh.notes}
-            self.note(item["by"], "Sync rules · Apply", "; ".join(fresh.notes), took)
+        if not pushed and fresh.lines:
+            said = "; ".join(fresh.notes)
+            self.note(item["by"], "Sync rules · Apply", said, took)
+            self._ask_sync(fresh, item["requests"], said)
             return
-        self.pending_sync = None
         said = "; ".join([f"pushed {', '.join(fresh.pushed) or 'nothing'}"] + fresh.notes)
         self.note(item["by"], "Sync rules · Apply", said, took)
         self.last = {"action": "sync", "request": self.busy.get("request"), "ok": True, "said": said, "ended": _now(), "timing_ms": fresh.timing_ms, "changes": []}

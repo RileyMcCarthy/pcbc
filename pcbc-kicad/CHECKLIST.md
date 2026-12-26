@@ -265,6 +265,10 @@ the log of every press is `$TMPDIR/pcbc-kicad/<action>-<editor>.log`.
     these changes in KiCad's open project:", the warning below it that Ctrl+Z does not undo these changes and closing
     without saving does not discard them, naming the project's `.kicad_pro` (§37.19), and that nothing is pushed until
     **Apply**.
+    With the list waiting, select another row, then press **Physics window** in KiCad: **Record** that the line "Sync
+    waiting: its changes to KiCad's open project need your Apply or Discard" stays at the top, and that its **Review**
+    brings the list back. Send a request's `sync` (as in step 30, `"action": "sync"`), then press **Sync rules** again:
+    **Record** that the request's answer goes from `awaiting_owner` to `superseded`.
     **Discard** answers a request's sync `declined`.
 32. **Accessibility.** With Accessibility Inspector (Xcode > Open Developer Tool) on the window: **Record** that the
     Check button's identifier is `pcbc.action.check`, Requirements is an AXOutline whose rows (AXRow) carry each

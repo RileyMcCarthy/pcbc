@@ -458,14 +458,15 @@ def sync_plan(ipc, pcbc, project, env=None, on_step=_no_step, cancel=None):
 def sync_apply(ipc, project, r):
     """Sync rules' second half, once the owner pressed Apply on `r.lines` (§34.5 step 2): the plan is made again, and
     pushed only when its list is still the one approved, since KiCad may have changed under the question; otherwise
-    nothing is pushed and the new list is returned to be asked again. Returns (the new Result, pushed)."""
+    nothing is pushed and the new list is returned to be asked again (empty when KiCad now holds every change). Returns
+    (the new Result, pushed)."""
     path, stem, board = ipc(lambda c: window_board(c, project))
     fresh = Result("Sync rules", path, board, stem)
     fresh.doc = r.doc
     live = ipc(lambda c: _plan(c, path, stem, board, fresh))
     fresh.lines = shim.sync_list(fresh.plan, stem) if fresh.plan["lines"] else []
     if fresh.lines != r.lines:
-        fresh.notes.append("KiCad's project changed since the list was made: nothing was pushed; the list is new")
+        fresh.notes.append("KiCad's project changed since the list was made: nothing was pushed; " + ("the list is new" if fresh.lines else "nothing is left to push"))
         return fresh, False
     ipc(lambda c: _push(c, path, stem, board, fresh, live, board_rules=True))
     fresh.notes.extend(f"not pushed: {k}" for k in fresh.plan["kept"])

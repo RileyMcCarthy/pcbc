@@ -8411,6 +8411,8 @@ owner while the window is open (docs/window-redesign.md §5, as built in §37.17
 - **Check**: `{"action": "check"}`, and poll its response (`queued`, `running`, `done`, `cancelled`, `refused`).
 - **Owner-only**: a request's `remove`, and Sync's Apply after a request's `sync`, answer `awaiting_owner` and set
   `question`; the owner's Remove or Keep, Apply or Discard answers them (`done` or `declined`). No request file can.
+  A newer question takes an unanswered one's place, and the requests of the one before are answered `superseded`: the
+  removal or the live changes they waited on were not made, and that question will not be asked again.
 - **Ids** (the accessibility identifiers, on the element AX clients see): pcbc.action.check, .sync, .add;
   pcbc.scope.whole; pcbc.filter; pcbc.attention.N and .N.action; pcbc.requirements, pcbc.findings,
   pcbc.findings.from, pcbc.activity; pcbc.detail.value, .source, .use_source, .set, .gap, .remove_field, .revert,
@@ -10760,9 +10762,9 @@ pure, `flows` and `session` without wx, `window` wx only.
 - **Queue and answers.** A Check or Sync arriving while one runs queues as one item, merged with its own kind, and its
   requests are answered with it. A write queues a Check (decision 3), merged likewise. Each request's
   `.pcbc/window/response/<id>.json` is rewritten at each transition: queued, running, done, refused, awaiting_owner,
-  declined, cancelled. A request left for a window that ended is answered refused by the next, never served. A
-  request's `remove` and the Apply after a request's `sync` set `question` and wait for the owner; `answer` is not a
-  request action, so no request file can give one.
+  declined, superseded, cancelled. A request left for a window that ended is answered refused by the next, never
+  served. A request's `remove` and the Apply after a request's `sync` set `question` and wait for the owner; `answer`
+  is not a request action, so no request file can give one.
 - **One Check** (`flows.check`, decision 1): KiCad's live board through `SaveDocumentToString`, then
   `pcbc verify <project> --board .pcbc/live/<stem>.kicad_pcb --record-dir .pcbc/verify/live --json`. pcbc runs on
   Popen in a process group of its own, with stderr read as it comes. Cancel terminates the group, KiCad's CLI children
@@ -11025,9 +11027,25 @@ Under `heavy.py`, one run at a time, on the committed tree:
   Apply and Board Setup after each), 8, 11, 23's schematic and Findings jumps, 27.1 and 31's Discard of a request's
   sync. Each needs a press in the physics window, which that session had no grant to control, and 8 and 11 a route
   on the canvas.
-- A pending Sync review is hidden by a Physics-window press or a row click, with nothing saying it waits, and a
-  second Sync leaves the first's requests `awaiting_owner` for good (CHECKLIST.results.md "Fourth pass", found 1).
-  What the pane shows while a question waits, and what a superseded request answers, are the owner's to choose.
+- A pending Sync review was hidden by a Physics-window press or a row click, with nothing saying it waits, and a
+  second Sync left the first's requests `awaiting_owner` for good (CHECKLIST.results.md "Fourth pass", found 1). Fixed
+  on 2026-12-26, as the owner chose that day:
+  - While a Sync waits, the attention list's first line says so, whatever is selected, and its **Review** brings the
+    review back (`shim.waiting`; `test_a_waiting_sync_says_so_whatever_row_is_selected_and_review_brings_it_back`).
+  - One question waits at a time, and one place puts it (`Session._ask`). The requests of a question a newer one
+    replaces are answered `superseded`, with an Activity row. A newer Sync with nothing to push closes the older list
+    too, and the pane goes back to the selected row; it leaves a request's Remove waiting
+    (`test_a_question_a_newer_one_replaces_answers_its_requests_superseded`).
+  - Found with it: Apply pushed whichever Sync was planned last, so pressed on one list while a newer Sync ran, it
+    pushed the newer list, which the owner had not read. Apply now carries the plan of the list it was pressed on. When
+    KiCad's project changed under that list, the new list's request says `awaiting_owner` again (it stayed `running`),
+    and with nothing left to push, nothing is asked, where the review came back empty
+    (`test_apply_pushes_the_list_it_was_pressed_on`).
+  Each part undone in a scratch copy fails its test. The plugin's suite on the pin (`PCBC_LIVE=1` under `heavy.py`): 179
+  tests, all pass but the one skipped. The line and Review were seen in the plugin's own window drawn by AppKit, not in
+  KiCad: CHECKLIST.md step 31 has the steps.
+- A request's Remove is hidden the same way by another row, and no line says that it waits; its question shows again on
+  its statement's page. A window closed while a question waits leaves that question's requests `awaiting_owner`.
 - On KiCad 10.99 any DRC drops CHECKLIST step 14's seeded exclusion: 10.99 no longer reports C_OUT1's
   library-footprint issue. On 10.99 the step needs a seed on a violation it still reports.
 - §34.3's text is not rewritten beyond §34.3.5 and §34.6; direction §8's wording is not touched.

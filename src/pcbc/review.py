@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import webbrowser
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -229,7 +230,9 @@ def _kicad_env() -> dict[str, str]:
 
 
 def _run(cmd: list[str]) -> dict:
-    proc = subprocess.run(cmd, capture_output=True, text=True, env=_kicad_env())
+    with tempfile.TemporaryDirectory(prefix="pcbc-review-") as tmp:
+        # the renders run beside the exports: a temporary directory each (`fab.kicad_env`)
+        proc = subprocess.run(cmd, capture_output=True, text=True, env={**_kicad_env(), "TMPDIR": tmp})
     return {
         "cmd": cmd,
         "returncode": proc.returncode,

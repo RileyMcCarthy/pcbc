@@ -85,7 +85,7 @@ def kicad_save(text: str, *, design, name: str, cli: Path | None = None) -> tupl
     """(KiCad's save of `text`, "") or (None, KiCad's message). One `kicad-cli pcb upgrade --force`
     on a scratch copy beside the board's own sidecars (the compiled job's `.kicad_pro`/`.kicad_dru`)."""
     from .compile import compile_design
-    from .fab import kicad_cli
+    from .fab import kicad_cli, kicad_env
     from .project import write_sidecars
 
     import shutil
@@ -100,7 +100,7 @@ def kicad_save(text: str, *, design, name: str, cli: Path | None = None) -> tupl
         pcb.write_text(text)
         write_sidecars(design, compile_design(design), pcb, name=name)
         try:
-            run = subprocess.run([str(cli), "pcb", "upgrade", "--force", str(pcb)], capture_output=True, text=True)
+            run = subprocess.run([str(cli), "pcb", "upgrade", "--force", str(pcb)], capture_output=True, text=True, env=kicad_env(tmp))
         except FileNotFoundError as exc:
             raise KicadMissing(f"kicad-cli not found ({cli})") from exc
         if run.returncode != 0:

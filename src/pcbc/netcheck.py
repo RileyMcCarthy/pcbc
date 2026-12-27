@@ -15,7 +15,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from .dru import soft_kind
-from .fab import kicad_cli
+from .fab import kicad_cli, kicad_env
 from .model import Design
 from .sexp import matching_paren
 
@@ -190,6 +190,7 @@ def kicad_drc(pcb: Path, cli: Path | None = None, *, refill: bool = True) -> dic
             [str(cli), "pcb", "drc", "--format", "json", "--all-track-errors", *fill, "-o", str(out), str(pcb)],
             capture_output=True,
             text=True,
+            env=kicad_env(td),
         )
         if not out.exists():
             raise RuntimeError(f"kicad-cli pcb drc failed: {run.stderr.strip() or run.stdout.strip()}")

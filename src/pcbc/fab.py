@@ -43,6 +43,19 @@ def kicad_cli() -> Path:
     return Path("kicad-cli")
 
 
+def kicad_env(tmp: str | Path) -> dict[str, str]:
+    """The environment of a `kicad-cli` run that may overlap another: pcbc's own, with `tmp`, a directory no other run
+    has, as its temporary directory (as pcbc-ext's `run_in` gives every run).
+
+    KiCad keeps a lock file there (`org.kicad.kicad/instances/kicad-cli-10.0`). It never acts on it, but a run that finds
+    another's not yet written logs "Invalid lock file", and on Linux that costs it its own errors: wxWidgets logs to
+    stderr in bytes, KiCad reports in wide characters, and glibc drops the second kind on a stream that has had the
+    first. The run then fails for its board with only the warning to show."""
+    from .trace import raw_env  # a copy of the environment is no read of pcbc's switches
+
+    return {**{k: raw_env(k) for k in os.environ}, "TMPDIR": str(tmp)}
+
+
 def _default_fab_dir(pcb: Path) -> Path:
     if pcb.parent.name in ("routed", "placed"):
         return pcb.parent.parent / "fab"

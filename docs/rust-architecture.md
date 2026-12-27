@@ -11024,9 +11024,9 @@ Under `heavy.py`, one run at a time, on the committed tree:
   Findings jumps, and 27.3's restart. Each step it ran has its record in CHECKLIST.results.md ("Third pass").
   A fourth pass on 2026-12-05 ran 7.1, 7.2, 7.5's list, 13, 14.1, 14.3, 16, 20, 25, 26 and 27.3's restart, and 32
   by an accessibility read in place of Accessibility Inspector ("Fourth pass"). Still not run: 7.3 and 7.4 (Discard,
-  Apply and Board Setup after each), 8, 11, 23's schematic and Findings jumps, 27.1 and 31's Discard of a request's
-  sync. Each needs a press in the physics window, which that session had no grant to control, and 8 and 11 a route
-  on the canvas.
+  Apply and Board Setup after each), 8, 11, 23's schematic and Findings jumps and 27.1 (31's Discard of a request's
+  sync passed in the sixth). Each needs a press in the physics window, which that session had no grant to control, and
+  8 and 11 a route on the canvas.
 - A pending Sync review was hidden by a Physics-window press or a row click, with nothing saying it waits, and a
   second Sync left the first's requests `awaiting_owner` for good (CHECKLIST.results.md "Fourth pass", found 1). Fixed
   on 2026-12-26, as the owner chose that day:
@@ -11042,8 +11042,9 @@ Under `heavy.py`, one run at a time, on the committed tree:
     and with nothing left to push, nothing is asked, where the review came back empty
     (`test_apply_pushes_the_list_it_was_pressed_on`).
   Each part undone in a scratch copy fails its test. The plugin's suite on the pin (`PCBC_LIVE=1` under `heavy.py`): 179
-  tests, all pass but the one skipped. The line and Review were seen in the plugin's own window drawn by AppKit, not in
-  KiCad: CHECKLIST.md step 31 has the steps.
+  tests, all pass but the one skipped. Seen in KiCad the same day on d6ba763: the line, Review, `superseded`, Discard
+  and Apply, by CHECKLIST.md step 31 (CHECKLIST.results.md "Sixth pass"). Pressing Apply while a newer Sync runs is held
+  by the test only.
 - A request's Remove is hidden the same way by another row, and no line says that it waits; its question shows again on
   its statement's page. A window closed while a question waits leaves that question's requests `awaiting_owner`.
 - On KiCad 10.99 any DRC drops CHECKLIST step 14's seeded exclusion: 10.99 no longer reports C_OUT1's

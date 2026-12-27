@@ -285,7 +285,8 @@ files) and the probe board were byte-identical to their manifests, KiCad's plugi
    last seen), and the first Sync's request stayed `awaiting_owner`: `session._run_sync` replaces `question` without
    answering the requests of the list it replaces, so a request file's sync superseded that way is never answered.
    Not fixed in this pass: what the pane does with a pending question when the owner moves on, and what a superseded
-   request answers, are the owner's to choose. Fixed since (§37.17 Open), not yet seen in KiCad.
+   request answers, are the owner's to choose. Fixed since (§37.17 Open); seen in KiCad
+   on 2026-12-26 (sixth pass).
 2. **KiCad 10.99 drops step 14's seeded exclusion on any DRC**, the dialog's or the API's task, as it no longer
    reports C_OUT1's library-footprint issue; closing, Discard Changes included, then writes `"drc_exclusions": []`
    (bug 3's mechanism). KiCad's, on 10.99 only; on 10.99 step 14 needs a seed on a violation it still reports.
@@ -346,3 +347,33 @@ Seen, and not of this change:
   "pcbc window: handed to the project's physics window (log …)".
 - Quitting KiCad after a Check alone, with nothing saved, rewrote `buck.kicad_pro` in 10.99's newer form (new severities
   at their defaults and BOM settings, `meta.version` 3): no class or pattern of pcbc's, and the exclusion kept.
+
+## Sixth pass, a waiting Sync (§37.17 Open): d6ba763 on 2026-12-26
+
+PR #11's plugin at d6ba763 in the plugin folder, and main's `pcbc` (973aec4's code; the PR changes no Rust) at
+`~/.cargo/bin`. KiCad 10.99.0-6353-g0ef63a79e8 on owner/flat/buck, driven by full-screen clicks, the board canvas and
+the physics window included. The answers were read from `.pcbc/window/response/` every 20 ms or so. Afterwards the
+scratch projects (199 files) were byte-identical to their manifest, and KiCad's preferences and the plugin folder were
+as before. Step 31 passes.
+
+- **31, the list** S opened the window with "Sync rules will make these changes in KiCad's open project:", 30 changes
+  (3 classes, 3 patterns, 24 severities), the Ctrl+Z warning naming `buck.kicad_pro` below them, then Apply and
+  Discard. `buck.kicad_pro` was byte-identical while it waited.
+- **31, the waiting line** "Sync waiting: its changes to KiCad's open project need your Apply or Discard" stood at the
+  top with **Review** beside it as soon as the list did. With Rail 5V selected the detail pane showed that row and the
+  line stayed; Review brought the list back whole. With L1 selected on the board, P gave "Scope: nets 5V, SW; parts
+  L1" and the pane went to Rail 5V, the press that hid the review for good in the fourth pass (found 1): the line
+  stayed.
+- **31, superseded** A request's `sync` (r-1) while S's list waited: S's own press went from `awaiting_owner` to
+  `superseded`, "a newer Sync rules took its place before the owner answered", and r-1 to `awaiting_owner`, its list
+  shown at once. Then the window's Sync rules: r-1 went to `superseded` with the same words.
+- **31, Discard** A second request's `sync` (r-2), then Discard: r-2 `declined`, "the owner discarded the live
+  changes"; the line gone, the pane back on the selected Rail 5V; `buck.kicad_pro` and `buck.kicad_pcb` byte-identical.
+- **Apply** (not asked by step 31; the fix changed which list it pushes) A third (r-3), then Apply: r-3 `done`, "pushed
+  SetNetClasses, SetNetClassAssignments, SetBoardDesignRules", the line gone, `*` in the PCB editor's title. After
+  closing with Discard Changes, `buck.kicad_pro` held the three classes, the three patterns and the 24 severities at
+  error, its own classes and patterns unchanged (bug 3's mechanism, as the warning says). Apply pressed while a newer
+  Sync runs was not tried here: a Sync takes 0.1 s on this board. `test_window.py` holds it.
+
+Seen: in Activity the replaced Sync's row comes after the row of the Sync that replaced it, in the same second, and
+does not say whose it was. So the last row reads "a newer Sync rules took its place" while the newest list still waits.

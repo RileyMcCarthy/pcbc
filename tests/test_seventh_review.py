@@ -93,6 +93,71 @@ def test_a_line_kicad_cannot_load_is_bisected_to_among_good_ones(tmp_path: Path)
     assert rec["bisected"] and rec["kicad_calls"] <= 1 + 2 * 7 * 2, rec
 
 
+# KiCad 10.0 on Linux beside another kicad-cli whose lock file is made and not yet written: it warns, reads the board all
+# the same (the exit code is the board's), and the reason it fails never reaches stderr (`fab.kicad_env`).
+LOCKED_KICAD = """#!{python}
+import os, sys
+from pathlib import Path
+lock = Path(os.environ["TMPDIR"], "org.kicad.kicad", "instances", "kicad-cli-10.0")
+bad = "REFUSED" in Path(sys.argv[-1]).read_text()
+if lock.exists():
+    print(f"10:11:01 PM: Warning: Invalid lock file '{{lock}}'.", file=sys.stderr)
+elif bad:
+    print("Failed to load board: need a number for 'margin Y'", file=sys.stderr)
+sys.exit(3 if bad else 0)
+"""
+
+
+@pytest.fixture
+def locked_kicad(tmp_path: Path, monkeypatch) -> Path:
+    """A stand-in kicad-cli that refuses a board holding REFUSED, while another kicad-cli's lock file lies in the
+    temporary directory pcbc itself was given."""
+    lock = tmp_path / "shared" / "org.kicad.kicad" / "instances" / "kicad-cli-10.0"
+    lock.parent.mkdir(parents=True)
+    lock.touch(0o600)
+    monkeypatch.setenv("TMPDIR", str(tmp_path / "shared"))
+    cli = tmp_path / "kicad-cli"
+    cli.write_text(LOCKED_KICAD.format(python=sys.executable))
+    cli.chmod(0o755)
+    monkeypatch.setattr("pcbc.fab.kicad_cli", lambda: cli)
+    return cli
+
+
+def test_a_refused_line_is_quoted_kicad_s_reason_beside_another_kicad_cli(tmp_path: Path, locked_kicad: Path):
+    """CI job 160820350669: a bisected line was refused with "Invalid lock file" for its reason, the lock file being the
+    other half's probe's."""
+    from pcbc.core_probe import round_trip
+
+    lines = [f'Text("{word}", ({x}.0, 5.0), layer="F.SilkS")' for x, word in enumerate(("a", "b", "REFUSED", "d"), 1)]
+    d, cu, gr = _core(tmp_path, "\n".join(lines) + "\n")
+    refusals, rec = round_trip(d, cu, gr, PROBE_BASE.read_text(), name="probe")
+    assert refusals == ["layout.core.py:3: KiCad refuses to load the line (Failed to load board: need a number for 'margin Y')"], rec
+
+
+def test_the_other_kicad_cli_runs_that_overlap_keep_kicad_s_reason_too(tmp_path: Path, locked_kicad: Path):
+    """The DRC of the tool's variant builds (a process pool) and the review's exports and renders (a thread pool)."""
+    from pcbc.netcheck import kicad_drc
+    from pcbc.review import _run
+
+    pcb = tmp_path / "layout.kicad_pcb"
+    pcb.write_text("REFUSED")
+    with pytest.raises(RuntimeError, match="need a number for 'margin Y'"):
+        kicad_drc(pcb, locked_kicad)
+    assert "need a number for 'margin Y'" in _run([str(locked_kicad), "pcb", "render", str(pcb)])["stderr"]
+
+
+def test_the_environment_handed_to_kicad_cli_is_not_a_switch_the_stage_read(tmp_path: Path, monkeypatch):
+    """Copying the environment for `kicad-cli` stamps no `PCBC_*` switch: setting one the stage never asked for would
+    make it stale."""
+    from pcbc.fab import kicad_env
+    from pcbc.trace import tracing
+
+    monkeypatch.setenv("PCBC_NOT_READ", "1")
+    with tracing("route", tmp_path) as seen:
+        env = kicad_env(tmp_path)
+    assert env == {**os.environ, "TMPDIR": str(tmp_path)} and "PCBC_NOT_READ" not in seen.env
+
+
 @pytest.mark.kicad
 @pytest.mark.parametrize("name", ["blinky", "buck"])
 def test_every_gen_line_passes_kicad_s_reading_in_one_call(name: str, tmp_path: Path):

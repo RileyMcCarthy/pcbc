@@ -111,7 +111,9 @@ While a Check runs, E becomes:
 - `shim.banners` as today, each banner with its action button.
 - First, while a Sync waits for the owner's answer: "Sync waiting: its changes to KiCad's open project need your Apply
   or Discard" [Review]. D follows the selection, so another row hides the review; this line stays whatever is selected,
-  and Review brings the review back (the owner, 2026-12-26).
+  and Review brings the review back (the owner, 2026-12-26). While a request's Remove waits: "Remove waiting: a
+  request's removal of <subject> needs your Remove or Keep" [Review], whose Review selects the statement, with the
+  window widened to the whole file if its scope does not show it (the owner, 2026-12-28).
 - At most `ERRORS_SHOWN` rows. Anything beyond goes into one row, "and N more: Show all", which lists them in D.
 
 **C. Notebook, three tabs**
@@ -366,7 +368,10 @@ A request's set, add and remove go through the same Session methods as the butto
 - A request the window cannot read is answered "refused" with the reason. Nothing is dropped silently.
 - Sync Apply and a Remove confirm are owner-only: such a request sets `question` and answers `awaiting_owner`.
   One question waits at a time: when a newer one takes its place, the requests of the one before are answered
-  `superseded`.
+  `superseded`. `question` says who asked it and when, as its Activity row does (`asked_by`, `asked_at`).
+- A window that closes answers every request it has begun to answer and not finished: one queued, or waiting for the
+  owner, `refused`; one running, `cancelled`, since whether it finished is not known. A request it had not taken yet
+  is answered by the next window.
 
 **Accessibility**
 - Native controls only, so rows and cells are AXRow/AXCell and carry the full string even when the screen cuts it

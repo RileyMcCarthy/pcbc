@@ -260,7 +260,11 @@ the log of every press is `$TMPDIR/pcbc-kicad/<action>-<editor>.log`.
     **Record:** `OWNER/flat/buck/.pcbc/window/response/a-1.json` going from queued or running to done, the Activity
     row "by a-1", and the Check that follows. Then write a-2 with `"action": "remove", "key": "Net(EN)"` and the new
     closure: **Record** that a-2's answer is `awaiting_owner` and the detail pane asks "A request asks: Remove
-    Net EN, stated at buck.physics.star:N? …"; press **Keep**: a-2 is `declined`.
+    Net EN, stated at buck.physics.star:N? …". Select another row, then select SW in KiCad and press **Physics
+    window**: **Record** that the line "Remove waiting: a request's removal of Net EN needs your Remove or Keep" stays
+    at the top, and that its **Review** brings the question back, with the scope the whole file again. Press **Keep**:
+    a-2 is `declined`. Send the removal once more as a-3 and close the window without answering: **Record** that a-3 is
+    `refused`, "the window closed before the owner answered".
 31. **Sync rules' Apply is yours.** Press **Sync rules**. **Record:** the detail pane's list under "Sync rules will make
     these changes in KiCad's open project:", the warning below it that Ctrl+Z does not undo these changes and closing
     without saving does not discard them, naming the project's `.kicad_pro` (§37.19), and that nothing is pushed until
@@ -268,7 +272,8 @@ the log of every press is `$TMPDIR/pcbc-kicad/<action>-<editor>.log`.
     With the list waiting, select another row, then press **Physics window** in KiCad: **Record** that the line "Sync
     waiting: its changes to KiCad's open project need your Apply or Discard" stays at the top, and that its **Review**
     brings the list back. Send a request's `sync` (as in step 30, `"action": "sync"`), then press **Sync rules** again:
-    **Record** that the request's answer goes from `awaiting_owner` to `superseded`.
+    **Record** that the request's answer goes from `awaiting_owner` to `superseded`, and that Activity says "asked by
+    <id> at <time>: a newer Sync rules took its place before the owner answered" above the newer Sync's own row.
     **Discard** answers a request's sync `declined`.
 32. **Accessibility.** With Accessibility Inspector (Xcode > Open Developer Tool) on the window: **Record** that the
     Check button's identifier is `pcbc.action.check`, Requirements is an AXOutline whose rows (AXRow) carry each

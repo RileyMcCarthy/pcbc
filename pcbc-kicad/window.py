@@ -1203,8 +1203,11 @@ class PhysicsWindow(wx.Frame):
             self.er_body.ChangeValue("\n".join(errors))
             self.show_page("errors")
         elif action == "review":
-            self.show_page("sync")
-            self.refresh_page()
+            if self.doc["question"]["kind"] == "sync":
+                self.show_page("sync")
+                self.refresh_page()
+            else:
+                self.press("review")
         elif action == "locate":
             wx.CallAfter(self.on_locate)
 

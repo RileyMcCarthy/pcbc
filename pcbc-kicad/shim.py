@@ -1405,12 +1405,16 @@ ERRORS_SHOWN = 3
 
 
 def waiting(question):
-    """The attention list's row for a Sync the owner has not answered (docs/window-redesign.md §1 B), as `banners`'s
-    triples: the detail pane follows the selection, so another row hides the review; this row stays until Apply or
-    Discard, and its Review brings the review back."""
-    if question is None or question["kind"] != "sync":
+    """The attention list's row for a question the owner has not answered (docs/window-redesign.md §1 B), as `banners`'s
+    triples: the detail pane follows the selection, so another row hides the question; this row stays until
+    the answer, and its Review brings the question back."""
+    if question is None:
         return []
-    return [("sync.waiting", "Sync waiting: its changes to KiCad's open project need your Apply or Discard", "review")]
+    said = {
+        "sync": "Sync waiting: its changes to KiCad's open project need your Apply or Discard",
+        "remove": f"Remove waiting: a request's removal of {question.get('subject')} needs your Remove or Keep",
+    }[question["kind"]]
+    return [(f"{question['kind']}.waiting", said, "review")]
 
 
 def banners(show, editor, sheet_modified):

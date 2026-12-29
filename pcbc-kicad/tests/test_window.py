@@ -474,7 +474,7 @@ class FakeSession:
         pass
 
     def stop(self):
-        pass
+        self.stopped = True
 
     def pick(self, order, done):
         done(order + [["L1", "2"]], {"L1:2": "5V"}, None)
@@ -1087,6 +1087,29 @@ class TheWxWindow(unittest.TestCase):
         self.assertNotIn(said, attention_texts(w, self.wx))
         w.Destroy()
 
+    def test_a_requests_remove_says_it_waits_whatever_row_is_selected_and_review_asks_for_it_back(self):
+        """A request's Remove is asked on its statement's page, which another row hides: its attention line stays, and
+        its Review goes through the session, which knows whether the scope still shows the statement."""
+        q = {"kind": "remove", "key": "Net(EN)", "subject": "Net EN", "at": "buck.physics.star:26", "expect": "c", "requests": ["r-1"], "text": ""}
+        w = self.window(question=q)
+        said = shim.waiting(q)[0][1]
+        self.assertEqual((w.page, w.st_head.GetLabel(), w.st_no.IsShown(), attention_texts(w, self.wx)[0]), ("statement", "Net EN", True, said))
+        w.render(w.s.doc(question=q), {"tab": "requirements", "selected": "Net(SW)"})
+        w.render(w.s.doc(question=q))
+        self.assertEqual((w.st_head.GetLabel(), w.st_no.IsShown(), attention_texts(w, self.wx)[0]), ("Net SW", False, said))
+        review = w.attention_box.GetChildren()[0].GetSizer().GetChildren()[1].GetWindow()
+        self.assertEqual(review.GetLabel(), "Review")
+        review.Command(self.wx.CommandEvent(self.wx.wxEVT_BUTTON, review.GetId()))
+        self.assertEqual([r["action"] for r in w.s.requests], ["review"])
+        w.render(w.s.doc(question=None))
+        self.assertNotIn(said, attention_texts(w, self.wx))
+        w.Destroy()
+
+    def test_closing_the_window_stops_its_engine(self):
+        w = self.window()
+        w.Close()
+        self.assertTrue(w.s.stopped, "the engine's stop answers the requests still open")
+
     def test_every_control_an_agent_drives_is_named_for_accessibility(self):
         """§5 Accessibility: each id on its control's native view and on the element AX clients see for it (a
         button's or a text field's cell; read back through the Objective-C runtime on macOS), and its label as the
@@ -1585,7 +1608,8 @@ class TheEngine(unittest.TestCase):
         """The GUI pass of 0e81739 (2026-12-05): a second Sync replaced the list the first waited on, and the first's
         request stayed `awaiting_owner` for good. One question waits at a time; the requests of one a newer replaces are
         answered `superseded`, and the owner's Apply answers the newer's alone. A Sync that has nothing to push replaces
-        an older list too, but no request's Remove."""
+        an older list too, but no request's Remove. Activity names the one replaced by who asked it and when, and says
+        it before the newer's own row, so its last row is what still waits (the GUI pass of d6ba763, 2026-12-26)."""
         self.s.dispatch({"action": "window", "id": "w-1", "editor": "pcb", "scope": shim.empty_scope()})
         self.idle()
         self.s.dispatch({"action": "sync", "id": "y-1"})
@@ -1597,7 +1621,10 @@ class TheEngine(unittest.TestCase):
         self.idle()
         self.assertEqual((self.answer("y-1")["state"], self.answer("y-1")["said"]), ("superseded", "a newer Sync rules took its place before the owner answered"))
         self.assertEqual(self.s.question["requests"], ["y-2"])
-        self.assertIn({"by": "window", "action": "Sync rules", "result": self.answer("y-1")["said"]}, [{k: a[k] for k in ("by", "action", "result")} for a in self.s.activity])
+        first, replaced, newer = self.s.activity[-3:]
+        self.assertEqual([(a["by"], a["action"]) for a in (first, replaced, newer)], [("y-1", "Sync rules"), ("window", "Sync rules"), ("y-2", "Sync rules")])
+        self.assertEqual(replaced["result"], f"asked by y-1 at {first['at']}: a newer Sync rules took its place before the owner answered")
+        self.assertEqual((self.s.question["asked_by"], self.s.question["asked_at"]), ("y-2", newer["at"]))
         self.s.dispatch({"action": "answer", "id": "owner-1", "kind": "sync", "yes": True})
         self.until(lambda: (self.answer("y-2") or {}).get("state") == "done", "Apply was not done")
         self.idle()
@@ -1624,6 +1651,72 @@ class TheEngine(unittest.TestCase):
         self.s.dispatch({"action": "sync", "id": "y-6"})
         self.waits("y-6")
         self.assertEqual((self.answer("r-1")["state"], self.runs("spec remove")), ("superseded", []))
+        self.assertEqual([(a["by"], a["action"]) for a in self.s.activity[-2:]], [("window", "Remove"), ("y-6", "Sync rules")])
+
+    def test_review_brings_back_a_requests_remove_whatever_the_scope(self):
+        """A request's Remove waits while the owner looks at another net: its attention line stays, and Review widens
+        the window to the whole file again, its statement selected. Only the owner's window reviews."""
+        self.s.dispatch({"action": "window", "id": "w-1", "editor": "pcb", "scope": shim.empty_scope()})
+        self.idle()
+        self.s.dispatch({"action": "remove", "id": "r-1", "key": "Net(EN)", "expect": self.s.doc["closure"]})
+        self.waits("r-1")
+        self.idle()
+        self.assertIn("remove.waiting", self.attention())
+        self.s.dispatch({"action": "window", "id": "w-2", "editor": "pcb", "scope": {**shim.empty_scope(), "nets": ["SW"]}})
+        self.idle()
+        self.assertNotIn("Net(EN)", [r["key"] for r in self.s.doc["requirements"]])
+        self.assertIn("remove.waiting", self.attention())
+        self.s.dispatch({"action": "review", "id": "owner-1"})
+        self.idle()
+        self.assertEqual((shim.whole_file(self.s.scope), self.s.ui["selected"]), (True, "Net(EN)"))
+        self.assertIn("Net(EN)", [r["key"] for r in self.s.doc["requirements"]])
+        self.assertNotIn("review", shim.ACCEPTS)
+        self.s.dispatch({"action": "answer", "id": "owner-2", "kind": "remove", "yes": False})
+        self.assertEqual(self.answer("r-1")["state"], "declined")
+        self.assertNotIn("remove.waiting", self.attention())
+
+    def test_a_run_taken_from_the_queue_is_running_at_once(self):
+        """Between leaving the queue and being said to run, a run was neither: the engine looked idle, and a Cancel was
+        refused, "nothing is running"."""
+        s = session.Session(NoKiCad(), self.project, "buck", self.pcbc, env=self.env)
+        s.queued.append({"action": "check", "requests": ["c-1"], "by": "c-1", "why": "request c-1"})
+        self.assertEqual(s._take()["requests"], ["c-1"])
+        self.assertFalse(s.idle())
+        s.dispatch({"action": "cancel", "id": "x-1"})
+        self.assertEqual((self.answer("x-1")["state"], s.cancel.is_set()), ("done", True))
+
+    def closed(self, rid):
+        a = self.answer(rid)
+        return a["state"], a["said"]
+
+    def test_a_window_that_closes_answers_the_question_that_waits(self):
+        """A window closed on a waiting question left its request `awaiting_owner` for good, and an agent beside the
+        owner polls that file. A request answered for good keeps its answer."""
+        self.s.dispatch({"action": "window", "id": "w-1", "editor": "pcb", "scope": shim.empty_scope()})
+        self.idle()
+        self.s.dispatch({"action": "remove", "id": "r-1", "key": "Net(EN)", "expect": self.s.doc["closure"]})
+        self.waits("r-1")
+        self.idle()
+        self.s.stop()
+        self.assertEqual(self.closed("r-1"), ("refused", "the window closed before the owner answered"))
+        self.assertEqual(self.answer("w-1")["state"], "done")
+
+    def test_a_window_that_closes_answers_what_runs_and_what_is_queued(self):
+        """The same for a Check that runs and a Sync queued behind it; the Check's own end, if it comes before the
+        process ends, is still its answer, and a run begun after the close says no more than that it began."""
+        self.env["FAKE_SLEEP"] = "2"
+        self.s.dispatch({"action": "check", "id": "c-1"})
+        self.until(lambda: os.path.exists(os.path.join(self.project, "child.pid")), "pcbc never started")
+        self.s.dispatch({"action": "sync", "id": "y-1"})
+        self.assertEqual([self.answer(r)["state"] for r in ("c-1", "y-1")], ["running", "queued"])
+        self.s.queued.clear()
+        self.s.stop()
+        self.assertEqual(self.closed("c-1"), ("cancelled", "the window closed while it ran: whether it finished is not known"))
+        self.assertEqual(self.closed("y-1"), ("refused", "the window closed before it ran"))
+        self.s.answer("y-1", "running", "sync running")
+        self.assertEqual(self.answer("y-1")["state"], "cancelled")
+        self.s.answer("c-1", "done", "the Check's own end")
+        self.assertEqual(self.closed("c-1"), ("done", "the Check's own end"))
 
     def test_apply_pushes_the_list_it_was_pressed_on(self):
         """Apply pressed on one Sync's list while a newer Sync runs pushes the list the owner read, never the newer's;

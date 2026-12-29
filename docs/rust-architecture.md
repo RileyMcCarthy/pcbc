@@ -8413,6 +8413,8 @@ owner while the window is open (docs/window-redesign.md §5, as built in §37.17
   `question`; the owner's Remove or Keep, Apply or Discard answers them (`done` or `declined`). No request file can.
   A newer question takes an unanswered one's place, and the requests of the one before are answered `superseded`: the
   removal or the live changes they waited on were not made, and that question will not be asked again.
+- **The window closing** answers each request it had not finished: `refused` for one queued or waiting for the owner,
+  which did nothing; `cancelled` for one that was running, whose files say what it did.
 - **Ids** (the accessibility identifiers, on the element AX clients see): pcbc.action.check, .sync, .add;
   pcbc.scope.whole; pcbc.filter; pcbc.attention.N and .N.action; pcbc.requirements, pcbc.findings,
   pcbc.findings.from, pcbc.activity; pcbc.detail.value, .source, .use_source, .set, .gap, .remove_field, .revert,
@@ -11045,8 +11047,27 @@ Under `heavy.py`, one run at a time, on the committed tree:
   tests, all pass but the one skipped. Seen in KiCad the same day on d6ba763: the line, Review, `superseded`, Discard
   and Apply, by CHECKLIST.md step 31 (CHECKLIST.results.md "Sixth pass"). Pressing Apply while a newer Sync runs is held
   by the test only.
-- A request's Remove is hidden the same way by another row, and no line says that it waits; its question shows again on
-  its statement's page. A window closed while a question waits leaves that question's requests `awaiting_owner`.
+- Three faults the fix above left, fixed on 2026-12-28:
+  - A request's Remove was hidden the same way by another row, with no line saying that it waits. It has its line now,
+    and its Review selects the statement, with the window widened to the whole file if its scope does not show it
+    (`Session._on_review`; `test_review_brings_back_a_requests_remove_whatever_the_scope`,
+    `test_a_requests_remove_says_it_waits_whatever_row_is_selected_and_review_asks_for_it_back`).
+  - In Activity a replaced question's row came after the row of the one that replaced it and did not say whose it was,
+    so the last row read as if the list that waits had been replaced. It comes before, and says who asked it and when:
+    "asked by r-1 at 14:02:07: a newer Sync rules took its place before the owner answered"
+    (`test_a_question_a_newer_one_replaces_answers_its_requests_superseded`).
+  - A window closed while a question waited left its requests `awaiting_owner`, and one closed on a run or a queue left
+    those `running` or `queued`. `Session.stop` answers each now (`CLOSED`), and a write says `queued` until it runs
+    (`test_a_window_that_closes_answers_the_question_that_waits`,
+    `test_a_window_that_closes_answers_what_runs_and_what_is_queued`). A window killed outright answers nothing.
+  - Found with them: a run left the queue before it was said to run, so for a moment the engine looked idle and a
+    Cancel was refused, "nothing is running". It is running as it leaves the queue (`Session._take`;
+    `test_a_run_taken_from_the_queue_is_running_at_once`), and its `queued` answer is written before the worker can
+    take it.
+
+  Each part undone in a scratch copy fails its test (11 of 11). The plugin's suite with `PCBC_LIVE=1` under `heavy.py`,
+  on the owner's Mac (KiCad 10.99): 185 tests, all pass but the one skipped. Seen in KiCad on 2026-12-29 on f67dac9,
+  by CHECKLIST.md steps 30 and 31 (CHECKLIST.results.md "Seventh pass"); the Cancel is held by the test only.
 - On KiCad 10.99 any DRC drops CHECKLIST step 14's seeded exclusion: 10.99 no longer reports C_OUT1's
   library-footprint issue. On 10.99 the step needs a seed on a violation it still reports.
 - §34.3's text is not rewritten beyond §34.3.5 and §34.6; direction §8's wording is not touched.

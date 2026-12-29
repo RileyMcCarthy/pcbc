@@ -377,3 +377,31 @@ as before. Step 31 passes.
 
 Seen: in Activity the replaced Sync's row comes after the row of the Sync that replaced it, in the same second, and
 does not say whose it was. So the last row reads "a newer Sync rules took its place" while the newest list still waits.
+
+## Seventh pass, a waiting Remove and a closing window (§37.17 Open): f67dac9 on 2026-12-29
+
+PR #14's plugin at f67dac9 in the plugin folder, and the sixth pass's `pcbc` at `~/.cargo/bin` (the PR changes no Rust).
+KiCad 10.99.0-6353-g0ef63a79e8 on owner/flat/buck, driven by full-screen clicks, with the requests written as files.
+Afterwards the scratch projects (199 files) were byte-identical to their manifest, and KiCad's preferences and the
+plugin folder were as before. Steps 30's Remove and 31's `superseded` pass as they now read.
+
+- **30, the waiting line** A request's `remove` of Net(EN) (a-2): `awaiting_owner` in 0.3 s, "Remove waiting: a request's
+  removal of Net EN needs your Remove or Keep" at the top with **Review** beside it, and "A request asks: Remove Net EN,
+  stated at buck.physics.star:26?" in the detail pane. With Rail 5V selected the pane showed that row and the line
+  stayed. With L1's SW pad selected on the board, P gave "Scope: nets SW; pads L1:1", which has no Net EN row, and the
+  line stayed.
+- **30, Review** The scope the whole file again, Net EN selected, its question back. Activity: "Scope: whole file, to show
+  Net(EN)". **Keep**: a-2 `declined`, "the owner kept Net(EN)", the line gone, `buck.physics.star` byte-identical.
+- **31, superseded** The window's Sync rules, a request's `sync` (r-1), then the window's again. Activity, in order: the
+  owner's row at 01:19:34; "asked by owner at 01:19:34: a newer Sync rules took its place before the owner answered";
+  r-1's row at 01:19:39; "asked by r-1 at 01:19:39: …"; the owner's row at 01:19:48, last, the list that waits. r-1 went
+  to `superseded`. A `remove` (a-3) sent then took that list's place the same way, "a newer Remove took its place".
+- **30, closing on a question** The window closed with a-3 waiting: a-3 `refused`, "the window closed before the owner
+  answered".
+- **Closing on a run and a queue** A `check` (c-3) at step 6 of 10 with a `sync` (y-3) behind it, "queued: Sync (request
+  y-3)" in the run strip: as the window closed, c-3 went to `cancelled`, "the window closed while it ran: whether it
+  finished is not known", and y-3 to `refused`, "the window closed before it ran". No pcbc or kicad-cli was left
+  running seconds later. A `sync` written after an earlier close (y-1) was answered `refused` by the next window.
+
+Not tried: Cancel in the moment a run leaves the queue, which no hand can time (`test_window.py` holds it), and a
+window killed outright.

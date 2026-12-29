@@ -42,6 +42,12 @@ GONE_S = 5.0
 ACTIVITY_KEPT = 500
 # What each kind of question to the owner is called where the window says it.
 ASKED = {"sync": "Sync rules", "remove": "Remove"}
+# What a request not yet answered for good is answered when the window closes, by the state its last answer gave.
+CLOSED = {
+    "queued": ("refused", "the window closed before it ran"),
+    "running": ("cancelled", "the window closed while it ran: whether it finished is not known"),
+    "awaiting_owner": ("refused", "the window closed before the owner answered"),
+}
 STOPS = (shim.Stop, Refused, Unanswered)
 
 
@@ -276,6 +282,8 @@ class Session:
         self.read_pending = False
         self.look_pending = False
         self.started = False
+        self.closed = False
+        self.unfinished = {}
         self.reading = 0
         # Whether this pcbc names its phases as it runs (`verify --progress`), asked once, at the first Check.
         self.progress = None
@@ -504,11 +512,13 @@ class Session:
 
     def note(self, by, action, result, took=None, line=None):
         """An Activity row (§1 C): one per press, request, write, refusal or stop; also the window's log line (`line`,
-        else the row's words), which KiCad's status bar shows last when the window ends."""
+        else the row's words), which KiCad's status bar shows last when the window ends. The row."""
         with self.lock:
-            self.activity.append({"at": _now(), "by": by, "action": action, "result": result, "took": took})
+            row = {"at": _now(), "by": by, "action": action, "result": result, "took": took}
+            self.activity.append(row)
             del self.activity[:-ACTIVITY_KEPT]
         print(line or (f"{action} ({by}): {result}" + (f" [{took}]" if took else "")), flush=True)
+        return row
 
     def say_once(self, tick, text):
         """A failure of a timer's work (the look at KiCad, the state file): said when it begins or changes, not again
@@ -524,35 +534,61 @@ class Session:
             self.note("window", tick, said, line=said)
 
     def answer(self, rid, state, said, facts=()):
-        try:
-            respond(self.project, rid, state, said, facts, self.seq)
-        except shim.Stop as e:
-            self.say_once("response", str(e))
+        """A request's answer. One that is not its last is kept in `unfinished` until its last, and once the window
+        has closed (`stop`) it is `CLOSED`'s instead: no request waits on a window that is no more."""
+        with self.lock:
+            if state not in CLOSED:
+                self.unfinished.pop(rid, None)
+            elif self.closed:
+                state, said = CLOSED[state]
+            else:
+                self.unfinished[rid] = state
+            try:
+                respond(self.project, rid, state, said, facts, self.seq)
+            except shim.Stop as e:
+                self.say_once("response", str(e))
 
     # The one question that waits for the owner: Sync's Apply or Discard, or a request's Remove or Keep.
 
-    def _ask(self, question, said, plan=None):
-        """`question` put to the owner, its requests answered `awaiting_owner` with `said`; `plan` is the Sync plan its
-        Apply pushes. One question waits at a time, so one still unanswered gives way to it."""
-        self._replace(question, plan, question["kind"])
+    def _ask(self, question, by, action, said, took=None, plan=None):
+        """`question` put to the owner: its Activity row (`by`, `action`, `said`, `took`), its requests answered
+        `awaiting_owner` with `said`; `plan` is the Sync plan its Apply pushes. One question waits at a time, so one
+        still unanswered gives way to it, its row before this one's. The question keeps who asked it and when, as its
+        row says them (`asked_by`, `asked_at`), so the row of one that replaces it names it."""
+        with self.lock:
+            self._supersede(question["kind"])
+            row = self.note(by, action, said, took)
+            self.question, self.pending_sync = {**question, "asked_by": row["by"], "asked_at": row["at"]}, plan
         for r in question["requests"]:
             self.answer(r, "awaiting_owner", said)
 
-    def _ask_sync(self, r, requests, said):
-        self._ask({"kind": "sync", "intro": shim.SYNC_INTRO, "lines": r.lines, "warning": shim.apply_warning(r.stem), "requests": requests, "notes": r.notes}, said, r)
+    def _ask_sync(self, r, requests, by, action, said, took):
+        self._ask({"kind": "sync", "intro": shim.SYNC_INTRO, "lines": r.lines, "warning": shim.apply_warning(r.stem), "requests": requests, "notes": r.notes}, by, action, said, took, r)
 
-    def _replace(self, question, plan, by):
-        """What waits for the owner made `question` (None: nothing), by a newer `by`. The requests of the question it
-        replaces are answered `superseded`, so none waits for an answer the owner can no longer give."""
+    def _supersede(self, kind):
+        """The question that waits, if any, is over: a newer one of `kind` takes its place. Its requests are answered
+        `superseded`, so none waits for an answer the owner can no longer give."""
         with self.lock:
-            old = self.question
-            self.question, self.pending_sync = question, plan
-        if old is None:
+            q = self.question
+            self.question, self.pending_sync = None, None
+        if q is None:
             return
-        said = f"a newer {ASKED[by]} took its place before the owner answered"
-        self.note("window", ASKED[old["kind"]], said)
-        for r in old["requests"]:
+        said = f"a newer {ASKED[kind]} took its place before the owner answered"
+        self.note("window", ASKED[q["kind"]], f"asked by {q['asked_by']} at {q['asked_at']}: {said}")
+        for r in q["requests"]:
             self.answer(r, "superseded", said)
+
+    def _bring_in(self, key, by):
+        """The scope widened to the whole file when it does not show the statement `key` a request's Remove asks about,
+        so the owner sees what he is asked. On the read thread, as the rows are read there."""
+        if shim.find(self.doc or self.document(), key)[0] is None:
+            self.scope = shim.empty_scope()
+            self.refresh()
+            self.note(by, "Physics window", f"{shim.scope_line(self.scope)}, to show {key}")
+
+    def _show_statement(self, key):
+        self.ui.update(tab="requirements", selected=key)
+        self.document(move={"tab": "requirements", "selected": key})
 
     # The threads.
 
@@ -568,6 +604,12 @@ class Session:
         self.watch_kicad()
 
     def stop(self):
+        """The window has closed: each request not yet answered for good is answered now (`CLOSED`), and the IPC thread
+        ends."""
+        with self.lock:
+            self.closed = True
+            for rid, state in list(self.unfinished.items()):
+                self.answer(rid, state, "")
         self.ipc.stop()
 
     def _work_loop(self):
@@ -575,7 +617,7 @@ class Session:
             with self.work_ready:
                 while not self.queued:
                     self.work_ready.wait()
-                item = self.queued.pop(0)
+                item = self._take()
             self._run(item)
 
     def _read_loop(self):
@@ -737,8 +779,8 @@ class Session:
                 self.queued.append(same)
             if rid:
                 same["requests"].append(rid)
+            self.answer(rid, "queued", f"{action} queued" + (" after the running " + self.busy["action"] if self.busy else ""))
             self.work_ready.notify()
-        self.answer(rid, "queued", f"{action} queued" + (" after the running " + self.busy["action"] if self.busy else ""))
         if not self.started and now:
             self.run_queued()
         else:
@@ -750,7 +792,7 @@ class Session:
             with self.work_ready:
                 if not self.queued:
                     return
-                item = self.queued.pop(0)
+                item = self._take()
             self._run(item)
 
     def _on_cancel(self, request, rid, by):
@@ -882,15 +924,10 @@ class Session:
                 self.answer(rid, "refused", f"no statement has the key {key}")
                 return
             if by != "owner":
-                if shim.find(self.doc or self.document(), key)[0] is None:
-                    self.scope = shim.empty_scope()
-                    self.refresh()
-                    self.note(by, "Physics window", f"{shim.scope_line(self.scope)}, to show {key}")
-                self.note(by, "Remove", f"{key}: waiting for the owner's Remove or Keep")
+                self._bring_in(key, by)
                 self._ask({"kind": "remove", "key": key, "subject": entry["subject"], "at": entry["at"], "expect": request["expect"],
-                           "requests": [rid], "text": shim.remove_text(entry)}, f"Remove {key} waits for the owner")
-                self.ui.update(tab="requirements", selected=key)
-                self.document(move={"tab": "requirements", "selected": key})
+                           "requests": [rid], "text": shim.remove_text(entry)}, by, "Remove", f"{key}: waiting for the owner's Remove or Keep")
+                self._show_statement(key)
                 return
 
             def verb():
@@ -905,6 +942,19 @@ class Session:
 
     def _on_accept(self, request, rid, by):
         self._write(lambda: ("Accept the circuit", shim.record_command(self.pcbc, self.project), "spec record", None), rid, by)
+
+    def _on_review(self, request, rid, by):
+        """The attention line's Review of a request's Remove: the statement it asks about is brought back. The owner's
+        alone, as the answer is."""
+        q = self.question
+        if q is None or q["kind"] != "remove":
+            return
+
+        def job():
+            self._bring_in(q["key"], by)
+            self._show_statement(q["key"])
+
+        self._reading(lambda: self._guard(job))
 
     def _on_answer(self, request, rid, by):
         """The owner's answer to a question (Apply or Discard Sync's list, Remove or Keep a request's removal); only
@@ -921,13 +971,13 @@ class Session:
         yes = bool(request.get("yes"))
         if q["kind"] == "sync":
             if yes:
+                for r in q["requests"]:
+                    self.answer(r, "queued", "apply queued")
                 with self.work_ready:
                     self.queued.insert(0, {"action": "apply", "plan": plan, "requests": q["requests"], "by": by, "why": "Apply pressed"})
                     self.work_ready.notify()
                 if not self.started:
-                    with self.work_ready:
-                        item = self.queued.pop(0)
-                    self._run(item)
+                    self._run(self._take())
                 else:
                     self.document()
             else:
@@ -992,6 +1042,7 @@ class Session:
             self.answer(rid, "done", said, shim.facts_said(doc))
             self._enqueue("check", None, by, f"after the write: {label}")
 
+        self.answer(rid, "queued", "write queued")
         self._reading(lambda: self._guard(job))
 
     # The work thread's items: Check, Sync rules and its Apply.
@@ -1016,17 +1067,25 @@ class Session:
 
         return on_step
 
-    def _run(self, item):
-        action = item["action"]
-        n = {"check": len(flows.CHECK_STEPS), "sync": len(flows.SYNC_STEPS), "apply": len(flows.SYNC_STEPS)}[action]
+    def _take(self):
+        """The first queued item, running (`busy`) from the moment it leaves the queue: between the two the engine would
+        look idle, and a Cancel would find nothing to cancel."""
         with self.lock:
+            item = self.queued.pop(0)
+            action = item["action"]
+            n = {"check": len(flows.CHECK_STEPS), "sync": len(flows.SYNC_STEPS), "apply": len(flows.SYNC_STEPS)}[action]
             self.cancel = flows.Cancel()
             self.busy = {"request": item["requests"][0] if item["requests"] else None, "action": action, "step": 0, "of": n, "name": "", "last_ms": None,
                          "cancellable": action != "apply", "t0": time.monotonic(), "by": item["by"], "why": item["why"]}
+            return item
+
+    def _run(self, item):
+        """An item `_take` took, run to its end."""
+        action = item["action"]
         for r in item["requests"]:
             self.answer(r, "running", f"{action} running")
         t0 = time.perf_counter()
-        on_step = self._steps(item, action, n)
+        on_step = self._steps(item, action, self.busy["of"])
         label = {"check": "Check", "sync": "Sync rules", "apply": "Sync rules · Apply"}[action]
         try:
             getattr(self, f"_run_{action}")(item, on_step, t0)
@@ -1083,12 +1142,11 @@ class Session:
         took = _took(time.perf_counter() - t0)
         if r.lines:
             said = f"{r.summary}; {len(r.plan['lines'])} live change(s) wait for your Apply"
-            self.note(item["by"], "Sync rules", said, took)
-            self._ask_sync(r, item["requests"], said)
+            self._ask_sync(r, item["requests"], item["by"], "Sync rules", said, took)
             return
         with self.lock:
             if self.question is not None and self.question["kind"] == "sync":
-                self._replace(None, None, "sync")
+                self._supersede("sync")
         said = "; ".join([r.summary] + r.notes + (["nothing to push"] if shim.open_in_kicad(r.doc) else []))
         self.note(item["by"], "Sync rules", said, took)
         self.last = {"action": "sync", "request": self.busy.get("request"), "ok": bool(r.doc.get("ok")), "said": said, "ended": _now(), "timing_ms": r.timing_ms, "changes": []}
@@ -1101,9 +1159,7 @@ class Session:
         self.refresh()
         took = _took(time.perf_counter() - t0)
         if not pushed and fresh.lines:
-            said = "; ".join(fresh.notes)
-            self.note(item["by"], "Sync rules · Apply", said, took)
-            self._ask_sync(fresh, item["requests"], said)
+            self._ask_sync(fresh, item["requests"], item["by"], "Sync rules · Apply", "; ".join(fresh.notes), took)
             return
         said = "; ".join([f"pushed {', '.join(fresh.pushed) or 'nothing'}"] + fresh.notes)
         self.note(item["by"], "Sync rules · Apply", said, took)

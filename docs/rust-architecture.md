@@ -11066,8 +11066,8 @@ Under `heavy.py`, one run at a time, on the committed tree:
     take it.
 
   Each part undone in a scratch copy fails its test (11 of 11). The plugin's suite with `PCBC_LIVE=1` under `heavy.py`,
-  on the owner's Mac (KiCad 10.99): 185 tests, all pass but the one skipped. Not yet seen in KiCad: CHECKLIST.md steps
-  30 and 31 say what to look at.
+  on the owner's Mac (KiCad 10.99): 185 tests, all pass but the one skipped. Seen in KiCad on 2026-12-29 on f67dac9,
+  by CHECKLIST.md steps 30 and 31 (CHECKLIST.results.md "Seventh pass"); the Cancel is held by the test only.
 - On KiCad 10.99 any DRC drops CHECKLIST step 14's seeded exclusion: 10.99 no longer reports C_OUT1's
   library-footprint issue. On 10.99 the step needs a seed on a violation it still reports.
 - §34.3's text is not rewritten beyond §34.3.5 and §34.6; direction §8's wording is not touched.

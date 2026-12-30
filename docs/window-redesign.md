@@ -114,6 +114,9 @@ While a Check runs, E becomes:
   and Review brings the review back (the owner, 2026-12-26). While a request's Remove waits: "Remove waiting: a
   request's removal of <subject> needs your Remove or Keep" [Review], whose Review selects the statement, with the
   window widened to the whole file if its scope does not show it (the owner, 2026-12-28).
+- After a push that changed what KiCad's router reads, an Apply's or a Set's: "Before routing, press OK in File > Board
+  Setup or reopen the PCB editor: KiCad's router does not use the new rules until then" [Done] (the owner, 2026-12-30).
+  KiCad's API does not say when Board Setup was OKed, so the line stays until Done, or until the PCB editor closes.
 - At most `ERRORS_SHOWN` rows. Anything beyond goes into one row, "and N more: Show all", which lists them in D.
 
 **C. Notebook, three tabs**

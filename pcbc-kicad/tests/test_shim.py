@@ -386,6 +386,20 @@ class TheSync(unittest.TestCase):
         # With nothing to change nothing is asked, so the notes alone are listed, and no warning.
         self.assertEqual(shim.sync_list({"lines": [], "kept": ["x"]}, "buck"), ["not pushed: x"])
 
+    def test_a_push_leaves_the_router_on_its_old_rules_unless_only_severities_changed(self):
+        """The GUI pass of ff1259c (2026-12-29): after Apply, SW and VIN routed at the board's minimums until Board
+        Setup's OK or a reopened PCB editor. What was pushed counts, not what was planned: a refused call changed
+        nothing."""
+        none, minimum = {"minimums": {}}, {"minimums": {"min_clearance": 127000}}
+        for plan, pushed, stale in (
+            (none, ["SetNetClasses"], True),
+            (none, ["SetNetClassAssignments"], True),
+            (minimum, ["SetBoardDesignRules"], True),
+            (none, ["SetBoardDesignRules"], False),
+            (minimum, [], False),
+        ):
+            self.assertEqual(shim.router_stale(plan, pushed), stale, (plan, pushed))
+
     def test_the_apply_warning_says_discard_changes_does_not_take_a_sync_back(self):
         """Bug 3 of the GUI pass (§37.19): KiCad saves the project's settings as the PCB editor closes, Discard
         Changes included, so the owner reads that before Apply, with the file named. The Sync review shows it in a

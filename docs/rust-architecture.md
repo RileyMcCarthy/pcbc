@@ -8763,7 +8763,14 @@ fails; MaD_Edge's copy flags no clearance before or after.
    That save comes on every close of the PCB editor too: `PCB_EDIT_FRAME::doCloseWindow` calls
    `SaveProjectLocalSettings`, which ends in `SaveProject`, after the save prompt whatever its answer
    (`pcb_edit_frame.cpp:1843-1846` at `0ef63a79e8`). Discard Changes discards the board's edits only (§37.19).
-   Whether the router takes a changed class width at once is *unverified* (P1).
+   A project whose `.kicad_prl` an older KiCad wrote is the exception: that close skips the save (§37.19).
+   The router does not take a changed class width at once (GUI, 2026-12-29, CHECKLIST.results.md "Eighth pass"): after
+   Apply, SW and VIN on buck route at the board's minimum width and clearance, 0.127 mm, until Board Setup's OK or a
+   reopened PCB editor; then at their `pcbc:*` widths. The API's change does not rebuild KiCad's DRC engine, where the
+   router reads them, and no API call does. So after a push of a class, a pattern or a minimum the window says what to
+   do before routing (`shim.router_stale`, `ROUTER_NOTE`): in the action's Activity row and its request's answer, and in
+   an attention line that stays until its Done or until the PCB editor closes. A Set pushes the `pcbc:*` classes with no
+   Apply (§34.3.4), so it says so too. The line is lost if the window is closed first.
 
    **A `pcbc:<net>` class sets the router's width on its net, lower or higher than the owner's class gave.** It is
    the physics' least width, and it stands ahead of his classes, so on buck kicad-r1 VIN goes from `Power`'s 1 mm to
@@ -9929,7 +9936,7 @@ findings bind it (§34.15): no `SetCustomDesignRules`, no exclusion pushed throu
 | 8. On a copy of `MaD_Edge.kicad_pro` (closed), after `compile --write-rules`, his classes, patterns, exclusions, severities no laxer and the five unowned minimums value-equal, every other change in `project_writes` | `r/edge/measure.py` on a copy of `Hardware/EdgeBoard/KiCad` with a DRC and an ERC exclusion seeded and `spec init`'s physics file (jlcpcb_2l_1oz) plus a Path with current on +5V: `Power` and `Default` value-equal, all 23 patterns kept, both exclusions and the whole `erc` section equal, every severity not written equal and every one written laxer before, `min_connection`, `min_groove_width`, `min_microvia_diameter`, `min_microvia_drill` and `min_resolved_spokes` equal; the 30 writes (7 minimums, 23 severities) rebuild the file from the original exactly. No `pcbc:*` class is written there: init's physics leaves 181 nets without a voltage, so compile derives no width (`net.volts_not_derived`); the class beside an owner pattern that is the bare net name is held by item 11 and `compile_writes_only_its_namespace_into_an_owners_project` (`SW` and `5V` his, `^SW$` pcbc's) |
 | 9. A rule hand-added outside the block survives byte-equal; a reverted block and a hand edit inside each give `rules.block_changed` and are rewritten | `rules_outside_the_block_survive_and_a_changed_block_is_rewritten` (rules before and after the block kept byte for byte, the block moved last; the older block written back over a later one, and an edge clearance edited inside, each one `rules.block_changed` and the file the last write's again); the block's unit tests |
 | 10. Canary cases: the Under region drawn at the pose counted; deleted, and the part moved 1 mm, named unchecked; part proving, ratings and circuit needs named | `the_canary_counts_an_under_region_only_with_its_area_at_the_pose` on c3_usb kicad-r1 (corners by hand from U1 at (112.5, 91)): drawn, 8 of 16 and no `under.area`; no area, U1 moved 1 mm, an area letting pads in, an area 1 mm off, an area 0.01 mm off: 7 of 16, `Under not drawn: U1`, and `under.area` with the corners to draw |
-| 11. A `pcbc:<net>` class and an owner class on one net: which width the router and DRC take recorded; a `pcbc:*` priority below every owner class's wins; on a bare-name owner pattern compile's own text matches only that net and leaves his | `r/nc/probe.py` on the pin (§34.5): priority -1 wins (28 markers at its 1 mm), 100 loses; `^SW$` matches SW, `^S$` and `^S` nothing; the owner's `SW → Switch` untouched. KiCad's DRC takes no class's track width; the router's is a GUI question, P1's checklist (not run: no GUI) |
+| 11. A `pcbc:<net>` class and an owner class on one net: which width the router and DRC take recorded; a `pcbc:*` priority below every owner class's wins; on a bare-name owner pattern compile's own text matches only that net and leaves his | `r/nc/probe.py` on the pin (§34.5): priority -1 wins (28 markers at its 1 mm), 100 loses; `^SW$` matches SW, `^S$` and `^S` nothing; the owner's `SW → Switch` untouched. KiCad's DRC takes no class's track width; the router's is a GUI question, P1's checklist (run 2026-12-29: `pcbc:*`'s, once Board Setup's OK or a reopened PCB editor has rebuilt the DRC engine, §34.5) |
 | 12. A fresh run on a project in a git repository leaves `git status --porcelain` empty apart from files the owner wrote | `pcbc_leaves_git_status_clean_but_for_what_it_was_asked_to_write`: after fast verify, check and compile, status empty (the cache and the record under the self-ignoring `.pcbc/`); after `compile --write-rules`, exactly ` M buck.kicad_dru` and ` M buck.kicad_pro`, the two project files the owner asked compile to write |
 | Green | `cargo test --workspace` 907 passed, 0 failed, 48 ignored (one the untracked `draw_scale.rs`); `cargo clippy --workspace --all-targets -- -D warnings` clean; `every_emitted_code_is_explained` holds both ways. Slow tier on the pin (`cargo test -p pcbc-verify -p pcbc-ext -p pcbc-cli -p pcbc-kicad -- --ignored`, the app's kicad-cli): `slow.rs` 15 of 15 (the tampers 80 of 80 with the narrowed drift, the 42 parity probes, tamper kind 8), mutations 2 of 2, `kat_rules.rs` 9 of 9, the circuit recordings 2 of 2, the CLI's two |
 
@@ -11028,7 +11035,13 @@ Under `heavy.py`, one run at a time, on the committed tree:
   by an accessibility read in place of Accessibility Inspector ("Fourth pass"). Still not run: 7.3 and 7.4 (Discard,
   Apply and Board Setup after each), 8, 11, 23's schematic and Findings jumps and 27.1 (31's Discard of a request's
   sync passed in the sixth). Each needs a press in the physics window, which that session had no grant to control, and
-  8 and 11 a route on the canvas.
+  8 and 11 a route on the canvas. An eighth pass on 2026-12-29 ran all of these ("Eighth pass"): 7.3, 7.4, 11, 23 and
+  27.1 pass, and 8's answer is no (§34.5).
+- Found by the eighth pass: nothing told the owner to press Board Setup's OK, or reopen the PCB editor, before routing
+  after an Apply. Fixed on 2026-12-30, as the owner chose (§34.5;
+  `test_a_push_says_what_to_do_before_routing_until_done_or_the_pcb_editor_closes`); not yet seen in KiCad. Not fixed:
+  the Sync warning is wrong for a project with an older `.kicad_prl` (§37.19), and the first click on a finding leaves
+  the keyboard elsewhere when the detail pane showed a requirement, so Return does not jump.
 - A pending Sync review was hidden by a Physics-window press or a row click, with nothing saying it waits, and a
   second Sync left the first's requests `awaiting_owner` for good (CHECKLIST.results.md "Fourth pass", found 1). Fixed
   on 2026-12-26, as the owner chose that day:
@@ -11151,6 +11164,11 @@ clearance verdict that reads KiCad's DRC and carries its items, nearest first. �
   branch's pcbc): 164 tests, all pass but one skipped.
 
 ### 37.19 Sync rules' Apply kept after Discard Changes, and what it became
+
+**Not on every project (GUI, 2026-12-29).** On owner/MaD_Edge, Apply and then Discard Changes left `MaD_Edge.kicad_pro`
+byte-identical, so the warning below is wrong there. The close saves the project only when
+`PROJECT_LOCAL_SETTINGS::ShouldAutoSave` holds, which it does not for a `.kicad_prl` migrated from an older version
+(MaD_Edge's is 5, buck's 7). The warning's words are unchanged so far.
 
 CHECKLIST.results.md bug 3, from the GUI pass of 2026-11-29, seen in both of its passes and again in step 14.2 on
 2026-11-29 late evening. On owner/buck: Sync rules, Apply, then the PCB editor closed with Discard Changes. The

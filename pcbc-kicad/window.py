@@ -41,7 +41,7 @@ FINDING_COLUMNS = [("Severity", 55), ("From", 75), ("Code", 120), ("Requirement"
 ACTIVITY_COLUMNS = [("Time", 75), ("By", 120), ("Action", 260), ("Result", 760), ("Took", 70)]
 FROM_CHOICES = ["All", "pcbc", "KiCad DRC", "KiCad ERC"]
 FILTER_CHOICES = [("all", "All"), ("attention", "Needs attention")]
-ACTION_BUTTONS = {"sync": "Sync rules", "accept": "Accept", "init": "Create physics file", "check": "Check", "locate": "Locate pcbc", "errors": "Show all", "review": "Review"}
+ACTION_BUTTONS = {"sync": "Sync rules", "accept": "Accept", "init": "Create physics file", "check": "Check", "locate": "Locate pcbc", "errors": "Show all", "review": "Review", "routed": "Done"}
 # Dark-mode variants of shim.COLOURS (the doc names the light ones only): each lighter, to keep its contrast on a dark
 # background.
 DARK = {"red": (255, 120, 120), "amber": (235, 175, 70), "grey": (165, 165, 165), "green": (90, 205, 130)}
@@ -1195,7 +1195,7 @@ class PhysicsWindow(wx.Frame):
     # Attention actions and the rest of the bar.
 
     def on_attention(self, action):
-        if action in ("check", "sync", "accept", "init"):
+        if action in ("check", "sync", "accept", "init", "routed"):
             self.press(action)
         elif action == "errors":
             errors = self.doc.get("file_errors") or []

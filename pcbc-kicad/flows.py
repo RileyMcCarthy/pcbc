@@ -26,7 +26,8 @@ def inline(client):
 
 class Result:
     """What an action found: notes (what was not done, and why), pcbc's document, Sync's plan and its list, what was
-    pushed, the live board's sha a Check judged, and the time each step took."""
+    pushed and whether it left KiCad's router on its old rules, the live board's sha a Check judged, and the time each
+    step took."""
 
     def __init__(self, action, project, board, stem=None):
         self.action = action
@@ -40,6 +41,7 @@ class Result:
         self.live = None
         self.lines = []
         self.pushed = []
+        self.router_stale = False
         self.live_sha = None
         self.steps = None
         self.progress = None
@@ -417,7 +419,8 @@ def _plan(client, path, stem, board, r):
 
 
 def _push(client, path, stem, board, r, live, board_rules):
-    """The plan's classes and patterns, and with `board_rules` its minimums and severities; a refusal noted."""
+    """The plan's classes and patterns, and with `board_rules` its minimums and severities; a refusal noted, and what
+    the owner does before routing when any of it is what KiCad's router reads."""
     try:
         if r.plan["classes"]:
             actions.merge_net_classes(client, r.plan["classes"])
@@ -430,6 +433,9 @@ def _push(client, path, stem, board, r, live, board_rules):
             r.pushed.append("SetBoardDesignRules")
     except Refused as e:
         r.notes.append(shim.refusal(e.command, e.status, e.message))
+    r.router_stale = shim.router_stale(r.plan, r.pushed)
+    if r.router_stale:
+        r.notes.append(shim.ROUTER_NOTE)
 
 
 def sync_plan(ipc, pcbc, project, env=None, on_step=_no_step, cancel=None):

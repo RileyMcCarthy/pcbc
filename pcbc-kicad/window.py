@@ -393,16 +393,16 @@ class PhysicsWindow(wx.Frame):
     def _detail(self, scrolled):
         self.wraps = []
         self.wrapped = {}
-        self.pages = wx.Simplebook(scrolled)
-        self.page_index = {}
+        # Plain panels, one shown at a time: a wx.Simplebook gives each page it turns to the keyboard, which the list
+        # whose row turned it needs for Return and the arrows (§37.17).
+        self.pages = {}
+        s = wx.BoxSizer(wx.VERTICAL)
         for name in PAGES:
-            p = wx.Panel(self.pages)
+            p = self.pages[name] = wx.Panel(scrolled)
             p.SetSizer(wx.BoxSizer(wx.VERTICAL))
             getattr(self, f"_page_{name}")(p, p.GetSizer())
-            self.page_index[name] = self.pages.GetPageCount()
-            self.pages.AddPage(p, name)
-        s = wx.BoxSizer(wx.VERTICAL)
-        s.Add(self.pages, 1, wx.EXPAND | wx.ALL, 8)
+            p.Show(name == self.page)
+            s.Add(p, 1, wx.EXPAND | wx.ALL, 8)
         scrolled.SetSizer(s)
         scrolled.Bind(wx.EVT_SIZE, self.on_detail_size)
 
@@ -838,8 +838,10 @@ class PhysicsWindow(wx.Frame):
         self.show_selected(self.selected)
 
     def show_page(self, name):
+        """The detail pane turned to the page `name`; the keyboard stays where the owner has it."""
         self.page = name
-        self.pages.ChangeSelection(self.page_index[name])
+        for n, p in self.pages.items():
+            p.Show(n == name)
         self.s.set_ui(page=name, selected=self.selected)
         self.on_detail_size(None)
 
@@ -1079,6 +1081,7 @@ class PhysicsWindow(wx.Frame):
         self.said_in(self.add_refused, "")
         self.on_add_kind()
         self.show_page("add")
+        self.add_kind.SetFocus()
 
     def on_add_kind(self):
         kind, positionals = self.add_offers[self.add_kind.GetSelection()]
@@ -1272,9 +1275,8 @@ class PhysicsWindow(wx.Frame):
         out: Path's fields stacked at the top, Remove and Keep over the title, a field's words over its value. Each
         wrapped label is wrapped anew from its own words (wx writes the breaks into the label, so a label first wrapped
         narrow stayed narrow); the page shown is laid out by its own sizer, which the pane's layout does not reach
-        while the page's size is unchanged; the pane's scrolled size fits the page. Its width is the page shown's: a
-        book's best width is its widest page's, so a hidden page wider than the pane, such as an Add form left filled,
-        would widen the page shown."""
+        while the page's size is unchanged; the pane's scrolled size fits the page shown, which alone the pane's sizer
+        counts."""
         width = self.detail.GetClientSize().width - 32
         if width > 40:
             for t in self.wraps:
@@ -1284,15 +1286,11 @@ class PhysicsWindow(wx.Frame):
                 t.SetLabel(raw)
                 t.Wrap(width)
                 self.wrapped[id(t)] = (raw, t.GetLabel())
-        page = self.pages.GetCurrentPage()
-        if page is not None:
-            page.InvalidateBestSize()
-            self.pages.SetMinSize((page.GetBestSize().width, -1))
-        self.pages.InvalidateBestSize()
+        page = self.pages[self.page]
+        page.InvalidateBestSize()
         self.detail.FitInside()
         self.detail.Layout()
-        if page is not None:
-            page.Layout()
+        page.Layout()
 
     # Polling: its KiCad, requests, and the files the rows read (§34.3.1, §34.3.3), all by the session.
 

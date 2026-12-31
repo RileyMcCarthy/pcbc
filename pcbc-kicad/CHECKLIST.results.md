@@ -463,3 +463,15 @@ held was read over its API before and after each press, and compared value by va
 5. In one of two runs `diff_pair_via_gap` (0.25 mm) went from buck's `Analog`, `Power` and `Switch`. That run had opened
    Board Setup's Net Classes page and cancelled it; the run without Board Setup kept the value, live and in the file.
    So Apply alone does not drop it. Which step in Board Setup does was not looked for.
+
+### The line for found 1, c21bd76 on 2026-12-31
+
+PR #15's plugin in the plugin folder, the same KiCad and `pcbc`. Everything was put back as before.
+
+- **8, the line** (owner/buck) Absent while the Sync waited. After Apply, first under the bar: "Before routing, press OK in
+  File > Board Setup or reopen the PCB editor: KiCad's router does not use the new rules until then" with **Done**, the
+  same words in the run strip and Activity. It stayed through a Check, which replaced the strip's text. **Done** took it
+  away.
+- **A Set** (owner/flat/buck) A request's Set of Net(EN).volts pushed SetNetClasses and SetNetClassAssignments with no
+  Apply, and the line showed. SW then routed at 0.127 mm "(from board setup constraints)", clearance 0.127 mm "(from
+  board minimum)", as after an Apply. The line went as the PCB editor closed.

@@ -11039,7 +11039,8 @@ Under `heavy.py`, one run at a time, on the committed tree:
   27.1 pass, and 8's answer is no (§34.5).
 - Found by the eighth pass: nothing told the owner to press Board Setup's OK, or reopen the PCB editor, before routing
   after an Apply. Fixed on 2026-12-30, as the owner chose (§34.5;
-  `test_a_push_says_what_to_do_before_routing_until_done_or_the_pcb_editor_closes`); not yet seen in KiCad.
+  `test_a_push_says_what_to_do_before_routing_until_done_or_the_pcb_editor_closes`), and seen in KiCad on
+  2026-12-31.
 - Found by the same pass, fixed on 2026-12-31, neither seen in KiCad yet:
   - The Sync warning was wrong for a project with an older `.kicad_prl`: its words are now true of both (§37.19).
   - The first click on a finding left the keyboard elsewhere when the detail pane showed a requirement, so Return did

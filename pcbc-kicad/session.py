@@ -272,6 +272,9 @@ class Session:
         self.queued = []
         self.question = None
         self.pending_sync = None
+        # Whether KiCad's router is still on the rules from before a push (`shim.router_stale`): until the owner says
+        # Done, or the PCB editor closes.
+        self.router_stale = False
         self.last = None
         self.activity = []
         self.changed_keys = set()
@@ -427,6 +430,8 @@ class Session:
         sheet and project); and, when the board's flag changed, the live board's sha, against the board the record
         judged (`shim.freshness`: "board edited since"). Nothing of another project's is asked."""
         self.held = self.look()
+        if self.held["board"] is None:
+            self.router_stale = False
         flags = self._flags(self.held)
         board_moved = self.flags is None or flags[1] != self.flags[1]
         self.flags = flags
@@ -458,6 +463,8 @@ class Session:
         build = shim.kicad_build(self.build)
         if build:
             first.append(("kicad.build", *build))
+        if self.router_stale:
+            first.append(("router.stale", shim.ROUTER_NOTE, "routed"))
         if self.missing:
             return first + [("physics.missing", "This project has no physics file", "init")]
         if self.show is not None and not self.show.get("ok"):
@@ -956,6 +963,12 @@ class Session:
 
         self._reading(lambda: self._guard(job))
 
+    def _on_routed(self, request, rid, by):
+        """The router line's Done: the owner pressed OK in Board Setup, which KiCad's API does not say. The owner's
+        alone (`routed` is not among `shim.ACCEPTS`)."""
+        self.router_stale = False
+        self.document()
+
     def _on_answer(self, request, rid, by):
         """The owner's answer to a question (Apply or Discard Sync's list, Remove or Keep a request's removal); only
         the owner answers, so a request file cannot carry one (`answer` is not among `shim.ACCEPTS`). Apply takes its
@@ -1028,6 +1041,7 @@ class Session:
             parts = [f"written {doc.get('at') or doc.get('physics') or ''}".strip()]
             try:
                 rules = flows.rules_write(self.ipc, self.pcbc, self.project, self.stem, self.env)
+                self.router_stale = self.router_stale or rules.router_stale
                 parts.append(rules.summary)
                 if rules.pushed:
                     parts.append(f"{', '.join(rules.pushed)} pushed")
@@ -1156,6 +1170,7 @@ class Session:
     def _run_apply(self, item, on_step, t0):
         on_step(5, len(flows.SYNC_STEPS), flows.SYNC_STEPS[4])
         fresh, pushed = flows.sync_apply(self.ipc, self.project, item["plan"])
+        self.router_stale = self.router_stale or fresh.router_stale
         self.refresh()
         took = _took(time.perf_counter() - t0)
         if not pushed and fresh.lines:

@@ -405,3 +405,73 @@ plugin folder were as before. Steps 30's Remove and 31's `superseded` pass as th
 
 Not tried: Cancel in the moment a run leaves the queue, which no hand can time (`test_window.py` holds it), and a
 window killed outright.
+
+## Eighth pass, the steps still open from P1 and P2: ff1259c on 2026-12-29
+
+PR #14's plugin at ff1259c in the plugin folder, `pcbc` at `~/.cargo/bin` built from 973aec4's code. KiCad
+10.99.0-6353-g0ef63a79e8 on owner/MaD_Edge, owner/buck and owner/flat/buck, driven by full-screen clicks. What KiCad
+held was read over its API before and after each press, and compared value by value. Afterwards the scratch projects
+(199 files), KiCad's preferences, the plugin folder and `pcbc` were byte-identical to their copies from before.
+
+- **7.3** Pass on both boards. Discard: the request `declined`, "the owner discarded the live changes"; the Activity
+  row "Discard: the live changes were not applied"; KiCad's classes, patterns, minimums and severities unchanged.
+- **7.4** Pass. MaD_Edge: Apply changed the 7 minimums and 23 severities listed and nothing else (`Power`, `Default`
+  and the 23 patterns as before). buck: the three `pcbc:*` classes, their patterns and the 24 severities. Board Setup
+  shows them. Ctrl+Z took none of it back.
+- **7.5** Pass. The list's three lines: "the router's width on 5V goes from 1 mm (Power) to 1.09 mm", "… on SW goes from
+  0.8 mm (Switch) to 1.09 mm", "… on VIN goes from 1 mm (Power) to 0.541 mm".
+- **8** **The router does not take the new widths at once** (found 1). The track box on "use netclass width", KiCad's
+  "use existing track width" button off, the router's own readout:
+
+  | | SW, width / clearance | VIN, width / clearance |
+  |---|---|---|
+  | Before Apply | 0.8 mm (Switch) / 0.15 mm | 1 mm (Power) / 0.15 mm |
+  | After Apply | 0.127 mm (board setup constraints) / 0.127 mm (board minimum) | the same as SW |
+  | After Board Setup > OK | 1.09 mm (pcbc:SW) / 0.15 mm | 0.541 mm (pcbc:VIN) / 0.15 mm |
+  | After closing and reopening the PCB editor instead | 1.09 mm (pcbc:SW) / 0.15 mm | 0.541 mm (pcbc:VIN) / 0.15 mm |
+
+  With that button on, a route from SW's pad takes 0.5 mm "(from existing track)", whatever the class says.
+- **11** Pass. A route running from L1's SW pad: C reached the plugin, the Check ran to done in 2.8 s and the route went
+  on. Jump on Net(SW), still routing: "Net(SW): KiCad is busy (finish the route or the dialog): GetItems was not done".
+  The route cancelled, Jump zoomed to SW and highlighted it, "focused 7 item(s) of Net(SW)".
+- **23** Pass. Path(SW:U1.SW>L1.1), "focused 2 item(s)": from the PCB editor's scope the board zoomed to U1 pad 2 and L1
+  pad 1, SW highlighted; from the schematic's, the sheet zoomed to U1's SW pin and L1's pin 1. In Findings, a
+  double-click on pcbc's `judge.width` zoomed to its track, and Return on KiCad DRC's first row to C_OUT1's pad 1.
+  Return after the first click on a finding did nothing (found 3).
+- **27.1** Pass. With `pcbc` renamed: "no pcbc binary at /Users/…/.cargo/bin/pcbc, /usr/local/bin/pcbc" and **Locate
+  pcbc**. The renamed file chosen, the rows came at once. After KiCad quit and started again, P opened the rows with no
+  question. The path is in `~/Library/Preferences/kicad/10.99/plugins/org.pcbc.physics/pcbc.json`.
+
+### Found
+
+1. **After Apply, SW and VIN route at the board's minimums until Board Setup's OK or a reopened PCB editor**, thinner
+   and closer than before the Sync. By source at 0ef63a79e8, the API's change resolves the nets' classes again
+   (`API_HANDLER_PCB::onNetSettingsChanged`) and does not rebuild the DRC engine (`DRC_ENGINE::InitEngine`), where the
+   router reads width and clearance; Board Setup's OK and a board load do. Nets with no `pcbc:*` class were not routed.
+   Nothing in ff1259c's window says so.
+2. **The warning's "as the PCB editor closes, Discard Changes included" does not hold on MaD_Edge.** Applied, then closed
+   with Discard Changes, `MaD_Edge.kicad_pro` was byte-identical, twice; on buck the classes were written. By source,
+   the close skips the project save when the `.kicad_prl` was migrated from an older version
+   (`PROJECT_LOCAL_SETTINGS::ShouldAutoSave`): MaD_Edge's is version 5, buck's 7. There, Discard Changes does lose
+   the Sync.
+3. **The first click on a finding does not give the list the keyboard** when the detail pane showed a requirement: the row
+   is drawn grey and Return does nothing. A second click, or a double-click, does. With the pane already on a finding,
+   the first click is enough.
+4. KiCad's own: after Apply, Board Setup asks "The violation severities have been changed outside the Setup dialog. Do
+   you wish to reload them?", and once more on the next page after Yes. By source the page already shows KiCad's current
+   values when it asks (`PANEL_SETUP_SEVERITIES`), so either answer keeps the Sync's.
+5. In one of two runs `diff_pair_via_gap` (0.25 mm) went from buck's `Analog`, `Power` and `Switch`. That run had opened
+   Board Setup's Net Classes page and cancelled it; the run without Board Setup kept the value, live and in the file.
+   So Apply alone does not drop it. Which step in Board Setup does was not looked for.
+
+### The line for found 1, c21bd76 on 2026-12-31
+
+PR #15's plugin in the plugin folder, the same KiCad and `pcbc`. Everything was put back as before.
+
+- **8, the line** (owner/buck) Absent while the Sync waited. After Apply, first under the bar: "Before routing, press OK in
+  File > Board Setup or reopen the PCB editor: KiCad's router does not use the new rules until then" with **Done**, the
+  same words in the run strip and Activity. It stayed through a Check, which replaced the strip's text. **Done** took it
+  away.
+- **A Set** (owner/flat/buck) A request's Set of Net(EN).volts pushed SetNetClasses and SetNetClassAssignments with no
+  Apply, and the line showed. SW then routed at 0.127 mm "(from board setup constraints)", clearance 0.127 mm "(from
+  board minimum)", as after an Apply. The line went as the PCB editor closed.

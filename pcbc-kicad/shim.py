@@ -413,6 +413,18 @@ def apply_warning(stem):
             f"{stem}.kicad_pro at its next save, or as the PCB editor closes, Discard Changes included.")
 
 
+# What the owner reads once a push changed what KiCad's router reads (`router_stale`).
+ROUTER_NOTE = "Before routing, press OK in File > Board Setup or reopen the PCB editor: KiCad's router does not use the new rules until then"
+
+
+def router_stale(plan, pushed):
+    """Whether what was pushed left KiCad's router on its old rules (§34.5): KiCad copies the net classes and minimums
+    into its DRC engine, where the router reads them, when a board loads and at Board Setup's OK, never after an API
+    call. Until then a net whose class changed routes at the board's minimum width and clearance. A severity is not
+    among what the router reads."""
+    return bool({"SetNetClasses", "SetNetClassAssignments"} & set(pushed)) or ("SetBoardDesignRules" in pushed and bool(plan["minimums"]))
+
+
 def sync_list(plan, stem):
     """What the owner reads before Apply: each change, then what is left as it is and why, then the warning."""
     lines = list(plan["lines"])

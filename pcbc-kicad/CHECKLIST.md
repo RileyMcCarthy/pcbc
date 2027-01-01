@@ -62,7 +62,7 @@ Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-
       changed, and its text (copy it). Below the list, in a line of its own that no scrolling hides, the warning should
       say that Ctrl+Z does not undo these changes and closing without saving does not discard them, naming
       `MaD_Edge.kicad_pro` (bug 3, §37.19).
-   3. Press **Cancel**. Open Board Setup: **Record** that nothing changed (the physics window's Findings tab says "the
+   3. Press **Discard**. Open Board Setup: **Record** that nothing changed (the physics window's Activity tab says "the
       live changes were not applied").
    4. Press **Sync rules** again, then **Apply**. Open Board Setup. **Record:** each listed change is there (the
       minimums and severities named; on buck, the `pcbc:5V`, `pcbc:SW` and `pcbc:VIN` classes and their `^5V$`,
@@ -76,7 +76,11 @@ Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-
    editor set the track width box (top toolbar) to "use net class width", press X on a pad of net SW and draw a short
    track. **Record:** the width the router draws (pcbc:SW states 1.09 mm at priority -1; buck's own `Switch` class
    states 0.8 mm), and whether it took a reload to get it. Do the same from a pad of net VIN (pcbc:VIN states 0.541 mm,
-   under `Power`'s 1 mm: the list of step 7.5 said so). Undo the tracks (Ctrl+Z) afterwards.
+   under `Power`'s 1 mm: the list of step 7.5 said so). Turn off "use existing track width" beside the box first, or
+   the route takes the old track's width. On 2026-12-29 both nets drew 0.127 mm until Board Setup > OK or a reopened PCB
+   editor, so after Apply the window's top should say "Before routing, press OK in File > Board Setup or reopen the PCB
+   editor: …" with **Done**. **Record** that the line shows, that it stays after a Check, and that Done takes it away.
+   Undo the tracks (Ctrl+Z) afterwards.
 9. **The Check's time, and its steps on screen.** On `OWNER/flat/buck`: press **Check** (the C tile; it runs the
    window's Check, docs/window-redesign.md decision 1) and watch the run strip at the window's foot: "Check · step i of 10:
    …", a gauge that moves a whole step at a time, a spinner and the elapsed seconds, with "(last run t)" from the second
@@ -96,7 +100,7 @@ Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-
     **Record:** whether the press reached the plugin while routing (if pressing ends the route, say so), and whether
     the Check ran to "done" (no KiCad DRC task is asked of KiCad any more, so nothing is refused). Then, still routing
     if you can, select a row and press **Jump** in the detail pane. **Record:** the Activity tab's last row (expected
-    "KiCad is busy (finish the route or the dialog): FocusOnItems was not done"). Finish or cancel the route, press
+    "KiCad is busy (finish the route or the dialog): GetItems was not done"). Finish or cancel the route, press
     Jump again, **Record** whether the view zooms to the item.
 12. **After a Check the undo and redo lists are as before and the board is not marked modified.** On a freshly opened
     `OWNER/flat/buck`: move one footprint (M), then Ctrl+Z, so Redo holds that move. Note the Edit menu's Undo and

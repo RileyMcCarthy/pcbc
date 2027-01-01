@@ -1087,6 +1087,15 @@ class TheWxWindow(unittest.TestCase):
         self.assertNotIn(said, attention_texts(w, self.wx))
         w.Destroy()
 
+    def test_the_router_lines_done_is_a_press_of_the_owners(self):
+        w = self.window(attention=[("router.stale", shim.ROUTER_NOTE, "routed")])
+        self.assertEqual(attention_texts(w, self.wx), [shim.ROUTER_NOTE])
+        done = w.attention_box.GetChildren()[0].GetSizer().GetChildren()[1].GetWindow()
+        self.assertEqual(done.GetLabel(), "Done")
+        done.Command(self.wx.CommandEvent(self.wx.wxEVT_BUTTON, done.GetId()))
+        self.assertEqual(w.s.requests, [{"action": "routed", "id": "owner-1"}])
+        w.Destroy()
+
     def test_a_requests_remove_says_it_waits_whatever_row_is_selected_and_review_asks_for_it_back(self):
         """A request's Remove is asked on its statement's page, which another row hides: its attention line stays, and
         its Review goes through the session, which knows whether the scope still shows the statement."""
@@ -1717,6 +1726,40 @@ class TheEngine(unittest.TestCase):
         self.assertEqual(self.answer("y-1")["state"], "cancelled")
         self.s.answer("c-1", "done", "the Check's own end")
         self.assertEqual(self.closed("c-1"), ("done", "the Check's own end"))
+
+    def test_a_push_says_what_to_do_before_routing_until_done_or_the_pcb_editor_closes(self):
+        """The GUI pass of ff1259c (2026-12-29): KiCad's router keeps its old rules after an Apply, and nothing said so.
+        The line stays through a Check, which replaces the run strip's text; Done ends it, and so does a closed PCB
+        editor, whose next open reads the new rules. A Set pushes pcbc's classes with no Apply, so it says it too. A
+        request file cannot press Done."""
+        self.s.dispatch({"action": "window", "id": "w-1", "editor": "pcb", "scope": shim.empty_scope()})
+        self.idle()
+        self.s.dispatch({"action": "sync", "id": "y-1"})
+        self.waits("y-1")
+        self.idle()
+        self.assertNotIn("router.stale", self.attention(), "nothing is pushed before Apply")
+        self.s.dispatch({"action": "answer", "id": "owner-1", "kind": "sync", "yes": True})
+        self.until(lambda: (self.answer("y-1") or {}).get("state") == "done", "Apply was not done")
+        self.assertEqual(self.answer("y-1")["said"], f"pushed SetNetClasses; {shim.ROUTER_NOTE}")
+        self.s.dispatch({"action": "check", "id": "c-1"})
+        self.until(lambda: (self.answer("c-1") or {}).get("state") == "done", "the Check was not done")
+        self.idle()
+        self.assertIn({"key": "router.stale", "text": shim.ROUTER_NOTE, "action": "routed"}, self.s.doc["attention"])
+        session.hand_over(self.project, {"id": "z-1", "action": "routed"})
+        self.s.look_pending = True
+        self.s.tick()
+        self.assertEqual(self.answer("z-1")["state"], "refused")
+        self.assertIn("router.stale", self.attention())
+        self.s.dispatch({"action": "routed", "id": "owner-2"})
+        self.assertNotIn("router.stale", self.attention())
+        self.s.dispatch({"action": "set", "id": "a-1", "key": "Net(SW).volts", "value": "13", "cite": "TI §7.3", "expect": self.s.doc["closure"]})
+        self.until(lambda: (self.answer("a-1") or {}).get("state") == "done", "the write was not answered")
+        self.idle()
+        self.assertIn("router.stale", self.attention())
+        with mock.patch("actions.open_documents", lambda c, kind="pcb": []):
+            self.s.judge_kicad()
+            self.s.document()
+        self.assertNotIn("router.stale", self.attention())
 
     def test_apply_pushes_the_list_it_was_pressed_on(self):
         """Apply pressed on one Sync's list while a newer Sync runs pushes the list the owner read, never the newer's;

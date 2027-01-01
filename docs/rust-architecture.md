@@ -8737,9 +8737,9 @@ fails; MaD_Edge's copy flags no clearance before or after.
    width before and after where it moves (`GetNetClassForNets`; below). A severity the API names no check for
    (`via_stitch_overlap`) cannot be read or set live: it is listed as not pushed when compile's `project_writes` say
    the file holds it laxer. The Sync review shows, in a line of its own below the list, what Apply cannot take
-   back (`shim.apply_warning`, §37.19): Ctrl+Z does not undo these changes, and closing without saving does not
-   discard them, since KiCad writes them to `<stem>.kicad_pro` at its next save or as the PCB editor closes, Discard
-   Changes included. The owner presses **Apply**. Then:
+   back (`shim.apply_warning`, §37.19): Ctrl+Z does not undo these changes, and Discard Changes may not either, since
+   KiCad usually writes them to `<stem>.kicad_pro` as the PCB editor closes; a project last saved by another KiCad
+   version can lose them then, so the owner saves to keep them. The owner presses **Apply**. Then:
    - `SetNetClasses` with `MMM_MERGE`, the `pcbc:*` classes only (a merge replaces a class by name and cannot delete
      one: a `pcbc:*` class no longer compiled loses its pattern, so it governs no net, and stays defined until compile
      writes the project file with KiCad closed; Sync lists it as not pushed);
@@ -11039,9 +11039,17 @@ Under `heavy.py`, one run at a time, on the committed tree:
   27.1 pass, and 8's answer is no (§34.5).
 - Found by the eighth pass: nothing told the owner to press Board Setup's OK, or reopen the PCB editor, before routing
   after an Apply. Fixed on 2026-12-30, as the owner chose (§34.5;
-  `test_a_push_says_what_to_do_before_routing_until_done_or_the_pcb_editor_closes`), and seen in KiCad on 2026-12-31. Not fixed:
-  the Sync warning is wrong for a project with an older `.kicad_prl` (§37.19), and the first click on a finding leaves
-  the keyboard elsewhere when the detail pane showed a requirement, so Return does not jump.
+  `test_a_push_says_what_to_do_before_routing_until_done_or_the_pcb_editor_closes`), and seen in KiCad on
+  2026-12-31.
+- Found by the same pass, fixed on 2026-12-31, neither seen in KiCad yet:
+  - The Sync warning was wrong for a project with an older `.kicad_prl`: its words are now true of both (§37.19).
+  - The first click on a finding left the keyboard elsewhere when the detail pane showed a requirement, so Return did
+    not jump. The pane was a `wx.Simplebook`, which gives each page it turns to the keyboard (`DoShowPage`, wx 3.2.9);
+    Requirements lost it too, at each arrow key onto a row of another kind. The pages are now plain panels in the pane's
+    sizer, one shown at a time, and only Add requirement…, a form the owner opened, takes the keyboard. The pane then
+    also scrolls for the page it shows, not for its tallest: at 1000×640 a Sync review's Apply and Discard and a
+    finding's Jump lay below its edge. At 1500×860 every control of every page is where it was. Tests:
+    `test_a_rows_detail_leaves_the_keyboard_in_its_list`, `test_the_detail_pane_scrolls_for_the_page_it_shows_alone`.
 - A pending Sync review was hidden by a Physics-window press or a row click, with nothing saying it waits, and a
   second Sync left the first's requests `awaiting_owner` for good (CHECKLIST.results.md "Fourth pass", found 1). Fixed
   on 2026-12-26, as the owner chose that day:
@@ -11168,7 +11176,16 @@ clearance verdict that reads KiCad's DRC and carries its items, nearest first. �
 **Not on every project (GUI, 2026-12-29).** On owner/MaD_Edge, Apply and then Discard Changes left `MaD_Edge.kicad_pro`
 byte-identical, so the warning below is wrong there. The close saves the project only when
 `PROJECT_LOCAL_SETTINGS::ShouldAutoSave` holds, which it does not for a `.kicad_prl` migrated from an older version
-(MaD_Edge's is 5, buck's 7). The warning's words are unchanged so far.
+(MaD_Edge's is 5, buck's 7), nor for one a newer KiCad wrote; quitting KiCad skips the save by the same test
+(`KICAD_MANAGER_FRAME::CloseProject`). A save of the board writes both files whatever their version.
+
+**Became (2026-12-31).** Words true of every project: "Ctrl+Z does not undo these changes, and Discard Changes may not
+either: KiCad usually writes them to `<stem>.kicad_pro` as the PCB editor closes. A project last saved by another KiCad
+version can lose them then: save to keep them." Not taken: reading the project's `.kicad_prl` version to choose
+between two warnings. It would hold the plugin to the version number each KiCad writes, which the API does not give, so
+a KiCad update could make the warning wrong again with nothing to show it. The words quoted below are the earlier ones.
+Test: `test_the_apply_warning_promises_neither_that_discard_changes_keeps_a_sync_nor_that_it_drops_it`, in place of
+`test_the_apply_warning_says_discard_changes_does_not_take_a_sync_back`.
 
 CHECKLIST.results.md bug 3, from the GUI pass of 2026-11-29, seen in both of its passes and again in step 14.2 on
 2026-11-29 late evening. On owner/buck: Sync rules, Apply, then the PCB editor closed with Discard Changes. The

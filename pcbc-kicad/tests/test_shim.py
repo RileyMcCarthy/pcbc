@@ -400,13 +400,16 @@ class TheSync(unittest.TestCase):
         ):
             self.assertEqual(shim.router_stale(plan, pushed), stale, (plan, pushed))
 
-    def test_the_apply_warning_says_discard_changes_does_not_take_a_sync_back(self):
-        """Bug 3 of the GUI pass (§37.19): KiCad saves the project's settings as the PCB editor closes, Discard
-        Changes included, so the owner reads that before Apply, with the file named. The Sync review shows it in a
-        line of its own below the list (the question's `warning`), and the list ends with it."""
+    def test_the_apply_warning_promises_neither_that_discard_changes_keeps_a_sync_nor_that_it_drops_it(self):
+        """§37.19: KiCad saves the project's settings as the PCB editor closes, Discard Changes included (bug 3 of the
+        GUI pass, on buck), except while the project's local settings are in another KiCad version's format (the eighth
+        pass's found 2, on MaD_Edge). The owner reads both before Apply, with the file named, and what keeps the
+        changes for sure. The Sync review shows it in a line of its own below the list (the question's `warning`), and
+        the list ends with it."""
         self.assertEqual(shim.apply_warning("MaD_Edge"),
-            "Ctrl+Z does not undo these changes, and closing without saving does not discard them: KiCad writes them to "
-            "MaD_Edge.kicad_pro at its next save, or as the PCB editor closes, Discard Changes included.")
+            "Ctrl+Z does not undo these changes, and Discard Changes may not either: KiCad usually writes them to "
+            "MaD_Edge.kicad_pro as the PCB editor closes. A project last saved by another KiCad version can lose them "
+            "then: save to keep them.")
         listed = shim.sync_list({"lines": ["pattern ^SW$ -> pcbc:SW"], "kept": []}, "MaD_Edge")
         self.assertEqual(listed, ["pattern ^SW$ -> pcbc:SW", shim.apply_warning("MaD_Edge")])
         # The project file holding it as the policy does, there is nothing to say: KiCad loaded it from there.

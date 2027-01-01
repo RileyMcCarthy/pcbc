@@ -527,7 +527,7 @@ class TheWxWindow(unittest.TestCase):
 
     def pane_cut(self, w):
         """How many points of the detail page's shown controls lie right of the pane's visible edge."""
-        shown = [c for c in w.pages.GetCurrentPage().GetChildren() if c.IsShown()]
+        shown = [c for c in w.pages[w.page].GetChildren() if c.IsShown()]
         edge = w.detail.GetScreenRect().GetLeft() + w.detail.GetClientSize().width
         return max(c.GetScreenRect().GetRight() + 1 for c in shown) - edge
 
@@ -738,7 +738,7 @@ class TheWxWindow(unittest.TestCase):
                                   "text": "Remove Net EN, stated at buck.physics.star:26? The commit gate reports baseline.requirement_removed (W)."})
 
         def clash():
-            page = w.pages.GetCurrentPage()
+            page = w.pages[w.page]
             shown = [c for c in page.GetChildren() if c.IsShown() and c.GetSize().height > 0]
             return [(a.GetClassName(), a.GetLabel()[:30], tuple(a.GetRect()), b.GetClassName(), b.GetLabel()[:30], tuple(b.GetRect()))
                     for i, a in enumerate(shown) for b in shown[i + 1:] if a.GetRect().Intersects(b.GetRect())]
@@ -1145,6 +1145,63 @@ class TheWxWindow(unittest.TestCase):
                     got = get(where, objc.sel_registerName(b"accessibilityIdentifier"))
                     self.assertEqual(utf8(got, objc.sel_registerName(b"UTF8String")).decode(), ident)
         self.assertEqual(attention_texts(w, self.wx), ["KiCad has no pcbc rules yet"])
+        w.Destroy()
+
+    @unittest.skipUnless(sys.platform == "darwin", "reads NSWindow")
+    def test_a_rows_detail_leaves_the_keyboard_in_its_list(self):
+        """The GUI pass of ff1259c (2026-12-29), found 3: the first click on a finding turned the detail pane to another
+        page, which took the keyboard, so Return did not jump; an arrow key in Requirements lost it the same way. Read
+        where wx keeps the focus of a window never shown: NSWindow's `initialFirstResponder`. Add requirement… is a
+        form the owner opened, so the keyboard goes to it."""
+        import ctypes
+
+        import window
+
+        objc = window._objc()
+        get = ctypes.PYFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(ctypes.cast(objc.objc_msgSend, ctypes.c_void_p).value)
+
+        def ask(view, what):
+            return get(view, objc.sel_registerName(what))
+
+        w = self.window()
+
+        def keyboard():
+            return ask(ask(w.detail.GetHandle(), b"window"), b"initialFirstResponder")
+
+        keys = ["Net(SW)", "Net(SW).volts", "Path(SW:U1.SW>L1.1)#current", "Net(SW)!0"]
+        turned = []
+        for key in keys:
+            w.tree.SetFocus()
+            w.selected = key
+            w.show_selected(key)
+            turned.append(w.page)
+            self.assertEqual(keyboard(), ask(w.tree.GetHandle(), b"documentView"), f"{key}: Requirements keeps it")
+        self.assertEqual(turned, ["statement", "input", "check", "text"], "each row turned the pane to another page")
+        w.book.ChangeSelection(1)
+        w.findings.SetFocus()
+        w.findings.SelectRow(0)
+        w.on_finding_select()
+        self.assertEqual(w.page, "finding")
+        self.assertEqual(keyboard(), ask(w.findings.GetHandle(), b"documentView"), "Findings keeps it")
+        w.on_add()
+        self.assertEqual((w.page, keyboard()), ("add", w.add_kind.GetHandle()))
+        w.Destroy()
+
+    def test_the_detail_pane_scrolls_for_the_page_it_shows_alone(self):
+        """In a window 640 points high the pane was as tall as its tallest page, so a Sync review's Apply and Discard, and
+        a finding's Jump, lay below its edge though their page fits."""
+        w = self.window(question={"kind": "sync", "intro": shim.SYNC_INTRO, "lines": [f"class pcbc:N{i}: added" for i in range(30)],
+                                  "warning": shim.apply_warning("buck"), "requests": [], "notes": []})
+        w.SetSize((1000, 640))
+        w.SendSizeEvent()
+        self.assertEqual(w.page, "sync")
+        self.assertLessEqual(w.detail.GetVirtualSize().height, w.detail.GetClientSize().height, "the review")
+        w.on_sync_answer(False)
+        w.book.ChangeSelection(1)
+        w.findings.SelectRow(0)
+        w.on_finding_select()
+        self.assertEqual(w.page, "finding")
+        self.assertLessEqual(w.detail.GetVirtualSize().height, w.detail.GetClientSize().height, "a finding")
         w.Destroy()
 
     def test_a_timers_failure_is_said_once_while_it_holds(self):

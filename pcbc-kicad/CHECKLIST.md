@@ -60,8 +60,8 @@ Paths: `RUST` is `~/pcbc-wt/rust`, `OWNER` is `~/pcbc-wt/verify-scratch/physics-
       Net Classes (`Power`, `Default` and the 23 patterns), Constraints, and Violation Severity. Close it with Cancel.
    2. Press **Sync rules**. A window "pcbc: Sync rules" lists the changes. **Record:** that it appeared before anything
       changed, and its text (copy it). Below the list, in a line of its own that no scrolling hides, the warning should
-      say that Ctrl+Z does not undo these changes and closing without saving does not discard them, naming
-      `MaD_Edge.kicad_pro` (bug 3, §37.19).
+      say that Ctrl+Z does not undo these changes, that Discard Changes may not either, naming `MaD_Edge.kicad_pro`,
+      and that saving keeps them (bug 3, §37.19).
    3. Press **Discard**. Open Board Setup: **Record** that nothing changed (the physics window's Activity tab says "the
       live changes were not applied").
    4. Press **Sync rules** again, then **Apply**. Open Board Setup. **Record:** each listed change is there (the
@@ -220,8 +220,10 @@ the log of every press is `$TMPDIR/pcbc-kicad/<action>-<editor>.log`.
 23. **Jumps.** (Item 9.) Select the row Path(SW:U1.SW>L1.1), press **Jump** in the detail pane (or double-click the
     row) with the scope taken from the PCB editor: **Record** whether the PCB editor zooms to U1 pad 2 and L1 pad 1
     and highlights SW. Press the schematic's **Physics window** (nothing selected), select the same row, press
-    **Jump**: **Record** whether the schematic zooms to U1's SW pin. In the Findings tab select a pcbc row with a place
-    and press Return (or double-click). Then pick From: KiCad DRC and jump to one of KiCad's findings on pcbc's copy.
+    **Jump**: **Record** whether the schematic zooms to U1's SW pin. In the Findings tab, with a requirement still in
+    the detail pane, click a pcbc row with a place once and press Return: **Record** that it jumps. Then pick From:
+    KiCad DRC and jump to one of KiCad's findings on pcbc's copy. Back in Requirements, **Record** that the arrow keys
+    go from row to row, onto a statement's inputs and past them.
 24. **A window write reaches KiCad's DRC.** (Item 10.) Set Net(SW)'s `volts` to 13 with a source. Within 2 s,
     `OWNER/flat/buck/buck.kicad_dru`'s canary line should carry the physics closure's first 12 digits (state.json's
     `closure`). **Record:** that, and Inspect > Design Rules Checker > Run DRC: the canary message names the new
@@ -270,8 +272,8 @@ the log of every press is `$TMPDIR/pcbc-kicad/<action>-<editor>.log`.
     a-2 is `declined`. Send the removal once more as a-3 and close the window without answering: **Record** that a-3 is
     `refused`, "the window closed before the owner answered".
 31. **Sync rules' Apply is yours.** Press **Sync rules**. **Record:** the detail pane's list under "Sync rules will make
-    these changes in KiCad's open project:", the warning below it that Ctrl+Z does not undo these changes and closing
-    without saving does not discard them, naming the project's `.kicad_pro` (§37.19), and that nothing is pushed until
+    these changes in KiCad's open project:", the warning below it that Ctrl+Z does not undo these changes and
+    Discard Changes may not either, naming the project's `.kicad_pro` (§37.19), and that nothing is pushed until
     **Apply**.
     With the list waiting, select another row, then press **Physics window** in KiCad: **Record** that the line "Sync
     waiting: its changes to KiCad's open project need your Apply or Discard" stays at the top, and that its **Review**

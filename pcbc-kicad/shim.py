@@ -406,11 +406,14 @@ SYNC_INTRO = "Sync rules will make these changes in KiCad's open project:"
 
 
 def apply_warning(stem):
-    """What Apply cannot take back: KiCad saves the project's settings as the PCB editor closes, whatever the owner
-    answers to its save prompt, so Discard Changes keeps a Sync's Board Setup changes (§34.5 step 2, §37.19). The Sync
+    """What Apply cannot take back, and what may not stay: KiCad saves the project's settings as the PCB editor closes,
+    whatever the owner answers to its save prompt, so Discard Changes keeps a Sync's Board Setup changes; but it skips
+    that save while the project's `.kicad_prl` is in another KiCad version's format, and there they are lost (§34.5
+    step 2, §37.19). The words are true of every project: which format KiCad's own is, the API does not say. The Sync
     review shows it in a line of its own below the list, where no list scrolls it away."""
-    return (f"Ctrl+Z does not undo these changes, and closing without saving does not discard them: KiCad writes them to "
-            f"{stem}.kicad_pro at its next save, or as the PCB editor closes, Discard Changes included.")
+    return (f"Ctrl+Z does not undo these changes, and Discard Changes may not either: KiCad usually writes them to "
+            f"{stem}.kicad_pro as the PCB editor closes. A project last saved by another KiCad version can lose them "
+            f"then: save to keep them.")
 
 
 # What the owner reads once a push changed what KiCad's router reads (`router_stale`).

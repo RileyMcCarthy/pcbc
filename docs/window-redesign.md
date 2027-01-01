@@ -232,6 +232,8 @@ write and then a queued Check (decision 3).
 
 **Opening a field**
 - Selecting an input row shows the Input page. Return, double-click or starting to type focuses Value.
+- Selecting a row, in Requirements or Findings, leaves the keyboard in its list: the arrows go on, and Return acts on
+  the row. Only a form the owner opens (Add requirement…) takes it.
 - The page shows the field's doc, its type and range from `schema` (e.g. "number (mV) > 0"), and a state chip (e.g.
   "owes rail.partial (warning)").
 - **Value:** a TextCtrl with the unit as a fixed label. Bool and one-of fields get a Choice built from the schema.
